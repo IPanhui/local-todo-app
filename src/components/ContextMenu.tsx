@@ -1,0 +1,911 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpRight,
+  Bell,
+  Calendar,
+  CalendarDays,
+  CalendarX2,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCopy,
+  Copy,
+  CopyPlus,
+  Edit3,
+  ExternalLink,
+  FolderInput,
+  Repeat,
+  Smile,
+  Star,
+  Sun,
+  Tag,
+  Trash2,
+} from 'lucide-react';
+import {
+  CategoryColor,
+  ChecklistItem,
+  ListGroup,
+  RecurrencePattern,
+  TodoList,
+  TodoTask,
+} from '../types/todo';
+import {
+  getNextWeekMondayStr,
+  getTodayStr,
+  getTomorrowStr,
+} from '../utils/helpers';
+import { CATEGORY_STYLES } from '../utils/themes';
+
+export type ContextMenuState =
+  | { kind: 'task'; x: number; y: number; task: TodoTask }
+  | { kind: 'list'; x: number; y: number; list: TodoList }
+  | { kind: 'step'; x: number; y: number; task: TodoTask; step: ChecklistItem }
+  | null;
+
+type SubMenuId =
+  | 'dueCustom'
+  | 'reminder'
+  | 'repeat'
+  | 'category'
+  | 'move'
+  | 'copyTo'
+  | 'moveGroup'
+  | null;
+
+interface ContextMenuProps {
+  menu: ContextMenuState;
+  darkMode: boolean;
+  lists: TodoList[];
+  groups: ListGroup[];
+  onClose: () => void;
+  // Task actions
+  onToggleMyDay: (taskId: string) => void;
+  onToggleImportant: (taskId: string) => void;
+  onToggleComplete: (taskId: string) => void;
+  onSetDueDate: (taskId: string, date: string | null) => void;
+  onSetReminder: (taskId: string, reminderDateTime: string | null) => void;
+  onSetRecurrence: (taskId: string, recurrence: RecurrencePattern | null) => void;
+  onToggleCategory: (taskId: string, color: CategoryColor) => void;
+  onMoveTask: (taskId: string, listId: string) => void;
+  onCopyTaskToList: (taskId: string, listId: string) => void;
+  onDuplicateTask: (taskId: string) => void;
+  onOpenTaskList: (listId: string, taskId: string) => void;
+  onCopyTaskText: (task: TodoTask) => void;
+  onDeleteTask: (taskId: string) => void;
+  // List actions
+  onRenameList: (list: TodoList) => void;
+  onPickListEmoji: (list: TodoList) => void;
+  onDuplicateList: (listId: string) => void;
+  onMoveListToGroup: (listId: string, groupId: string | null) => void;
+  onDeleteList: (listId: string) => void;
+  // Step (subtask) actions
+  onToggleStep?: (taskId: string, stepId: string) => void;
+  onPromoteStep?: (taskId: string, stepId: string) => void;
+  onMoveStep?: (taskId: string, stepId: string, direction: 'up' | 'down') => void;
+  onFocusStep?: (stepId: string) => void;
+  onCopyStepText?: (step: ChecklistItem) => void;
+  onDeleteStep?: (taskId: string, stepId: string) => void;
+}
+
+export const ContextMenu: React.FC<ContextMenuProps> = ({
+  menu,
+  darkMode,
+  lists,
+  groups,
+  onClose,
+  onToggleMyDay,
+  onToggleImportant,
+  onToggleComplete,
+  onSetDueDate,
+  onSetReminder,
+  onSetRecurrence,
+  onToggleCategory,
+  onMoveTask,
+  onCopyTaskToList,
+  onDuplicateTask,
+  onOpenTaskList,
+  onCopyTaskText,
+  onDeleteTask,
+  onRenameList,
+  onPickListEmoji,
+  onDuplicateList,
+  onMoveListToGroup,
+  onDeleteList,
+  onToggleStep,
+  onPromoteStep,
+  onMoveStep,
+  onFocusStep,
+  onCopyStepText,
+  onDeleteStep,
+}) => {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const [openSub, setOpenSub] = useState<SubMenuId>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; flipSubLeft: boolean }>({
+    left: 0,
+    top: 0,
+    flipSubLeft: false,
+  });
+
+  const menuIdentity = menu
+    ? `${menu.kind}:${
+        menu.kind === 'task'
+          ? menu.task.id
+          : menu.kind === 'step'
+          ? `${menu.task.id}:${menu.step.id}`
+          : menu.list.id
+      }:${menu.x}:${menu.y}`
+    : '';
+
+  useEffect(() => {
+    setOpenSub(null);
+  }, [menuIdentity]);
+
+  useEffect(() => {
+    if (!menuIdentity) return;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onCloseRef.current();
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+
+    window.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [menuIdentity]);
+
+  useLayoutEffect(() => {
+    if (!menuIdentity) return;
+    const rect = menuRef.current?.getBoundingClientRect();
+    const width = rect?.width || 240;
+    const height = rect?.height || 480;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    const left = Math.max(8, Math.min(menu!.x, vw - width - 8));
+    const top = Math.max(8, Math.min(menu!.y, vh - height - 8));
+    const flipSubLeft = left + width + 210 > vw;
+    setPos({ left, top, flipSubLeft });
+  }, [menuIdentity]);
+
+  if (!menu) return null;
+
+  const itemCls = `w-full flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-colors ${
+    darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
+  }`;
+
+  const subTriggerCls = `w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-colors ${
+    darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
+  }`;
+
+  const panelCls = `fixed z-50 w-[236px] rounded-[4px] shadow-2xl border py-1 animate-fade-scale ${
+    darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
+  }`;
+
+  const subPanelCls = `absolute top-0 w-[205px] rounded-[4px] shadow-2xl border py-1 z-50 ${
+    pos.flipSubLeft ? 'right-full mr-1' : 'left-full ml-1'
+  } ${darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'}`;
+
+  const dividerCls = `my-1 border-t ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`;
+
+  if (menu.kind === 'task') {
+    const task = menu.task;
+    const isInMyDay = task.myDayDate === getTodayStr();
+    const isImportant = task.importance === 'high';
+    const isCompleted = task.status === 'completed';
+    const taskList = lists.find((l) => l.id === task.listId);
+
+    const setQuickReminder = (hoursOffset?: number, fixed?: { days: number; hour: number }) => {
+      const dt = new Date();
+      if (hoursOffset !== undefined) {
+        dt.setHours(dt.getHours() + hoursOffset, 0, 0, 0);
+      } else if (fixed) {
+        dt.setDate(dt.getDate() + fixed.days);
+        dt.setHours(fixed.hour, 0, 0, 0);
+      }
+      const localIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+        dt.getDate()
+      ).padStart(2, '0')}T${String(dt.getHours()).padStart(2, '0')}:${String(
+        dt.getMinutes()
+      ).padStart(2, '0')}`;
+      onSetReminder(task.id, localIso);
+      onClose();
+    };
+
+    return (
+      <div
+        ref={menuRef}
+        className={panelCls}
+        style={{ left: pos.left, top: pos.top }}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        {/* 1. My Day */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onToggleMyDay(task.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Sun className="w-4 h-4 text-[#5c7cfa] shrink-0" />
+          <span className="truncate">
+            {isInMyDay ? '从“我的一天”中移除' : '添加到“我的一天”'}
+          </span>
+        </button>
+
+        {/* 2. Important */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onToggleImportant(task.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Star className="w-4 h-4 text-[#d6457b] shrink-0" />
+          <span>{isImportant ? '删除重要标记' : '标记为重要'}</span>
+        </button>
+
+        {/* 3. Completed */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onToggleComplete(task.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#107c41] shrink-0" />
+          <span>{isCompleted ? '标记为未完成' : '标记为已完成'}</span>
+        </button>
+
+        <div className={dividerCls} />
+
+        {/* 4. Due Date Quick Options */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onSetDueDate(task.id, getTodayStr());
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Calendar className="w-4 h-4 text-[#2564cf] shrink-0" />
+          <span>今天到期</span>
+        </button>
+
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onSetDueDate(task.id, getTomorrowStr());
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Calendar className="w-4 h-4 text-[#0f8b8d] shrink-0" />
+          <span>明天到期</span>
+        </button>
+
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onSetDueDate(task.id, getNextWeekMondayStr());
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Calendar className="w-4 h-4 text-[#7b5ea7] shrink-0" />
+          <span>下周到期</span>
+        </button>
+
+        {/* Custom Due Date Submenu */}
+        <div
+          className="relative"
+          onMouseEnter={() => setOpenSub('dueCustom')}
+        >
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'dueCustom' ? null : 'dueCustom')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <CalendarDays className="w-4 h-4 text-[#8a8886]" />
+              <span>选择日期</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'dueCustom' && (
+            <div className={`${subPanelCls} p-2 space-y-1.5`}>
+              <div className="text-[11px] font-semibold text-[#8a8886] px-1">设置截止日期</div>
+              <input
+                type="date"
+                value={task.dueDate || ''}
+                onChange={(e) => {
+                  onSetDueDate(task.id, e.target.value || null);
+                  onClose();
+                }}
+                className={`w-full px-2 py-1 rounded border text-[12px] ${
+                  darkMode ? 'bg-[#201f1e] border-[#484644] text-white' : 'bg-white border-[#c8c6c4]'
+                }`}
+              />
+            </div>
+          )}
+        </div>
+
+        {task.dueDate && (
+          <button
+            type="button"
+            onMouseEnter={() => setOpenSub(null)}
+            onClick={() => {
+              onSetDueDate(task.id, null);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <CalendarX2 className="w-4 h-4 text-[#d13438] shrink-0" />
+            <span>删除截止日期</span>
+          </button>
+        )}
+
+        <div className={dividerCls} />
+
+        {/* 5. Reminder Submenu */}
+        <div className="relative" onMouseEnter={() => setOpenSub('reminder')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'reminder' ? null : 'reminder')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <Bell className="w-4 h-4 text-[#8a8886]" />
+              <span>提醒我</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'reminder' && (
+            <div className={subPanelCls}>
+              <button
+                type="button"
+                onClick={() => setQuickReminder(3)}
+                className={itemCls}
+              >
+                <span>今天晚些时候（3小时后）</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickReminder(undefined, { days: 1, hour: 9 })}
+                className={itemCls}
+              >
+                <span>明天 09:00</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickReminder(undefined, { days: 7, hour: 9 })}
+                className={itemCls}
+              >
+                <span>下周 09:00</span>
+              </button>
+              <div className="px-2.5 py-1.5">
+                <input
+                  type="datetime-local"
+                  value={task.reminderDateTime || ''}
+                  onChange={(e) => {
+                    onSetReminder(task.id, e.target.value || null);
+                    onClose();
+                  }}
+                  className={`w-full px-1.5 py-1 rounded border text-[11px] ${
+                    darkMode ? 'bg-[#201f1e] border-[#484644] text-white' : 'bg-white border-[#c8c6c4]'
+                  }`}
+                />
+              </div>
+              {task.reminderDateTime && (
+                <>
+                  <div className={dividerCls} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetReminder(task.id, null);
+                      onClose();
+                    }}
+                    className={`${itemCls} !text-[#d13438]`}
+                  >
+                    <span>删除提醒</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 6. Repeat Submenu */}
+        <div className="relative" onMouseEnter={() => setOpenSub('repeat')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'repeat' ? null : 'repeat')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <Repeat className="w-4 h-4 text-[#8a8886]" />
+              <span>重复</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'repeat' && (
+            <div className={subPanelCls}>
+              {(
+                [
+                  { label: '每天', type: 'daily' },
+                  { label: '工作日', type: 'weekdays' },
+                  { label: '每周', type: 'weekly' },
+                  { label: '每月', type: 'monthly' },
+                  { label: '每年', type: 'yearly' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.type}
+                  type="button"
+                  onClick={() => {
+                    onSetRecurrence(task.id, { type: opt.type, interval: 1 });
+                    onClose();
+                  }}
+                  className={`${itemCls} justify-between`}
+                >
+                  <span>{opt.label}</span>
+                  {task.recurrence?.type === opt.type && (
+                    <Check className="w-3.5 h-3.5 text-[#2564cf]" />
+                  )}
+                </button>
+              ))}
+              {task.recurrence && (
+                <>
+                  <div className={dividerCls} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetRecurrence(task.id, null);
+                      onClose();
+                    }}
+                    className={`${itemCls} !text-[#d13438]`}
+                  >
+                    <span>不重复</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 7. Categories Submenu */}
+        <div className="relative" onMouseEnter={() => setOpenSub('category')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'category' ? null : 'category')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <Tag className="w-4 h-4 text-[#8a8886]" />
+              <span>选择类别</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'category' && (
+            <div className={subPanelCls}>
+              {(Object.keys(CATEGORY_STYLES) as CategoryColor[]).map((color) => {
+                const st = CATEGORY_STYLES[color];
+                const active = task.categories.includes(color);
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => onToggleCategory(task.id, color)}
+                    className={`${itemCls} justify-between`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: st.dot }}
+                      />
+                      <span>{st.label}</span>
+                    </span>
+                    {active && <Check className="w-3.5 h-3.5 text-[#2564cf]" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={dividerCls} />
+
+        {/* 8. Open in Source List */}
+        {taskList && (
+          <button
+            type="button"
+            onMouseEnter={() => setOpenSub(null)}
+            onClick={() => {
+              onOpenTaskList(taskList.id, task.id);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <ExternalLink className="w-4 h-4 text-[#8a8886] shrink-0" />
+            <span className="truncate">在“{taskList.displayName}”中查看</span>
+          </button>
+        )}
+
+        {/* 9. Move Task To List */}
+        <div className="relative" onMouseEnter={() => setOpenSub('move')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'move' ? null : 'move')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <ArrowRight className="w-4 h-4 text-[#8a8886]" />
+              <span>将任务移动到...</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'move' && (
+            <div className={`${subPanelCls} max-h-64 overflow-y-auto`}>
+              {lists.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => {
+                    onMoveTask(task.id, l.id);
+                    onClose();
+                  }}
+                  className={`${itemCls} justify-between`}
+                >
+                  <span className="truncate">
+                    {l.emoji ? `${l.emoji} ` : ''}
+                    {l.displayName}
+                  </span>
+                  {task.listId === l.id && <Check className="w-3.5 h-3.5 text-[#2564cf] shrink-0" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 10. Copy Task To List */}
+        <div className="relative" onMouseEnter={() => setOpenSub('copyTo')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'copyTo' ? null : 'copyTo')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <CopyPlus className="w-4 h-4 text-[#8a8886]" />
+              <span>将任务复制到...</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'copyTo' && (
+            <div className={`${subPanelCls} max-h-64 overflow-y-auto`}>
+              {lists.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => {
+                    onCopyTaskToList(task.id, l.id);
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <span className="truncate">
+                    {l.emoji ? `${l.emoji} ` : ''}
+                    {l.displayName}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 11. Duplicate & Copy Text */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onDuplicateTask(task.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Copy className="w-4 h-4 text-[#8a8886] shrink-0" />
+          <span>创建副本</span>
+        </button>
+
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onCopyTaskText(task);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <ClipboardCopy className="w-4 h-4 text-[#8a8886] shrink-0" />
+          <span>复制任务内容</span>
+        </button>
+
+        <div className={dividerCls} />
+
+        {/* 12. Delete */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={() => {
+            onDeleteTask(task.id);
+            onClose();
+          }}
+          className={`${itemCls} !text-[#d13438]`}
+        >
+          <Trash2 className="w-4 h-4 shrink-0" />
+          <span>删除任务</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (menu.kind === 'step') {
+    const { task, step } = menu;
+    const stepIdx = task.checklistItems.findIndex((s) => s.id === step.id);
+    const canMoveUp = stepIdx > 0;
+    const canMoveDown = stepIdx !== -1 && stepIdx < task.checklistItems.length - 1;
+
+    return (
+      <div
+        ref={menuRef}
+        className={panelCls}
+        style={{ left: pos.left, top: pos.top }}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            onToggleStep?.(task.id, step.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#107c41]" />
+          <span>{step.isChecked ? '标记为未完成' : '标记为已完成'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onFocusStep?.(step.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Edit3 className="w-4 h-4 text-[#8a8886]" />
+          <span>重命名步骤</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onPromoteStep?.(task.id, step.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <ArrowUpRight className="w-4 h-4 text-[#2564cf]" />
+          <span>提升为任务</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onCopyStepText?.(step);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <ClipboardCopy className="w-4 h-4 text-[#8a8886]" />
+          <span>复制步骤内容</span>
+        </button>
+
+        {(canMoveUp || canMoveDown) && <div className={dividerCls} />}
+
+        {canMoveUp && (
+          <button
+            type="button"
+            onClick={() => {
+              onMoveStep?.(task.id, step.id, 'up');
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <ArrowUp className="w-4 h-4 text-[#8a8886]" />
+            <span>上移一步</span>
+          </button>
+        )}
+
+        {canMoveDown && (
+          <button
+            type="button"
+            onClick={() => {
+              onMoveStep?.(task.id, step.id, 'down');
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <ArrowDown className="w-4 h-4 text-[#8a8886]" />
+            <span>下移一步</span>
+          </button>
+        )}
+
+        <div className={dividerCls} />
+
+        <button
+          type="button"
+          onClick={() => {
+            onDeleteStep?.(task.id, step.id);
+            onClose();
+          }}
+          className={`${itemCls} !text-[#d13438]`}
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>删除步骤</span>
+        </button>
+      </div>
+    );
+  }
+
+  // List Context Menu
+  const list = menu.list;
+  return (
+    <div
+      ref={menuRef}
+      className={panelCls}
+      style={{ left: pos.left, top: pos.top }}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {!list.isDefault && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              onRenameList(list);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <Edit3 className="w-4 h-4 text-[#8a8886]" />
+            <span>重命名列表</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPickListEmoji(list);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <Smile className="w-4 h-4 text-[#8a8886]" />
+            <span>更换图标 / Emoji</span>
+          </button>
+        </>
+      )}
+
+      <button
+        type="button"
+        onClick={() => {
+          onDuplicateList(list.id);
+          onClose();
+        }}
+        className={itemCls}
+      >
+        <Copy className="w-4 h-4 text-[#8a8886]" />
+        <span>复制列表</span>
+      </button>
+
+      {!list.isDefault && groups.length > 0 && (
+        <div className="relative" onMouseEnter={() => setOpenSub('moveGroup')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'moveGroup' ? null : 'moveGroup')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <FolderInput className="w-4 h-4 text-[#8a8886]" />
+              <span>移动到组...</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'moveGroup' && (
+            <div className={subPanelCls}>
+              {list.groupId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMoveListToGroup(list.id, null);
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <span>移出分组</span>
+                </button>
+              )}
+              {groups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    onMoveListToGroup(list.id, g.id);
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <span className="truncate">{g.displayName}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!list.isDefault && (
+        <>
+          <div className={dividerCls} />
+          <button
+            type="button"
+            onClick={() => {
+              onDeleteList(list.id);
+              onClose();
+            }}
+            className={`${itemCls} !text-[#d13438]`}
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>删除列表</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+};

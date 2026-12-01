@@ -1,0 +1,1762 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCopy,
+  Edit3,
+  Eye,
+  EyeOff,
+  Home,
+  ImagePlus,
+  Infinity as InfinityIcon,
+  Lightbulb,
+  List as ListIcon,
+  MoreHorizontal,
+  Palette,
+  Plus,
+  Printer,
+  Repeat,
+  Search,
+  Star,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  AppSettings,
+  ListThemeId,
+  RecurrencePattern,
+  SmartListId,
+  SortField,
+  TodoList,
+  TodoTask,
+  ViewPrefs,
+} from '../types/todo';
+import {
+  addDaysStr,
+  formatDueDateLabel,
+  formatHeaderToday,
+  formatRecurrenceLabel,
+  getNextWeekMondayStr,
+  getTodayStr,
+  getTomorrowStr,
+  parseSmartDateFromTitle,
+} from '../utils/helpers';
+import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
+import { ActiveView } from './Sidebar';
+import { TaskRow } from './TaskRow';
+
+interface MainWorkspaceProps {
+  activeView: ActiveView;
+  searchQuery: string;
+  lists: TodoList[];
+  tasks: TodoTask[];
+  settings: AppSettings;
+  smartListPrefs: Record<SmartListId, ViewPrefs>;
+  selectedTaskId: string | null;
+  selectedTaskIds: string[];
+  suggestionsOpen: boolean;
+  addInputRef: React.RefObject<HTMLInputElement | null>;
+  onSelectTask: (taskId: string, e: React.MouseEvent, visibleOrderIds: string[]) => void;
+  onSelectAllTasks: (ids: string[]) => void;
+  onClearSelection: () => void;
+  onBulkComplete: (ids: string[], completed: boolean) => void;
+  onBulkMyDay: (ids: string[], inMyDay: boolean) => void;
+  onBulkImportant: (ids: string[], important: boolean) => void;
+  onBulkSetDueDate: (ids: string[], dueDate: string | null) => void;
+  onBulkMoveToList: (ids: string[], listId: string) => void;
+  onBulkDelete: (ids: string[]) => void;
+  onTagClick: (tag: string) => void;
+  onAddTask: (params: {
+    title: string;
+    listId: string;
+    myDay?: boolean;
+    important?: boolean;
+    dueDate?: string | null;
+    reminderDateTime?: string | null;
+    recurrence?: RecurrencePattern | null;
+  }) => void;
+  onToggleComplete: (taskId: string) => void;
+  onToggleImportant: (taskId: string) => void;
+  onTaskContextMenu: (e: React.MouseEvent, task: TodoTask) => void;
+  onReorderTasks: (draggedId: string, targetId: string) => void;
+  onUpdateList: (listId: string, patch: Partial<TodoList>) => void;
+  onDeleteList: (listId: string) => void;
+  onUpdateSmartPrefs: (smartId: SmartListId, patch: Partial<ViewPrefs>) => void;
+  onToggleSuggestions: () => void;
+  onPickListEmoji: (list: TodoList) => void;
+}
+
+const SORT_LABELS: Record<SortField, string> = {
+  manual: '默认顺序',
+  importance: '重要性',
+  dueDate: '截止日期',
+  myDay: '已添加到“我的一天”',
+  title: '按字母顺序',
+  createdDateTime: '创建日期',
+};
+
+export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
+  activeView,
+  searchQuery,
+  lists,
+  tasks,
+  settings,
+  smartListPrefs,
+  selectedTaskId,
+  selectedTaskIds,
+  suggestionsOpen,
+  addInputRef,
+  onSelectTask,
+  onSelectAllTasks,
+  onClearSelection,
+  onBulkComplete,
+  onBulkMyDay,
+  onBulkImportant,
+  onBulkSetDueDate,
+  onBulkMoveToList,
+  onBulkDelete,
+  onTagClick,
+  onAddTask,
+  onToggleComplete,
+  onToggleImportant,
+  onTaskContextMenu,
+  onReorderTasks,
+  onUpdateList,
+  onDeleteList,
+  onUpdateSmartPrefs,
+  onToggleSuggestions,
+  onPickListEmoji,
+}) => {
+  const [newTitle, setNewTitle] = useState('');
+  const [ignoreSmartDate, setIgnoreSmartDate] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [draftDueDate, setDraftDueDate] = useState<string | null>(null);
+  const [draftReminder, setDraftReminder] = useState<string | null>(null);
+  const [draftRepeat, setDraftRepeat] = useState<RecurrencePattern | null>(null);
+  const [draftPopover, setDraftPopover] = useState<'due' | 'reminder' | 'repeat' | null>(null);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [showOptionsMenu, setShowOptionsMenu] = useState(false);
+  const [completedExpanded, setCompletedExpanded] = useState(true);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [renameText, setRenameText] = useState('');
+  const [copyToast, setCopyToast] = useState<string | null>(null);
+  const wallpaperInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setRenamingTitle(false);
+    setShowOptionsMenu(false);
+    setShowSortMenu(false);
+  }, [activeView]);
+
+  const darkMode = settings.darkMode;
+  const today = getTodayStr();
+  const tomorrow = getTomorrowStr();
+  const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
+  const defaultList = lists.find((l) => l.isDefault) || lists[0];
+
+  const currentList =
+    activeView.type === 'list' ? lists.find((l) => l.id === activeView.id) : undefined;
+
+  const activePrefs =
+    activeView.type === 'list' && currentList
+      ? {
+          themeId: currentList.themeId,
+          customBgUrl: currentList.customBgUrl,
+          showCompleted: currentList.showCompleted,
+          sortBy: currentList.sortBy,
+          sortDir: currentList.sortDir,
+        }
+      : activeView.type === 'smart'
+      ? smartListPrefs[activeView.id]
+      : {
+          themeId: 'blue' as ListThemeId,
+          customBgUrl: null,
+          showCompleted: true,
+          sortBy: 'createdDateTime' as SortField,
+          sortDir: 'desc' as const,
+        };
+
+  const theme = LIST_THEMES[activePrefs.themeId] || LIST_THEMES.blue;
+  const accentColor = darkMode ? theme.accentDark : theme.accent;
+
+  const setPrefs = (patch: Partial<ViewPrefs>) => {
+    if (activeView.type === 'list' && currentList) {
+      onUpdateList(currentList.id, patch);
+    } else if (activeView.type === 'smart') {
+      onUpdateSmartPrefs(activeView.id, patch);
+    }
+  };
+
+  // Determine Header Metadata
+  const headerInfo = useMemo(() => {
+    if (activeView.type === 'search') {
+      return {
+        title: `搜索“${searchQuery}”`,
+        subtitle: '',
+        icon: <Search className="w-6 h-6" />,
+      };
+    }
+    if (activeView.type === 'smart') {
+      switch (activeView.id) {
+        case 'myDay':
+          return {
+            title: '我的一天',
+            subtitle: formatHeaderToday(),
+            icon: <Sun className="w-6 h-6" />,
+          };
+        case 'important':
+          return {
+            title: '重要',
+            subtitle: '',
+            icon: <Star className="w-6 h-6" />,
+          };
+        case 'planned':
+          return {
+            title: '计划内',
+            subtitle: '',
+            icon: <Calendar className="w-6 h-6" />,
+          };
+        case 'calendar':
+          return {
+            title: '日历',
+            subtitle: '',
+            icon: <Calendar className="w-6 h-6" />,
+          };
+        case 'all':
+          return {
+            title: '全部',
+            subtitle: '',
+            icon: <InfinityIcon className="w-6 h-6" />,
+          };
+        case 'completed':
+          return {
+            title: '已完成',
+            subtitle: '',
+            icon: <CheckCircle2 className="w-6 h-6" />,
+          };
+      }
+    }
+    return {
+      title: currentList?.displayName || '任务',
+      subtitle: '',
+      icon: currentList?.isDefault ? (
+        <Home className="w-6 h-6" />
+      ) : currentList?.emoji ? (
+        <span className="text-2xl leading-none">{currentList.emoji}</span>
+      ) : (
+        <ListIcon className="w-6 h-6" />
+      ),
+    };
+  }, [activeView, currentList, searchQuery]);
+
+  // Filter tasks for the active view
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (activeView.type === 'search') {
+      if (!q) return [];
+      return tasks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(q) ||
+          t.body.toLowerCase().includes(q) ||
+          t.checklistItems.some((s) => s.displayName.toLowerCase().includes(q)) ||
+          (listMap.get(t.listId)?.displayName.toLowerCase().includes(q) ?? false)
+      );
+    }
+
+    if (activeView.type === 'list') {
+      return tasks.filter((t) => t.listId === activeView.id);
+    }
+
+    switch (activeView.id) {
+      case 'myDay':
+        return tasks.filter((t) => t.myDayDate === today);
+      case 'important':
+        return tasks.filter((t) => t.importance === 'high');
+      case 'planned':
+        return tasks.filter((t) => Boolean(t.dueDate));
+      case 'calendar':
+        return tasks;
+      case 'all':
+        return tasks;
+      case 'completed':
+        return tasks.filter((t) => t.status === 'completed');
+    }
+  }, [activeView, tasks, searchQuery, today, listMap]);
+
+  // Sort helper
+  const sortTasks = (arr: TodoTask[]) => {
+    const copy = [...arr];
+    const dir = activePrefs.sortDir === 'asc' ? 1 : -1;
+
+    copy.sort((a, b) => {
+      if (settings.moveStarredToTop && activePrefs.sortBy === 'manual') {
+        if (a.importance === 'high' && b.importance !== 'high') return -1;
+        if (a.importance !== 'high' && b.importance === 'high') return 1;
+      }
+
+      switch (activePrefs.sortBy) {
+        case 'importance': {
+          const score = (t: TodoTask) => (t.importance === 'high' ? 1 : 0);
+          return (score(b) - score(a)) * dir;
+        }
+        case 'dueDate': {
+          if (!a.dueDate && !b.dueDate) return 0;
+          if (!a.dueDate) return 1;
+          if (!b.dueDate) return -1;
+          return a.dueDate.localeCompare(b.dueDate) * dir;
+        }
+        case 'myDay': {
+          const ma = a.myDayDate === today ? 1 : 0;
+          const mb = b.myDayDate === today ? 1 : 0;
+          return (mb - ma) * dir;
+        }
+        case 'title':
+          return a.title.localeCompare(b.title, 'zh-CN') * dir;
+        case 'createdDateTime':
+          return a.createdDateTime.localeCompare(b.createdDateTime) * dir;
+        default:
+          return a.order - b.order;
+      }
+    });
+    return copy;
+  };
+
+  const incomplete = sortTasks(filteredTasks.filter((t) => t.status !== 'completed'));
+  const completed = sortTasks(filteredTasks.filter((t) => t.status === 'completed'));
+
+  // Planned view grouping
+  const plannedSections = useMemo(() => {
+    if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
+    const endOfWeek = addDaysStr(today, 7 - (new Date().getDay() || 7));
+
+    const overdue = incomplete.filter((t) => t.dueDate! < today);
+    const dueToday = incomplete.filter((t) => t.dueDate === today);
+    const dueTomorrow = incomplete.filter((t) => t.dueDate === tomorrow);
+    const laterThisWeek = incomplete.filter(
+      (t) => t.dueDate! > tomorrow && t.dueDate! <= endOfWeek
+    );
+    const later = incomplete.filter((t) => t.dueDate! > endOfWeek);
+
+    return [
+      { key: 'overdue', title: '已逾期', items: overdue, isOverdue: true },
+      { key: 'today', title: '今天', items: dueToday },
+      { key: 'tomorrow', title: '明天', items: dueTomorrow },
+      { key: 'week', title: '本周晚些时候', items: laterThisWeek },
+      { key: 'later', title: '更晚', items: later },
+    ].filter((sec) => sec.items.length > 0);
+  }, [activeView, incomplete, today, tomorrow]);
+
+  // "All" view grouping by list
+  const allListSections = useMemo(() => {
+    if (!(activeView.type === 'smart' && activeView.id === 'all')) return [];
+    const grouped = new Map<string, TodoTask[]>();
+    for (const t of incomplete) {
+      const arr = grouped.get(t.listId) || [];
+      arr.push(t);
+      grouped.set(t.listId, arr);
+    }
+    return lists
+      .filter((l) => (grouped.get(l.id)?.length || 0) > 0)
+      .map((l) => ({
+        list: l,
+        items: grouped.get(l.id)!,
+      }));
+  }, [activeView, incomplete, lists]);
+
+  const visibleTaskIds = useMemo(() => {
+    if (activeView.type === 'smart' && activeView.id === 'planned') {
+      const ids = plannedSections.flatMap((s) => s.items.map((t) => t.id));
+      if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
+      return ids;
+    }
+    if (activeView.type === 'smart' && activeView.id === 'all') {
+      const ids = allListSections.flatMap((s) => s.items.map((t) => t.id));
+      if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
+      return ids;
+    }
+    if (activeView.type === 'smart' && activeView.id === 'completed') {
+      return completed.map((t) => t.id);
+    }
+    const ids = incomplete.map((t) => t.id);
+    if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
+    return ids;
+  }, [activeView, plannedSections, allListSections, incomplete, completed, activePrefs.showCompleted]);
+
+  const smartDateMatch = useMemo(() => {
+    if (!(settings.smartDateRecognition ?? true) || ignoreSmartDate || draftDueDate) {
+      return null;
+    }
+    return parseSmartDateFromTitle(newTitle);
+  }, [newTitle, settings.smartDateRecognition, ignoreSmartDate, draftDueDate]);
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    const targetListId =
+      activeView.type === 'list' && currentList
+        ? currentList.id
+        : defaultList?.id || lists[0]?.id;
+
+    if (!targetListId) return;
+
+    const finalTitle = smartDateMatch ? smartDateMatch.cleanTitle : newTitle.trim();
+    const resolvedDueDate =
+      draftDueDate ??
+      smartDateMatch?.dueDate ??
+      (activeView.type === 'smart' && activeView.id === 'planned' ? today : null);
+
+    onAddTask({
+      title: finalTitle,
+      listId: targetListId,
+      myDay: activeView.type === 'smart' && activeView.id === 'myDay',
+      important: activeView.type === 'smart' && activeView.id === 'important',
+      dueDate: resolvedDueDate,
+      reminderDateTime: draftReminder,
+      recurrence: draftRepeat,
+    });
+
+    setNewTitle('');
+    setIgnoreSmartDate(false);
+    setDraftDueDate(null);
+    setDraftReminder(null);
+    setDraftRepeat(null);
+    setDraftPopover(null);
+  };
+
+  const handleWallpaperUpload = async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await fetch('/api/wallpapers', { method: 'POST', body: formData });
+      if (res.ok) {
+        const data = (await res.json()) as { url: string };
+        setPrefs({ customBgUrl: data.url });
+        showToast('已更新列表自定义壁纸');
+      }
+    } catch {
+      showToast('上传壁纸失败');
+    }
+  };
+
+  const canAddTask =
+    activeView.type !== 'search' &&
+    !(activeView.type === 'smart' && activeView.id === 'completed');
+
+  const showListBadge = activeView.type !== 'list';
+  const showMyDayBadge = !(activeView.type === 'smart' && activeView.id === 'myDay');
+
+  const toggleSection = (key: string) =>
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const showToast = (msg: string) => {
+    setCopyToast(msg);
+    window.setTimeout(() => {
+      setCopyToast((cur) => (cur === msg ? null : cur));
+    }, 3000);
+  };
+
+  const handleCopyTodayCompletedMarkdown = async () => {
+    setShowOptionsMenu(false);
+
+    const toLocalDateStr = (iso: string): string => {
+      const dt = new Date(iso);
+      if (Number.isNaN(dt.getTime())) return '';
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+        dt.getDate()
+      ).padStart(2, '0')}`;
+    };
+
+    const formatCnHeadingDate = (dateStr: string): string => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return `${y}年${m}月${d}日`;
+    };
+
+    const todayCompleted = filteredTasks.filter(
+      (t) =>
+        t.status === 'completed' &&
+        t.completedDateTime &&
+        toLocalDateStr(t.completedDateTime) === today
+    );
+
+    if (todayCompleted.length === 0) {
+      showToast('当前列表今天暂无已完成任务');
+      return;
+    }
+
+    const lines: string[] = [`### ${formatCnHeadingDate(today)}`, ''];
+
+    for (const task of todayCompleted) {
+      lines.push(`- ${task.title}`);
+
+      const noteLines = task.body.trim() ? task.body.trim().split(/\r?\n/) : [];
+      const stepLines = task.checklistItems.map(
+        (step) => `- [${step.isChecked ? 'x' : ' '}] ${step.displayName}`
+      );
+      const detailLines = [...noteLines, ...stepLines];
+
+      if (detailLines.length > 0) {
+        lines.push('');
+        for (const line of detailLines) {
+          lines.push(line.trim() === '' ? '  >' : `  > ${line}`);
+        }
+      }
+
+      lines.push('');
+    }
+
+    const markdown = lines.join('\n').trimEnd() + '\n';
+
+    try {
+      await navigator.clipboard.writeText(markdown);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = markdown;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
+    showToast(`已复制 ${todayCompleted.length} 条今日已完成任务（Markdown 格式）`);
+  };
+
+  const renderTaskRow = (task: TodoTask) => (
+    <TaskRow
+      key={task.id}
+      task={task}
+      list={listMap.get(task.listId)}
+      isSelected={selectedTaskId === task.id}
+      isMultiSelected={selectedTaskIds.includes(task.id)}
+      showListBadge={showListBadge}
+      showMyDayBadge={showMyDayBadge}
+      darkMode={darkMode}
+      compactMode={settings.compactMode}
+      accentColor={accentColor}
+      onSelect={(e) => onSelectTask(task.id, e, visibleTaskIds)}
+      onToggleComplete={() => onToggleComplete(task.id)}
+      onToggleImportant={() => onToggleImportant(task.id)}
+      onTagClick={onTagClick}
+      onContextMenu={(e) => onTaskContextMenu(e, task)}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/task-id', task.id);
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const draggedId = e.dataTransfer.getData('text/task-id');
+        if (draggedId && draggedId !== task.id) {
+          onReorderTasks(draggedId, task.id);
+        }
+      }}
+    />
+  );
+
+  const renderPrintTask = (task: TodoTask) => {
+    const isCompleted = task.status === 'completed';
+    const isImportant = task.importance === 'high';
+    const dueInfo = formatDueDateLabel(task.dueDate);
+    const recLabel = formatRecurrenceLabel(task.recurrence);
+    const srcList = listMap.get(task.listId);
+
+    return (
+      <div
+        key={task.id}
+        className="print-task-item py-2.5 border-b border-[#edebe9] flex items-start gap-3"
+      >
+        {/* Checkbox icon */}
+        <span
+          className={`mt-0.5 w-4 h-4 rounded-full border-[1.5px] flex items-center justify-center shrink-0 text-[10px] font-bold ${
+            isCompleted
+              ? 'border-[#2564cf] bg-[#2564cf] text-white'
+              : 'border-[#605e5c] text-transparent'
+          }`}
+        >
+          ✓
+        </span>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <span
+              className={`text-[14px] leading-snug ${
+                isCompleted ? 'line-through text-[#8a8886]' : 'text-[#1b1a19] font-medium'
+              }`}
+            >
+              {task.title}
+            </span>
+            {isImportant && (
+              <span className="text-[12px] text-[#2564cf] font-semibold shrink-0">★ 重要</span>
+            )}
+          </div>
+
+          {/* Metadata */}
+          {(showListBadge && srcList) ||
+          task.dueDate ||
+          task.recurrence ||
+          task.categories.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px] text-[#605e5c]">
+              {showListBadge && srcList && (
+                <span>
+                  列表：{srcList.emoji ? `${srcList.emoji} ` : ''}
+                  {srcList.displayName}
+                </span>
+              )}
+              {task.dueDate && (
+                <span className={dueInfo.isOverdue && !isCompleted ? 'text-[#c50f1f] font-medium' : ''}>
+                  截止：{dueInfo.label} ({task.dueDate})
+                </span>
+              )}
+              {task.recurrence && <span>重复：{recLabel}</span>}
+              {task.categories.map((cat) => (
+                <span key={cat}>#{CATEGORY_STYLES[cat].label}</span>
+              ))}
+            </div>
+          ) : null}
+
+          {/* Steps */}
+          {task.checklistItems.length > 0 && (
+            <ul className="mt-1.5 pl-1 space-y-1">
+              {task.checklistItems.map((step) => (
+                <li
+                  key={step.id}
+                  className={`flex items-center gap-2 text-[12px] ${
+                    step.isChecked ? 'line-through text-[#8a8886]' : 'text-[#323130]'
+                  }`}
+                >
+                  <span className="text-[11px]">{step.isChecked ? '☑' : '☐'}</span>
+                  <span>{step.displayName}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Notes */}
+          {task.body.trim().length > 0 && (
+            <div className="mt-1.5 text-[12px] text-[#605e5c] whitespace-pre-wrap leading-relaxed pl-2 border-l-2 border-[#edebe9]">
+              {task.body}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const hasCustomBg = Boolean(activePrefs.customBgUrl);
+
+  return (
+    <main
+      className="flex-1 min-w-0 flex flex-col relative overflow-hidden transition-colors print:overflow-visible print:block print:!bg-white print:!bg-none print:text-[#1b1a19]"
+      style={
+        hasCustomBg
+          ? {
+              backgroundImage: `url("${activePrefs.customBgUrl}")`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }
+          : {
+              background: darkMode ? theme.pageBgDark : theme.pageBg,
+            }
+      }
+      onClick={() => {
+        setShowSortMenu(false);
+        setShowOptionsMenu(false);
+        setDraftPopover(null);
+        setBulkMoveOpen(false);
+      }}
+    >
+      <div
+        className={`flex-1 min-h-0 flex flex-col print:hidden ${
+          hasCustomBg ? (darkMode ? 'bg-black/55' : 'bg-white/55 backdrop-blur-[1px]') : ''
+        }`}
+      >
+      {/* Dynamic List Header Banner (Microsoft To Do style) */}
+      <div
+        className={`px-6 pt-5 pb-4 shrink-0 relative z-30 transition-[background,color] duration-300 ease-out ${
+          darkMode && !hasCustomBg ? 'border-b border-[#292827]' : ''
+        }`}
+        style={{
+          background: hasCustomBg
+            ? 'rgba(0, 0, 0, 0.32)'
+            : darkMode
+            ? '#1b1a19'
+            : theme.headerBg,
+          color: darkMode ? '#f3f2f1' : theme.headerText,
+        }}
+      >
+        {/* Subtle Scenic SVG Wave Decoration (light mode only, matching Microsoft To Do) */}
+        {!darkMode && theme.isScenic && (
+          <div className="absolute inset-0 overflow-hidden pointer-events-none">
+            <svg
+              className="absolute right-0 bottom-0 h-full w-72 opacity-20"
+              viewBox="0 0 300 120"
+              preserveAspectRatio="none"
+            >
+              <path d="M0,120 C70,50 150,95 300,25 L300,120 Z" fill="white" />
+              <circle cx="240" cy="34" r="18" fill="white" />
+            </svg>
+          </div>
+        )}
+
+        <div className="relative flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="shrink-0 cursor-pointer"
+                onClick={() => {
+                  if (currentList && !currentList.isDefault) {
+                    onPickListEmoji(currentList);
+                  }
+                }}
+                title={currentList && !currentList.isDefault ? '点击更换图标' : undefined}
+              >
+                {headerInfo.icon}
+              </span>
+
+              {renamingTitle && currentList ? (
+                <input
+                  autoFocus
+                  value={renameText}
+                  onChange={(e) => setRenameText(e.target.value)}
+                  onBlur={() => {
+                    if (renameText.trim()) {
+                      onUpdateList(currentList.id, { displayName: renameText.trim() });
+                    }
+                    setRenamingTitle(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (renameText.trim()) {
+                        onUpdateList(currentList.id, { displayName: renameText.trim() });
+                      }
+                      setRenamingTitle(false);
+                    } else if (e.key === 'Escape') {
+                      setRenamingTitle(false);
+                    }
+                  }}
+                  className="text-[22px] font-bold bg-white/20 px-2 py-0.5 rounded outline-none text-white"
+                />
+              ) : (
+                <h1
+                  onDoubleClick={() => {
+                    if (currentList && !currentList.isDefault) {
+                      setRenameText(currentList.displayName);
+                      setRenamingTitle(true);
+                    }
+                  }}
+                  className="text-[22px] font-bold tracking-tight truncate"
+                >
+                  {headerInfo.title}
+                </h1>
+              )}
+            </div>
+
+            {headerInfo.subtitle && (
+              <div className="text-[13px] text-white/90 mt-0.5">{headerInfo.subtitle}</div>
+            )}
+          </div>
+
+          {/* Right Header Controls */}
+          <div className="flex items-center gap-1.5 relative" onClick={(e) => e.stopPropagation()}>
+            {activeView.type === 'smart' && activeView.id === 'myDay' && (
+              <button
+                type="button"
+                onClick={onToggleSuggestions}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] transition-colors cursor-pointer ${
+                  suggestionsOpen ? 'bg-white/28' : 'bg-white/15 hover:bg-white/25'
+                }`}
+              >
+                <Lightbulb className="w-4 h-4" />
+                <span className="hidden sm:inline">建议</span>
+              </button>
+            )}
+
+            {/* Sort Button */}
+            {activeView.type !== 'search' && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSortMenu((v) => !v);
+                    setShowOptionsMenu(false);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+                >
+                  <ArrowUpDown className="w-4 h-4" />
+                  <span className="hidden sm:inline">排序</span>
+                </button>
+
+                {showSortMenu && (
+                  <div
+                    className={`absolute right-0 mt-1.5 w-52 rounded-[4px] shadow-xl border py-1.5 z-40 animate-fade-scale ${
+                      darkMode
+                        ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                        : 'bg-white border-[#edebe9] text-[#323130]'
+                    }`}
+                  >
+                    <div className="px-3.5 py-1 text-[11px] font-semibold text-[#8a8886]">
+                      排序方式
+                    </div>
+                    {(Object.keys(SORT_LABELS) as SortField[]).map((field) => (
+                      <button
+                        key={field}
+                        type="button"
+                        onClick={() => {
+                          setPrefs({ sortBy: field });
+                          setShowSortMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3.5 py-2 text-[13px] cursor-pointer ${
+                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                        } ${activePrefs.sortBy === field ? 'font-semibold text-[#2564cf] dark:text-[#78a5f2]' : ''}`}
+                      >
+                        <span>{SORT_LABELS[field]}</span>
+                        {activePrefs.sortBy === field && (
+                          <span className="text-[11px]">✓</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* List Options (...) Button */}
+            {activeView.type !== 'search' && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOptionsMenu((v) => !v);
+                    setShowSortMenu(false);
+                  }}
+                  title="列表选项"
+                  className="p-1.5 rounded bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+
+                {showOptionsMenu && (
+                  <div
+                    className={`absolute right-0 mt-1.5 w-64 rounded-[4px] shadow-xl border py-2 z-40 animate-fade-scale ${
+                      darkMode
+                        ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                        : 'bg-white border-[#edebe9] text-[#323130]'
+                    }`}
+                  >
+                    {/* Theme Picker */}
+                    <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>更改主题背景</span>
+                      </div>
+                      <div className="grid grid-cols-6 gap-1.5">
+                        {(Object.keys(LIST_THEMES) as ListThemeId[]).map((tid) => {
+                          const t = LIST_THEMES[tid];
+                          const isCur = activePrefs.themeId === tid && !activePrefs.customBgUrl;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              title={t.name}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPrefs({ themeId: tid, customBgUrl: null });
+                              }}
+                              className={`w-7 h-7 rounded-full cursor-pointer transition-transform hover:scale-110 flex items-center justify-center text-white text-[11px] font-bold ${
+                                isCur ? 'ring-2 ring-offset-2 ring-[#2564cf]' : ''
+                              }`}
+                              style={{ background: t.headerBg }}
+                            >
+                              {isCur ? '✓' : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Custom Wallpaper Upload */}
+                      <div className="mt-2.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => wallpaperInputRef.current?.click()}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[12px] border cursor-pointer ${
+                            darkMode
+                              ? 'border-[#3b3a39] hover:bg-[#323130]'
+                              : 'border-[#edebe9] hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>上传本地壁纸</span>
+                        </button>
+                        {activePrefs.customBgUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPrefs({ customBgUrl: null })}
+                            className="px-2 py-1.5 rounded text-[12px] text-[#d13438] hover:bg-red-500/10 cursor-pointer"
+                          >
+                            移除
+                          </button>
+                        )}
+                        <input
+                          ref={wallpaperInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleWallpaperUpload(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrefs({ showCompleted: !activePrefs.showCompleted });
+                          setShowOptionsMenu(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
+                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        {activePrefs.showCompleted ? (
+                          <>
+                            <EyeOff className="w-4 h-4 text-[#8a8886]" />
+                            <span>隐藏已完成任务</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-4 h-4 text-[#8a8886]" />
+                            <span>显示已完成任务</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowOptionsMenu(false);
+                          window.setTimeout(() => window.print(), 80);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
+                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        <Printer className="w-4 h-4 text-[#8a8886]" />
+                        <span>打印列表</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCopyTodayCompletedMarkdown}
+                        title="将当前列表今天已完成的任务复制为 Markdown 文本"
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
+                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        <ClipboardCopy className="w-4 h-4 text-[#8a8886]" />
+                        <span>复制为 Markdown 格式</span>
+                      </button>
+
+                      {currentList && !currentList.isDefault && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenameText(currentList.displayName);
+                              setRenamingTitle(true);
+                              setShowOptionsMenu(false);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
+                              darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                            }`}
+                          >
+                            <Edit3 className="w-4 h-4 text-[#8a8886]" />
+                            <span>重命名列表</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              onDeleteList(currentList.id);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-[#d13438] cursor-pointer ${
+                              darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                            }`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                            <span>删除列表</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sort Active Indicator Banner */}
+      {activeView.type !== 'search' && activePrefs.sortBy !== 'manual' && (
+        <div
+          className={`px-6 py-1.5 border-b flex items-center justify-between text-[12px] shrink-0 ${
+            darkMode
+              ? 'bg-[#252423] border-[#323130] text-[#a19f9d]'
+              : 'bg-white/80 border-[#edebe9] text-[#605e5c]'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span>按“{SORT_LABELS[activePrefs.sortBy]}”排序</span>
+            <button
+              type="button"
+              onClick={() =>
+                setPrefs({ sortDir: activePrefs.sortDir === 'asc' ? 'desc' : 'asc' })
+              }
+              title="切换升序/降序"
+              className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+            >
+              {activePrefs.sortDir === 'asc' ? (
+                <ArrowUp className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrefs({ sortBy: 'manual' })}
+            className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+            title="取消排序"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Multi-Select Bulk Action Bar */}
+      {selectedTaskIds.length > 0 && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`mx-6 mt-2 px-4 py-2 rounded-[4px] border shadow-sm flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0 animate-fade-scale ${
+            darkMode
+              ? 'bg-[#292827] border-[#78a5f2]/50 text-[#f3f2f1]'
+              : 'bg-[#eff6fc] border-[#2564cf]/40 text-[#323130]'
+          }`}
+        >
+          <div className="flex items-center gap-2 font-medium">
+            <span>已选中 {selectedTaskIds.length} 项</span>
+            <button
+              type="button"
+              onClick={() => onSelectAllTasks(visibleTaskIds)}
+              className="text-[#2564cf] dark:text-[#78a5f2] hover:underline cursor-pointer"
+            >
+              全选 ({visibleTaskIds.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 relative">
+            <button
+              type="button"
+              onClick={() => {
+                onBulkComplete(selectedTaskIds, true);
+                onClearSelection();
+              }}
+              className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer"
+            >
+              完成
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onBulkMyDay(selectedTaskIds, true);
+                onClearSelection();
+              }}
+              className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer"
+            >
+              我的一天
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onBulkImportant(selectedTaskIds, true);
+                onClearSelection();
+              }}
+              className="px-2 py-1 rounded bg-[#d6457b]/12 text-[#d6457b] hover:bg-[#d6457b]/20 cursor-pointer"
+            >
+              重要
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onBulkSetDueDate(selectedTaskIds, today);
+                onClearSelection();
+              }}
+              className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+            >
+              今天到期
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setBulkMoveOpen((v) => !v)}
+                className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+              >
+                移动到...
+              </button>
+              {bulkMoveOpen && (
+                <div
+                  className={`absolute right-0 top-7 z-40 w-44 rounded shadow-xl border py-1 max-h-56 overflow-y-auto ${
+                    darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
+                  }`}
+                >
+                  {lists.map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => {
+                        onBulkMoveToList(selectedTaskIds, l.id);
+                        setBulkMoveOpen(false);
+                        onClearSelection();
+                      }}
+                      className={`w-full text-left px-3 py-1.5 truncate cursor-pointer ${
+                        darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                      }`}
+                    >
+                      {l.emoji ? `${l.emoji} ` : ''}
+                      {l.displayName}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onBulkDelete(selectedTaskIds);
+                onClearSelection();
+              }}
+              className="px-2 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer"
+            >
+              删除
+            </button>
+            <button
+              type="button"
+              onClick={onClearSelection}
+              title="取消多选"
+              className="p-1 rounded hover:bg-black/10 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Scrollable Task List Area */}
+      <div className="flex-1 overflow-y-auto px-6 py-3">
+        <div
+          key={
+            activeView.type === 'search'
+              ? 'search'
+              : `${activeView.type}:${activeView.id}`
+          }
+          className="space-y-4 animate-view-enter"
+        >
+        {/* Planned View Sections */}
+        {activeView.type === 'smart' && activeView.id === 'planned' ? (
+          <>
+            {plannedSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+              <div className="text-center py-16 text-[14px] text-[#8a8886]">
+                当前没有设置了截止日期的未完成任务。
+              </div>
+            )}
+            {plannedSections.map((sec) => {
+              const isCollapsed = collapsedSections[sec.key];
+              return (
+                <div key={sec.key}>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(sec.key)}
+                    className={`flex items-center gap-2 mb-2 px-1 py-1 rounded text-[14px] font-semibold cursor-pointer transition-colors ${
+                      sec.isOverdue
+                        ? 'text-[#d13438]'
+                        : darkMode
+                        ? 'text-[#e1dfdd]'
+                        : 'text-[#323130]'
+                    }`}
+                  >
+                    <ChevronRight
+                      className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isCollapsed ? '' : 'rotate-90'
+                      }`}
+                    />
+                    <span>{sec.title}</span>
+                    <span className="text-[12px] font-normal text-[#8a8886]">
+                      {sec.items.length}
+                    </span>
+                  </button>
+                  <div className="collapsible-grid" data-open={isCollapsed ? 'false' : 'true'}>
+                    <div className="collapsible-inner">{sec.items.map(renderTaskRow)}</div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Collapsible Completed Section in Planned View */}
+            {activePrefs.showCompleted && completed.length > 0 && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCompletedExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
+                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
+                  }`}
+                >
+                  <ChevronRight
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      completedExpanded ? 'rotate-90' : ''
+                    }`}
+                  />
+                  <span>已完成</span>
+                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
+                </button>
+
+                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
+                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
+                </div>
+              </div>
+            )}
+          </>
+        ) : activeView.type === 'smart' && activeView.id === 'all' ? (
+          <>
+            {allListSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+              <div className="text-center py-16 text-[14px] text-[#8a8886]">
+                所有任务都已完成 🎉
+              </div>
+            )}
+            {allListSections.map((sec) => {
+              const secKey = `all:${sec.list.id}`;
+              const isCollapsed = collapsedSections[secKey];
+              return (
+                <div key={sec.list.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(secKey)}
+                    className={`flex items-center gap-2 mb-2 px-1 py-1 rounded text-[14px] font-semibold cursor-pointer transition-colors ${
+                      darkMode ? 'text-[#e1dfdd]' : 'text-[#323130]'
+                    }`}
+                  >
+                    <ChevronRight
+                      className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isCollapsed ? '' : 'rotate-90'
+                      }`}
+                    />
+                    <span>
+                      {sec.list.emoji ? `${sec.list.emoji} ` : ''}
+                      {sec.list.displayName}
+                    </span>
+                    <span className="text-[12px] font-normal text-[#8a8886]">
+                      {sec.items.length}
+                    </span>
+                  </button>
+                  <div className="collapsible-grid" data-open={isCollapsed ? 'false' : 'true'}>
+                    <div className="collapsible-inner">{sec.items.map(renderTaskRow)}</div>
+                  </div>
+                </div>
+              );
+            })}
+            {activePrefs.showCompleted && completed.length > 0 && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCompletedExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
+                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
+                  }`}
+                >
+                  <ChevronRight
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      completedExpanded ? 'rotate-90' : ''
+                    }`}
+                  />
+                  <span>已完成</span>
+                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
+                </button>
+                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
+                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
+                </div>
+              </div>
+            )}
+          </>
+        ) : activeView.type === 'smart' && activeView.id === 'completed' ? (
+          <div>
+            {completed.length === 0 ? (
+              <div className="text-center py-16 text-[14px] text-[#8a8886]">
+                还没有已完成的任务。
+              </div>
+            ) : (
+              completed.map(renderTaskRow)
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Incomplete Tasks */}
+            {incomplete.length > 0 && <div>{incomplete.map(renderTaskRow)}</div>}
+
+            {incomplete.length === 0 && completed.length === 0 && (
+              <div className="text-center py-16 space-y-2">
+                <div className="text-[15px] font-medium text-[#8a8886]">
+                  {activeView.type === 'search'
+                    ? '未找到匹配的任务'
+                    : activeView.type === 'smart' && activeView.id === 'myDay'
+                    ? '专注于今天最重要的事项'
+                    : '这里暂时没有任务'}
+                </div>
+                <div className="text-[13px] text-[#a19f9d]">
+                  {activeView.type === 'smart' && activeView.id === 'myDay'
+                    ? '点击右上角“建议”可将待办事项快速加入今天，或直接在下方输入添加。'
+                    : activeView.type === 'search'
+                    ? '尝试换个关键词搜索任务标题、备注或步骤。'
+                    : '在下方输入框中键入内容即可快速创建任务。'}
+                </div>
+              </div>
+            )}
+
+            {/* Collapsible Completed Section */}
+            {activePrefs.showCompleted && completed.length > 0 && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCompletedExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
+                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
+                  }`}
+                >
+                  <ChevronRight
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      completedExpanded ? 'rotate-90' : ''
+                    }`}
+                  />
+                  <span>已完成</span>
+                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
+                </button>
+
+                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
+                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        </div>
+      </div>
+
+      {/* Bottom Add Task Input Bar (Microsoft To Do desktop style) */}
+      {canAddTask && (
+        <div className="px-6 pt-2 pb-5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <form
+            onSubmit={handleAddSubmit}
+            className={`rounded-[4px] border shadow-sm transition-colors ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39]'
+                : 'bg-white border-[#edebe9]'
+            }`}
+          >
+            <div className="flex items-center gap-3 px-4 py-3">
+              {inputFocused || newTitle ? (
+                <Plus className="w-[18px] h-[18px] shrink-0" style={{ color: accentColor }} />
+              ) : (
+                <span
+                  className="w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0"
+                  style={{ borderColor: accentColor }}
+                />
+              )}
+
+              <input
+                ref={addInputRef}
+                type="text"
+                value={newTitle}
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => setInputFocused(false)}
+                onChange={(e) => {
+                  setNewTitle(e.target.value);
+                  setIgnoreSmartDate(false);
+                }}
+                placeholder="添加任务（支持“明天 开会”智能识别日期，Enter 创建）"
+                className={`flex-1 bg-transparent text-[14px] outline-none ${
+                  darkMode
+                    ? 'text-white placeholder:text-[#a19f9d]'
+                    : 'text-[#323130] placeholder:text-[#2564cf]'
+                }`}
+              />
+
+              {smartDateMatch && (
+                <span
+                  title="已识别日期（点击可忽略）"
+                  onClick={() => setIgnoreSmartDate(true)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] cursor-pointer shrink-0"
+                >
+                  <Calendar className="w-3 h-3" />
+                  <span>
+                    {smartDateMatch.matchedText} ({smartDateMatch.dueDate})
+                  </span>
+                  <X className="w-3 h-3" />
+                </span>
+              )}
+
+              {newTitle.trim() && (
+                <button
+                  type="submit"
+                  className="px-3 py-1 rounded text-[12px] font-medium text-white cursor-pointer"
+                  style={{ backgroundColor: accentColor }}
+                >
+                  添加
+                </button>
+              )}
+            </div>
+
+            {/* Quick Action Toolbar inside Add-Task Box */}
+            <div
+              className={`collapsible-grid ${
+                draftPopover !== null ? '[&>.collapsible-inner]:overflow-visible' : ''
+              }`}
+              data-open={
+                inputFocused || newTitle || draftDueDate || draftReminder || draftRepeat || draftPopover !== null
+                  ? 'true'
+                  : 'false'
+              }
+            >
+              <div className="collapsible-inner">
+              <div
+                className={`px-4 py-2 border-t flex flex-wrap items-center gap-2 text-[12px] relative ${
+                  darkMode
+                    ? 'bg-[#201f1e] border-[#323130] text-[#a19f9d]'
+                    : 'bg-[#faf9f8] border-[#edebe9] text-[#605e5c]'
+                }`}
+              >
+                {/* Due Date Picker Trigger */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setDraftPopover(draftPopover === 'due' ? null : 'due')
+                    }
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
+                      draftDueDate ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>
+                      {draftDueDate ? formatDueDateLabel(draftDueDate).label : '截止日期'}
+                    </span>
+                  </button>
+
+                  {draftPopover === 'due' && (
+                    <div
+                      className={`absolute left-0 bottom-8 z-40 w-48 rounded shadow-lg border p-1.5 space-y-1 animate-popover-up ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftDueDate(today);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
+                      >
+                        今天
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftDueDate(tomorrow);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
+                      >
+                        明天
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftDueDate(getNextWeekMondayStr());
+                          setDraftPopover(null);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
+                      >
+                        下周一
+                      </button>
+                      <input
+                        type="date"
+                        value={draftDueDate || ''}
+                        onChange={(e) => {
+                          setDraftDueDate(e.target.value || null);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full px-2 py-1 rounded border text-[12px]"
+                      />
+                      {draftDueDate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftDueDate(null);
+                            setDraftPopover(null);
+                          }}
+                          className="w-full text-left px-2.5 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                        >
+                          清除截止日期
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Reminder Picker */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setDraftPopover(draftPopover === 'reminder' ? null : 'reminder')
+                    }
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
+                      draftReminder ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>{draftReminder ? draftReminder.replace('T', ' ') : '提醒'}</span>
+                  </button>
+
+                  {draftPopover === 'reminder' && (
+                    <div
+                      className={`absolute left-0 bottom-8 z-40 w-56 rounded shadow-lg border p-2 space-y-1.5 animate-popover-up ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      <input
+                        type="datetime-local"
+                        value={draftReminder || ''}
+                        onChange={(e) => {
+                          setDraftReminder(e.target.value || null);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full px-2 py-1 rounded border text-[12px]"
+                      />
+                      {draftReminder && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftReminder(null);
+                            setDraftPopover(null);
+                          }}
+                          className="w-full text-left px-2 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                        >
+                          清除提醒
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Repeat Picker */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setDraftPopover(draftPopover === 'repeat' ? null : 'repeat')
+                    }
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
+                      draftRepeat ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
+                    }`}
+                  >
+                    <Repeat className="w-3.5 h-3.5" />
+                    <span>{draftRepeat ? formatRecurrenceLabel(draftRepeat) : '重复'}</span>
+                  </button>
+
+                  {draftPopover === 'repeat' && (
+                    <div
+                      className={`absolute left-0 bottom-8 z-40 w-40 rounded shadow-lg border p-1 space-y-0.5 animate-popover-up ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      {[
+                        { label: '每天', type: 'daily' as const },
+                        { label: '工作日', type: 'weekdays' as const },
+                        { label: '每周', type: 'weekly' as const },
+                        { label: '每月', type: 'monthly' as const },
+                        { label: '每年', type: 'yearly' as const },
+                      ].map((opt) => (
+                        <button
+                          key={opt.type}
+                          type="button"
+                          onClick={() => {
+                            setDraftRepeat({ type: opt.type, interval: 1 });
+                            setDraftPopover(null);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      {draftRepeat && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftRepeat(null);
+                            setDraftPopover(null);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                        >
+                          不重复
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {copyToast && (
+        <div className="fixed bottom-20 right-6 z-50 px-4 py-2.5 rounded-[4px] shadow-xl text-[13px] bg-[#323130] text-white border border-white/10 animate-toast-up">
+          {copyToast}
+        </div>
+      )}
+      </div>
+
+      {/* Dedicated Microsoft To Do Print-Only List View */}
+      <div className="hidden print:block bg-white text-[#1b1a19]">
+        <div
+          className="pb-3 mb-4 border-b-2 flex items-end justify-between"
+          style={{ borderColor: theme.accent }}
+        >
+          <div>
+            <div className="flex items-center gap-2">
+              {currentList?.emoji && <span className="text-2xl">{currentList.emoji}</span>}
+              <h1 className="text-[22px] font-bold" style={{ color: theme.accent }}>
+                {headerInfo.title}
+              </h1>
+            </div>
+            {headerInfo.subtitle && (
+              <div className="text-[13px] text-[#605e5c] mt-0.5">{headerInfo.subtitle}</div>
+            )}
+          </div>
+          <div className="text-right text-[11px] text-[#605e5c]">
+            <div>Microsoft To Do (本地版)</div>
+            <div>打印日期：{today}</div>
+          </div>
+        </div>
+
+        {/* Print Tasks */}
+        {activeView.type === 'smart' && activeView.id === 'planned' ? (
+          <div className="space-y-4">
+            {plannedSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+              <div className="py-8 text-[13px] text-[#8a8886]">暂无计划内待办事项</div>
+            )}
+            {plannedSections.map((sec) => (
+              <div key={sec.key}>
+                <h2
+                  className={`text-[14px] font-bold pb-1 border-b border-[#edebe9] ${
+                    sec.isOverdue ? 'text-[#c50f1f]' : 'text-[#323130]'
+                  }`}
+                >
+                  {sec.title}（{sec.items.length}）
+                </h2>
+                <div>{sec.items.map(renderPrintTask)}</div>
+              </div>
+            ))}
+            {activePrefs.showCompleted && completed.length > 0 && (
+              <div className="mt-6">
+                <h2 className="text-[13px] font-bold text-[#605e5c] pb-1 border-b border-[#edebe9]">
+                  已完成（{completed.length}）
+                </h2>
+                {completed.map(renderPrintTask)}
+              </div>
+            )}
+          </div>
+        ) : activeView.type === 'smart' && activeView.id === 'all' ? (
+          <div className="space-y-4">
+            {allListSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+              <div className="py-8 text-[13px] text-[#8a8886]">暂无待办事项</div>
+            )}
+            {allListSections.map((sec) => (
+              <div key={sec.list.id}>
+                <h2 className="text-[14px] font-bold pb-1 border-b border-[#edebe9] text-[#323130]">
+                  {sec.list.emoji ? `${sec.list.emoji} ` : ''}
+                  {sec.list.displayName}（{sec.items.length}）
+                </h2>
+                <div>{sec.items.map(renderPrintTask)}</div>
+              </div>
+            ))}
+            {activePrefs.showCompleted && completed.length > 0 && (
+              <div className="mt-6">
+                <h2 className="text-[13px] font-bold text-[#605e5c] pb-1 border-b border-[#edebe9]">
+                  已完成（{completed.length}）
+                </h2>
+                {completed.map(renderPrintTask)}
+              </div>
+            )}
+          </div>
+        ) : activeView.type === 'smart' && activeView.id === 'completed' ? (
+          <div>
+            {completed.length === 0 ? (
+              <div className="py-8 text-[13px] text-[#8a8886]">暂无已完成事项</div>
+            ) : (
+              completed.map(renderPrintTask)
+            )}
+          </div>
+        ) : (
+          <div>
+            {incomplete.length === 0 && completed.length === 0 ? (
+              <div className="py-8 text-[13px] text-[#8a8886]">当前列表暂无待办事项</div>
+            ) : (
+              <>
+                {incomplete.map(renderPrintTask)}
+                {activePrefs.showCompleted && completed.length > 0 && (
+                  <div className="mt-6">
+                    <h2 className="text-[13px] font-bold text-[#605e5c] pb-1 border-b border-[#edebe9]">
+                      已完成（{completed.length}）
+                    </h2>
+                    {completed.map(renderPrintTask)}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+};

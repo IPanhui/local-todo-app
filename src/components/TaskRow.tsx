@@ -1,0 +1,301 @@
+import React from 'react';
+import {
+  Bell,
+  Calendar,
+  Check,
+  FileText,
+  Paperclip,
+  Repeat,
+  Star,
+  Sun,
+} from 'lucide-react';
+import { TodoList, TodoTask } from '../types/todo';
+import {
+  formatDueDateLabel,
+  formatRecurrenceLabel,
+  formatReminderLabel,
+  getTodayStr,
+} from '../utils/helpers';
+import { CATEGORY_STYLES } from '../utils/themes';
+
+interface TaskRowProps {
+  task: TodoTask;
+  list?: TodoList;
+  isSelected: boolean;
+  isMultiSelected?: boolean;
+  showListBadge: boolean;
+  showMyDayBadge: boolean;
+  darkMode: boolean;
+  compactMode: boolean;
+  accentColor: string;
+  onSelect: (e: React.MouseEvent) => void;
+  onToggleComplete: () => void;
+  onToggleImportant: () => void;
+  onTagClick?: (tag: string) => void;
+  onContextMenu: (e: React.MouseEvent) => void;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+}
+
+export const TaskRow: React.FC<TaskRowProps> = ({
+  task,
+  list,
+  isSelected,
+  isMultiSelected,
+  showListBadge,
+  showMyDayBadge,
+  darkMode,
+  compactMode,
+  accentColor,
+  onSelect,
+  onToggleComplete,
+  onToggleImportant,
+  onTagClick,
+  onContextMenu,
+  onDragStart,
+  onDragOver,
+  onDrop,
+}) => {
+  const isCompleted = task.status === 'completed';
+  const isImportant = task.importance === 'high';
+  const isInMyDay = task.myDayDate === getTodayStr();
+  const dueInfo = formatDueDateLabel(task.dueDate);
+  const reminderInfo = formatReminderLabel(task.reminderDateTime);
+  const recurrenceLabel = formatRecurrenceLabel(task.recurrence);
+
+  const completedSteps = task.checklistItems.filter((s) => s.isChecked).length;
+  const totalSteps = task.checklistItems.length;
+
+  const hasMeta =
+    (showListBadge && list) ||
+    (showMyDayBadge && isInMyDay) ||
+    totalSteps > 0 ||
+    task.dueDate ||
+    task.reminderDateTime ||
+    task.recurrence ||
+    task.body.trim().length > 0 ||
+    task.attachments.length > 0 ||
+    task.categories.length > 0;
+
+  const renderTitleWithTags = (text: string) => {
+    const parts = text.split(/(#[\w\u4e00-\u9fa5_-]+)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('#') && part.length > 1) {
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onTagClick?.(part);
+            }}
+            title={`点击筛选标签 ${part}`}
+            className={`inline px-1 rounded font-medium hover:underline cursor-pointer ${
+              isCompleted
+                ? 'text-[#8a8886]'
+                : darkMode
+                ? 'text-[#78a5f2] bg-[#78a5f2]/12'
+                : 'text-[#2564cf] bg-[#2564cf]/8'
+            }`}
+          >
+            {part}
+          </button>
+        );
+      }
+      return <React.Fragment key={idx}>{part}</React.Fragment>;
+    });
+  };
+
+  return (
+    <div
+      draggable
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onClick={(e) => onSelect(e)}
+      onContextMenu={onContextMenu}
+      className={`group flex items-start gap-3 px-4 ${
+        compactMode ? 'py-2' : 'py-2.5'
+      } rounded-[4px] mb-1.5 cursor-pointer transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.997] shadow-[0_1px_2px_rgba(0,0,0,0.06)] border ${
+        isMultiSelected
+          ? darkMode
+            ? 'bg-[#2564cf]/25 border-[#78a5f2]'
+            : 'bg-[#deecf9] border-[#2564cf]'
+          : isSelected
+          ? darkMode
+            ? 'bg-[#2d2c2b] border-[#78a5f2]'
+            : 'bg-[#eff6fc] border-[#2564cf]/60'
+          : darkMode
+          ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130]'
+          : 'bg-white hover:bg-[#faf9f8] border-transparent'
+      }`}
+    >
+      {/* Completion Circle */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleComplete();
+        }}
+        title={isCompleted ? '标记为未完成' : '标记为已完成'}
+        className={`mt-0.5 w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 cursor-pointer ${
+          isCompleted
+            ? 'border-transparent text-white'
+            : darkMode
+            ? 'border-[#8a8886] hover:border-white text-transparent hover:text-[#8a8886]'
+            : 'border-[#605e5c] hover:border-[#2564cf] text-transparent hover:text-[#2564cf]'
+        }`}
+        style={isCompleted ? { backgroundColor: accentColor } : undefined}
+      >
+        <Check className={`w-3 h-3 stroke-[2.7] ${isCompleted ? 'animate-check-pop' : ''}`} />
+      </button>
+
+      {/* Title & Metadata */}
+      <div className="flex-1 min-w-0">
+        <div
+          className={`text-[14px] leading-snug break-words transition-colors duration-200 ${
+            isCompleted
+              ? 'line-through text-[#8a8886]'
+              : darkMode
+              ? 'text-[#f3f2f1]'
+              : 'text-[#323130]'
+          }`}
+        >
+          {renderTitleWithTags(task.title)}
+        </div>
+
+        {hasMeta && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px]">
+            {showListBadge && list && (
+              <span className={darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}>
+                {list.emoji ? `${list.emoji} ` : ''}
+                {list.displayName}
+              </span>
+            )}
+
+            {showMyDayBadge && isInMyDay && (
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  darkMode ? 'text-[#78a5f2]' : 'text-[#2564cf]'
+                }`}
+              >
+                <Sun className="w-3 h-3" />
+                我的一天
+              </span>
+            )}
+
+            {totalSteps > 0 && (
+              <span className={darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}>
+                第 {completedSteps} 步，共 {totalSteps} 步
+              </span>
+            )}
+
+            {task.dueDate && (
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  dueInfo.isOverdue && !isCompleted
+                    ? 'text-[#d13438] font-medium'
+                    : dueInfo.isToday && !isCompleted
+                    ? darkMode
+                      ? 'text-[#78a5f2]'
+                      : 'text-[#2564cf]'
+                    : darkMode
+                    ? 'text-[#a19f9d]'
+                    : 'text-[#605e5c]'
+                }`}
+              >
+                <Calendar className="w-3 h-3" />
+                {dueInfo.label}
+              </span>
+            )}
+
+            {task.reminderDateTime && (
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  reminderInfo.isPast && !isCompleted
+                    ? 'text-[#d13438]'
+                    : darkMode
+                    ? 'text-[#a19f9d]'
+                    : 'text-[#605e5c]'
+                }`}
+              >
+                <Bell className="w-3 h-3" />
+                {reminderInfo.label}
+              </span>
+            )}
+
+            {task.recurrence && (
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                <Repeat className="w-3 h-3" />
+                {recurrenceLabel}
+              </span>
+            )}
+
+            {task.body.trim().length > 0 && (
+              <span
+                title="包含备注"
+                className={`inline-flex items-center ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                <FileText className="w-3 h-3" />
+              </span>
+            )}
+
+            {task.attachments.length > 0 && (
+              <span
+                title={`${task.attachments.length} 个本地附件`}
+                className={`inline-flex items-center gap-0.5 ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                <Paperclip className="w-3 h-3" />
+                {task.attachments.length}
+              </span>
+            )}
+
+            {task.categories.map((cat) => {
+              const st = CATEGORY_STYLES[cat];
+              return (
+                <span
+                  key={cat}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[11px]"
+                  style={{
+                    backgroundColor: darkMode ? st.darkBg : st.bg,
+                    color: darkMode ? st.darkText : st.text,
+                  }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
+                  {st.label}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Importance Star */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleImportant();
+        }}
+        title={isImportant ? '取消重要标记' : '标记为重要'}
+        className={`mt-0.5 p-1 rounded transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90 cursor-pointer shrink-0 ${
+          isImportant
+            ? 'text-[#2564cf] dark:text-[#78a5f2]'
+            : 'text-[#8a8886] opacity-70 group-hover:opacity-100 hover:text-[#2564cf]'
+        }`}
+        style={isImportant ? { color: accentColor } : undefined}
+      >
+        <Star className={`w-[17px] h-[17px] ${isImportant ? 'fill-current animate-check-pop' : ''}`} />
+      </button>
+    </div>
+  );
+};

@@ -1,0 +1,817 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
+import { CalendarView } from './components/CalendarView';
+import { ContextMenu, ContextMenuState } from './components/ContextMenu';
+import { MainWorkspace } from './components/MainWorkspace';
+import {
+  AttachmentPreviewModal,
+  ConfirmModal,
+  ListEmojiModal,
+  RenameListModal,
+  SettingsModal,
+} from './components/Modals';
+import { MyDaySuggestionsDrawer } from './components/MyDaySuggestionsDrawer';
+import { ActiveView, Sidebar } from './components/Sidebar';
+import { TaskDetailPanel } from './components/TaskDetailPanel';
+import { TopBar } from './components/TopBar';
+import { useLocalTodoStore } from './hooks/useLocalTodoStore';
+import { useReminderNotifier } from './hooks/useReminderNotifier';
+import { SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
+import { LIST_THEMES } from './utils/themes';
+
+export function App() {
+  const store = useLocalTodoStore();
+  const { db } = store;
+
+  const [activeView, setActiveView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
+  const [previousView, setPreviousView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<TaskAttachment | null>(null);
+  const [emojiModalList, setEmojiModalList] = useState<TodoList | null>(null);
+  const [renameModalList, setRenameModalList] = useState<TodoList | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    confirmText?: string;
+    onConfirm: () => void;
+  } | null>(null);
+  const [appToast, setAppToast] = useState<string | null>(null);
+
+  const showAppToast = (msg: string) => {
+    setAppToast(msg);
+    window.setTimeout(() => {
+      setAppToast((cur) => (cur === msg ? null : cur));
+    }, 3000);
+  };
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const addInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { dueReminders, dismissReminder } = useReminderNotifier(
+    db.tasks,
+    db.settings.notificationsEnabled ?? true
+  );
+
+  const selectedTask = db.tasks.find((t) => t.id === selectedTaskId) || null;
+  const [closingTaskSnapshot, setClosingTaskSnapshot] = useState<TodoTask | null>(null);
+  const activeDetailTask = selectedTask || closingTaskSnapshot;
+  const detailOpen = Boolean(selectedTask);
+
+  useEffect(() => {
+    if (selectedTask) {
+      setClosingTaskSnapshot(selectedTask);
+      return;
+    }
+    const timer = window.setTimeout(() => setClosingTaskSnapshot(null), 260);
+    return () => window.clearTimeout(timer);
+  }, [selectedTask]);
+
+  const suggestionsVisible =
+    suggestionsOpen && activeView.type === 'smart' && activeView.id === 'myDay';
+  const [suggestionsMounted, setSuggestionsMounted] = useState(suggestionsVisible);
+
+  useEffect(() => {
+    if (suggestionsVisible) {
+      setSuggestionsMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setSuggestionsMounted(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [suggestionsVisible]);
+
+  const liveContextMenu: ContextMenuState =
+    contextMenu?.kind === 'task'
+      ? {
+          ...contextMenu,
+          task: db.tasks.find((t) => t.id === contextMenu.task.id) || contextMenu.task,
+        }
+      : contextMenu?.kind === 'list'
+      ? {
+          ...contextMenu,
+          list: db.lists.find((l) => l.id === contextMenu.list.id) || contextMenu.list,
+        }
+      : contextMenu?.kind === 'step'
+      ? (() => {
+          const liveTask = db.tasks.find((t) => t.id === contextMenu.task.id) || contextMenu.task;
+          const liveStep = liveTask.checklistItems.find((s) => s.id === contextMenu.step.id) || contextMenu.step;
+          return {
+            ...contextMenu,
+            task: liveTask,
+            step: liveStep,
+          };
+        })()
+      : null;
+
+  // Handle search navigation
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    if (q.trim()) {
+      if (activeView.type !== 'search') {
+        setPreviousView(activeView);
+        setActiveView({ type: 'search' });
+      }
+    } else if (activeView.type === 'search') {
+      setActiveView(previousView);
+    }
+  };
+
+  // Listen to Electron tray / global shortcut quick-add event
+  useEffect(() => {
+    const onFocusNew = () => {
+      addInputRef.current?.focus();
+    };
+    window.addEventListener('todo-focus-new-task', onFocusNew);
+    return () => window.removeEventListener('todo-focus-new-task', onFocusNew);
+  }, []);
+
+  // Global keyboard shortcuts matching Microsoft To Do
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (confirmModal) {
+          setConfirmModal(null);
+        } else if (renameModalList) {
+          setRenameModalList(null);
+        } else if (emojiModalList) {
+          setEmojiModalList(null);
+        } else if (previewAttachment) {
+          setPreviewAttachment(null);
+        } else if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (contextMenu) {
+          setContextMenu(null);
+        } else if (selectedTaskIds.length > 0) {
+          setSelectedTaskIds([]);
+        } else if (selectedTaskId) {
+          setSelectedTaskId(null);
+        } else if (suggestionsOpen) {
+          setSuggestionsOpen(false);
+        } else if (searchQuery) {
+          handleSearchChange('');
+        }
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        addInputRef.current?.focus();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleOrderIds.length > 0) {
+        e.preventDefault();
+        setSelectedTaskIds(visibleOrderIds);
+        return;
+      }
+
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (visibleOrderIds.length === 0) return;
+        e.preventDefault();
+        const curIdx = selectedTaskId ? visibleOrderIds.indexOf(selectedTaskId) : -1;
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? curIdx < visibleOrderIds.length - 1
+              ? curIdx + 1
+              : 0
+            : curIdx > 0
+            ? curIdx - 1
+            : visibleOrderIds.length - 1;
+        setSelectedTaskId(visibleOrderIds[nextIdx]);
+        setSelectedTaskIds([]);
+        return;
+      }
+
+      if (e.key === 'Delete') {
+        if (selectedTaskIds.length > 0) {
+          e.preventDefault();
+          store.bulkDeleteTasks(selectedTaskIds);
+          setSelectedTaskIds([]);
+          return;
+        }
+        if (selectedTaskId) {
+          e.preventDefault();
+          handleDeleteTaskWithConfirm(selectedTaskId);
+          return;
+        }
+      }
+
+      if (selectedTaskId) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+          e.preventDefault();
+          store.toggleTaskComplete(selectedTaskId);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          store.toggleTaskMyDay(selectedTaskId);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+          e.preventDefault();
+          store.toggleTaskImportant(selectedTaskId);
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  // Sync dark mode class on <html> and Electron native titlebar overlay
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', db.settings.darkMode);
+    const api = (window as unknown as { electronAPI?: { setDarkMode?: (d: boolean) => void } })
+      .electronAPI;
+    api?.setDarkMode?.(db.settings.darkMode);
+  }, [db.settings.darkMode]);
+
+  const handleSelectView = (view: ActiveView) => {
+    setActiveView(view);
+    setSelectedTaskIds([]);
+    if (view.type !== 'search') {
+      setSearchQuery('');
+      setPreviousView(view);
+    }
+    if (!(view.type === 'smart' && view.id === 'myDay')) {
+      setSuggestionsOpen(false);
+    }
+  };
+
+  const handleSelectTaskWithModifiers = (
+    id: string,
+    e: React.MouseEvent,
+    orderedIds: string[]
+  ) => {
+    setVisibleOrderIds(orderedIds);
+    setSuggestionsOpen(false);
+
+    if (e.shiftKey && selectedTaskId && orderedIds.length > 0) {
+      const a = orderedIds.indexOf(selectedTaskId);
+      const b = orderedIds.indexOf(id);
+      if (a !== -1 && b !== -1) {
+        const [start, end] = a < b ? [a, b] : [b, a];
+        setSelectedTaskIds(orderedIds.slice(start, end + 1));
+        return;
+      }
+    }
+
+    if (e.ctrlKey || e.metaKey) {
+      setSelectedTaskIds((prev) => {
+        const base = prev.length > 0 ? prev : selectedTaskId ? [selectedTaskId] : [];
+        return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+      });
+      return;
+    }
+
+    setSelectedTaskIds([]);
+    setSelectedTaskId((prev) => (prev === id ? null : id));
+  };
+
+  const handleDeleteTaskWithConfirm = (taskId: string) => {
+    const doDelete = () => {
+      if (selectedTaskId === taskId) setSelectedTaskId(null);
+      setSelectedTaskIds((prev) => prev.filter((id) => id !== taskId));
+      store.deleteTask(taskId);
+    };
+    if (db.settings.confirmBeforeDelete) {
+      const t = db.tasks.find((x) => x.id === taskId);
+      setConfirmModal({
+        title: '删除任务',
+        message: `确定要删除任务“${t?.title || ''}”吗？`,
+        onConfirm: () => {
+          doDelete();
+          setConfirmModal(null);
+        },
+      });
+      return;
+    }
+    doDelete();
+  };
+
+  const handleDeleteListWithConfirm = (listId: string) => {
+    const list = db.lists.find((l) => l.id === listId);
+    if (!list || list.isDefault) return;
+    const doDelete = () => {
+      if (activeView.type === 'list' && activeView.id === listId) {
+        setActiveView({ type: 'smart', id: 'myDay' });
+      }
+      setSelectedTaskIds([]);
+      setSelectedTaskId(null);
+      store.deleteList(listId);
+    };
+    if (db.settings.confirmBeforeDelete) {
+      setConfirmModal({
+        title: '删除列表',
+        message: `确定要删除列表“${list.displayName}”及其中的所有任务吗？`,
+        onConfirm: () => {
+          doDelete();
+          setConfirmModal(null);
+        },
+      });
+      return;
+    }
+    doDelete();
+  };
+
+  const handleExportBackup = () => {
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `microsoft-todo-local-backup-${dateTag}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as TodoDatabase;
+        store.importDatabase(parsed);
+        setSelectedTaskId(null);
+        setSelectedTaskIds([]);
+        showAppToast('备份导入成功！数据已保存到本地');
+      } catch {
+        showAppToast('导入失败：文件不是有效的 To Do JSON 备份');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleDropTaskOnSmartList = (taskId: string, smartId: SmartListId) => {
+    if (smartId === 'myDay') {
+      const t = db.tasks.find((x) => x.id === taskId);
+      if (t && t.myDayDate !== new Date().toISOString().slice(0, 10)) {
+        store.toggleTaskMyDay(taskId);
+      }
+    } else if (smartId === 'important') {
+      const t = db.tasks.find((x) => x.id === taskId);
+      if (t && t.importance !== 'high') {
+        store.toggleTaskImportant(taskId);
+      }
+    } else if (smartId === 'completed') {
+      const t = db.tasks.find((x) => x.id === taskId);
+      if (t && t.status !== 'completed') {
+        store.toggleTaskComplete(taskId);
+      }
+    } else if (smartId === 'planned' || smartId === 'calendar') {
+      const t = db.tasks.find((x) => x.id === taskId);
+      if (t && !t.dueDate) {
+        store.updateTask(taskId, { dueDate: new Date().toISOString().slice(0, 10) });
+      }
+    }
+  };
+
+  const activeThemeId =
+    activeView.type === 'list'
+      ? db.lists.find((l) => l.id === activeView.id)?.themeId || 'blue'
+      : activeView.type === 'smart'
+      ? db.smartListPrefs[activeView.id].themeId
+      : 'blue';
+  const activeAccent = db.settings.darkMode
+    ? LIST_THEMES[activeThemeId]?.accentDark || '#78a5f2'
+    : LIST_THEMES[activeThemeId]?.accent || '#2564cf';
+
+  return (
+    <div
+      className={`h-screen w-screen flex flex-col overflow-hidden print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-[#1b1a19] ${
+        db.settings.darkMode ? 'bg-[#1b1a19] text-[#f3f2f1]' : 'bg-[#faf9f8] text-[#323130]'
+      }`}
+    >
+      <div className="print:hidden">
+        <TopBar
+          searchQuery={searchQuery}
+          onSearchChange={handleSearchChange}
+          searchInputRef={searchInputRef}
+          darkMode={db.settings.darkMode}
+          onToggleDarkMode={() => store.updateSettings({ darkMode: !db.settings.darkMode })}
+          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+          saveStatus={store.saveStatus}
+          accentColor={activeAccent}
+        />
+      </div>
+
+      <div className="flex-1 flex min-h-0 relative print:block print:h-auto print:overflow-visible">
+        <div className="print:hidden flex">
+          <Sidebar
+            isOpen={sidebarOpen}
+            darkMode={db.settings.darkMode}
+            activeView={activeView}
+            onSelectView={handleSelectView}
+            lists={db.lists}
+            groups={db.groups}
+            tasks={db.tasks}
+            settings={db.settings}
+            onCreateList={(name, groupId) => {
+              const created = store.createList(name, groupId);
+              if (created) handleSelectView({ type: 'list', id: created.id });
+            }}
+            onCreateGroup={(name) => store.createGroup(name)}
+            onToggleGroup={(gid) => {
+              const g = db.groups.find((x) => x.id === gid);
+              if (g) store.updateGroup(gid, { isExpanded: !g.isExpanded });
+            }}
+            onRenameGroup={(gid, name) => store.updateGroup(gid, { displayName: name })}
+            onDeleteGroup={(gid) => store.deleteGroup(gid)}
+            onRenameList={(lid, name) => store.updateList(lid, { displayName: name })}
+            onListContextMenu={(e, list) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu({ kind: 'list', x: e.clientX, y: e.clientY, list });
+            }}
+            onDropTaskOnList={(taskId, listId) => store.moveTaskToList(taskId, listId)}
+            onDropTaskOnSmartList={handleDropTaskOnSmartList}
+            onReorderLists={store.reorderLists}
+            onMoveListToGroup={(lid, gid) => store.updateList(lid, { groupId: gid })}
+          />
+        </div>
+
+        {activeView.type === 'smart' && activeView.id === 'calendar' ? (
+          <CalendarView
+            lists={db.lists}
+            tasks={db.tasks}
+            settings={db.settings}
+            prefs={db.smartListPrefs.calendar}
+            selectedTaskId={selectedTaskId}
+            onSelectTask={(id) => {
+              setSelectedTaskId((prev) => (prev === id ? null : id));
+            }}
+            onToggleComplete={(id) => store.toggleTaskComplete(id)}
+            onToggleImportant={(id) => store.toggleTaskImportant(id)}
+            onSetTaskDueDate={(id, dueDate) => store.updateTask(id, { dueDate })}
+            onAddTask={(params) => store.addTask(params)}
+            onTaskContextMenu={(e, task) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
+            }}
+            onUpdatePrefs={(patch) => store.updateSmartListPrefs('calendar', patch)}
+          />
+        ) : (
+          <MainWorkspace
+            activeView={activeView}
+            searchQuery={searchQuery}
+            lists={db.lists}
+            tasks={db.tasks}
+            settings={db.settings}
+            smartListPrefs={db.smartListPrefs}
+            selectedTaskId={selectedTaskId}
+            selectedTaskIds={selectedTaskIds}
+            suggestionsOpen={suggestionsOpen}
+            addInputRef={addInputRef}
+            onSelectTask={handleSelectTaskWithModifiers}
+            onSelectAllTasks={(ids) => {
+              setVisibleOrderIds(ids);
+              setSelectedTaskIds(ids);
+            }}
+            onClearSelection={() => setSelectedTaskIds([])}
+            onBulkComplete={store.bulkToggleComplete}
+            onBulkMyDay={store.bulkToggleMyDay}
+            onBulkImportant={store.bulkToggleImportant}
+            onBulkSetDueDate={store.bulkSetDueDate}
+            onBulkMoveToList={store.bulkMoveToList}
+            onBulkDelete={store.bulkDeleteTasks}
+            onTagClick={(tag) => handleSearchChange(tag)}
+            onAddTask={(params) => store.addTask(params)}
+            onToggleComplete={(id) => store.toggleTaskComplete(id)}
+            onToggleImportant={(id) => store.toggleTaskImportant(id)}
+            onTaskContextMenu={(e, task) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
+            }}
+            onReorderTasks={(a, b) => store.reorderTasks(a, b)}
+            onUpdateList={(id, patch) => store.updateList(id, patch)}
+            onDeleteList={handleDeleteListWithConfirm}
+            onUpdateSmartPrefs={(sid, patch) => store.updateSmartListPrefs(sid, patch)}
+            onToggleSuggestions={() => {
+              setSuggestionsOpen((v) => !v);
+              setSelectedTaskId(null);
+            }}
+            onPickListEmoji={(list) => setEmojiModalList(list)}
+          />
+        )}
+
+        <div
+          aria-hidden={!suggestionsVisible}
+          className={`print:hidden shrink-0 overflow-hidden transition-[width,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            suggestionsVisible
+              ? 'w-[320px] max-w-[90vw] opacity-100'
+              : 'w-0 opacity-0 pointer-events-none'
+          }`}
+        >
+          {suggestionsMounted && (
+            <div
+              className={`w-[320px] max-w-[90vw] h-full flex transition-transform duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                suggestionsVisible ? 'translate-x-0' : 'translate-x-5'
+              }`}
+            >
+              <MyDaySuggestionsDrawer
+                tasks={db.tasks}
+                lists={db.lists}
+                darkMode={db.settings.darkMode}
+                accentColor={activeAccent}
+                onClose={() => setSuggestionsOpen(false)}
+                onAddToMyDay={(taskId) => store.toggleTaskMyDay(taskId)}
+                onTaskContextMenu={(e, task) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div
+          aria-hidden={!detailOpen}
+          className={`print:hidden shrink-0 overflow-hidden transition-[width,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            detailOpen
+              ? 'w-[360px] max-w-[92vw] opacity-100'
+              : 'w-0 opacity-0 pointer-events-none'
+          }`}
+        >
+          {activeDetailTask && (
+            <div
+              className={`w-[360px] max-w-[92vw] h-full flex transition-transform duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                detailOpen ? 'translate-x-0' : 'translate-x-5'
+              }`}
+            >
+              <TaskDetailPanel
+                task={activeDetailTask}
+                list={db.lists.find((l) => l.id === activeDetailTask.listId)}
+                darkMode={db.settings.darkMode}
+                accentColor={activeAccent}
+                onClose={() => setSelectedTaskId(null)}
+                onUpdateTask={(patch) => store.updateTask(activeDetailTask.id, patch)}
+                onToggleComplete={() => store.toggleTaskComplete(activeDetailTask.id)}
+                onToggleImportant={() => store.toggleTaskImportant(activeDetailTask.id)}
+                onToggleMyDay={() => store.toggleTaskMyDay(activeDetailTask.id)}
+                onDeleteTask={() => handleDeleteTaskWithConfirm(activeDetailTask.id)}
+                onAddStep={(title) => store.addChecklistStep(activeDetailTask.id, title)}
+                onToggleStep={(sid) => store.toggleChecklistStep(activeDetailTask.id, sid)}
+                onUpdateStep={(sid, title) => store.updateChecklistStep(activeDetailTask.id, sid, title)}
+                onDeleteStep={(sid) => store.deleteChecklistStep(activeDetailTask.id, sid)}
+                onReorderSteps={(fromId, toId) => store.reorderSteps(activeDetailTask.id, fromId, toId)}
+                onPromoteStep={(sid) => store.promoteStepToTask(activeDetailTask.id, sid)}
+                onStepContextMenu={(e, step) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setContextMenu({
+                    kind: 'step',
+                    x: e.clientX,
+                    y: e.clientY,
+                    task: activeDetailTask,
+                    step,
+                  });
+                }}
+                onToggleCategory={(color) => store.toggleTaskCategory(activeDetailTask.id, color)}
+                onAddAttachment={(att) => store.addAttachmentToTask(activeDetailTask.id, att)}
+                onRemoveAttachment={(att) => store.removeAttachmentFromTask(activeDetailTask.id, att)}
+                onPreviewAttachment={(att) => setPreviewAttachment(att)}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Due Reminder Floating Cards */}
+      {dueReminders.length > 0 && (
+        <div className="print:hidden fixed top-14 right-4 z-50 w-[320px] space-y-2">
+          {dueReminders.map((remTask) => (
+            <div
+              key={remTask.id}
+              className={`p-3 rounded-[6px] shadow-2xl border animate-fade-scale ${
+                db.settings.darkMode
+                  ? 'bg-[#292827] border-[#78a5f2] text-[#f3f2f1]'
+                  : 'bg-white border-[#2564cf] text-[#323130]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#2564cf] dark:text-[#78a5f2]">
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>任务提醒</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissReminder(remTask.id)}
+                  className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div
+                onClick={() => {
+                  setSelectedTaskId(remTask.id);
+                  dismissReminder(remTask.id);
+                }}
+                className="text-[13px] font-medium mt-1 cursor-pointer hover:underline"
+              >
+                {remTask.title}
+              </div>
+              <div className="flex items-center gap-1.5 mt-2.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    store.toggleTaskComplete(remTask.id);
+                    dismissReminder(remTask.id);
+                  }}
+                  className="flex items-center gap-1 px-2 py-1 rounded bg-[#107c41] text-white cursor-pointer"
+                >
+                  <Check className="w-3 h-3" />
+                  完成
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dt = new Date(Date.now() + 15 * 60 * 1000);
+                    const nextIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+                      2,
+                      '0'
+                    )}-${String(dt.getDate()).padStart(2, '0')}T${String(dt.getHours()).padStart(
+                      2,
+                      '0'
+                    )}:${String(dt.getMinutes()).padStart(2, '0')}`;
+                    store.updateTask(remTask.id, { reminderDateTime: nextIso });
+                    dismissReminder(remTask.id);
+                  }}
+                  className={`flex items-center gap-1 px-2 py-1 rounded border cursor-pointer ${
+                    db.settings.darkMode
+                      ? 'border-[#3b3a39] hover:bg-[#323130]'
+                      : 'border-[#c8c6c4] hover:bg-[#f3f2f1]'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  推迟15分钟
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Undo Toast */}
+      {store.undoEntry && (
+        <div
+          className={`print:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-[4px] shadow-xl text-[13px] animate-toast-up ${
+            db.settings.darkMode
+              ? 'bg-[#323130] text-white border border-[#484644]'
+              : 'bg-[#323130] text-white'
+          }`}
+        >
+          <span>{store.undoEntry.message}</span>
+          <button
+            type="button"
+            onClick={store.performUndo}
+            className="flex items-center gap-1 font-semibold text-[#78a5f2] hover:underline cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            撤销
+          </button>
+          <button
+            type="button"
+            onClick={store.dismissUndo}
+            className="p-0.5 rounded hover:bg-white/15 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Context Menus */}
+      <ContextMenu
+        menu={liveContextMenu}
+        darkMode={db.settings.darkMode}
+        lists={db.lists}
+        groups={db.groups}
+        onClose={() => setContextMenu(null)}
+        onToggleMyDay={store.toggleTaskMyDay}
+        onToggleImportant={store.toggleTaskImportant}
+        onToggleComplete={store.toggleTaskComplete}
+        onSetDueDate={(id, date) => store.updateTask(id, { dueDate: date })}
+        onSetReminder={(id, rem) => store.updateTask(id, { reminderDateTime: rem })}
+        onSetRecurrence={(id, rec) => store.updateTask(id, { recurrence: rec })}
+        onToggleCategory={store.toggleTaskCategory}
+        onMoveTask={store.moveTaskToList}
+        onCopyTaskToList={(id, listId) => store.duplicateTask(id, listId)}
+        onDuplicateTask={(id) => store.duplicateTask(id)}
+        onOpenTaskList={(listId, taskId) => {
+          handleSelectView({ type: 'list', id: listId });
+          setSelectedTaskId(taskId);
+        }}
+        onCopyTaskText={(task) => {
+          const text = task.body.trim() ? `${task.title}\n${task.body.trim()}` : task.title;
+          navigator.clipboard?.writeText(text).catch(() => {});
+        }}
+        onDeleteTask={handleDeleteTaskWithConfirm}
+        onRenameList={(list) => setRenameModalList(list)}
+        onPickListEmoji={(list) => setEmojiModalList(list)}
+        onDuplicateList={store.duplicateList}
+        onMoveListToGroup={(lid, gid) => store.updateList(lid, { groupId: gid })}
+        onDeleteList={handleDeleteListWithConfirm}
+        onToggleStep={store.toggleChecklistStep}
+        onPromoteStep={store.promoteStepToTask}
+        onMoveStep={(taskId, stepId, direction) => {
+          const targetTask = db.tasks.find((t) => t.id === taskId);
+          if (!targetTask) return;
+          const idx = targetTask.checklistItems.findIndex((s) => s.id === stepId);
+          if (idx === -1) return;
+          const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
+          const targetStep = targetTask.checklistItems[nextIdx];
+          if (targetStep) {
+            store.reorderSteps(taskId, stepId, targetStep.id);
+          }
+        }}
+        onFocusStep={(stepId) => {
+          window.setTimeout(() => {
+            const el = document.querySelector<HTMLInputElement>(`input[data-step-input="${stepId}"]`);
+            el?.focus();
+            el?.select();
+          }, 20);
+        }}
+        onCopyStepText={(step) => {
+          navigator.clipboard?.writeText(step.displayName).catch(() => {});
+          showAppToast('已复制步骤内容');
+        }}
+        onDeleteStep={store.deleteChecklistStep}
+      />
+
+      {/* Modals */}
+      <SettingsModal
+        open={settingsOpen}
+        darkMode={db.settings.darkMode}
+        settings={db.settings}
+        dbPath={store.dbPath}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={store.updateSettings}
+        onExportBackup={handleExportBackup}
+        onResetDemo={store.resetDatabase}
+      />
+
+      <AttachmentPreviewModal
+        attachment={previewAttachment}
+        darkMode={db.settings.darkMode}
+        onClose={() => setPreviewAttachment(null)}
+      />
+
+      <ListEmojiModal
+        list={emojiModalList}
+        darkMode={db.settings.darkMode}
+        onClose={() => setEmojiModalList(null)}
+        onSelectEmoji={(lid, emoji) => store.updateList(lid, { emoji })}
+      />
+
+      <RenameListModal
+        list={renameModalList}
+        darkMode={db.settings.darkMode}
+        onClose={() => setRenameModalList(null)}
+        onConfirm={(lid, newName) => store.updateList(lid, { displayName: newName })}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmModal)}
+        title={confirmModal?.title || ''}
+        message={confirmModal?.message || ''}
+        confirmText={confirmModal?.confirmText}
+        darkMode={db.settings.darkMode}
+        onCancel={() => setConfirmModal(null)}
+        onConfirm={() => confirmModal?.onConfirm()}
+      />
+
+      {appToast && (
+        <div className="print:hidden fixed bottom-20 right-6 z-50 px-4 py-2.5 rounded-[4px] shadow-xl text-[13px] bg-[#323130] text-white border border-white/10 animate-toast-up">
+          {appToast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
