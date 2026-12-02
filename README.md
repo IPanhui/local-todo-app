@@ -6,6 +6,22 @@
 
 ---
 
+## 界面预览
+
+### 微软 To Do 极简任务界面与详情面板
+![主界面与任务详情](./docs/screenshots/01-main-tasks.png)
+
+### 日历视图与任务悬停详细预览
+![日历视图悬停预览](./docs/screenshots/02-calendar-hover.png)
+
+### AI 助手工作区（附件解析、会话管理与结构化待办卡片）
+![AI 助手工作区](./docs/screenshots/03-ai-assistant.png)
+
+### 设置中心（AI 总开关、本地 CLI 拖拽优先级排序与 API Key 分区）
+![设置中心 AI 与 CLI 优先级配置](./docs/screenshots/04-settings-ai.png)
+
+---
+
 ## 版本下载与可执行文件路径
 
 > ⚠️ **运行说明**：Windows 绿色便携版需将压缩包**完整解压到一个文件夹后**再双击运行其中的 `Microsoft To Do 本地版.exe`（不要仅把单个 `.exe` 拖出来运行，程序依赖同级目录下的 `resources/` 与 Electron 运行库）。
