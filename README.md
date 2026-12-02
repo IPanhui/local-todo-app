@@ -28,7 +28,8 @@
 
 | 版本 | 发布日期 | Windows 桌面程序包（含 `Microsoft To Do 本地版.exe`） | 源码快照 | 更新说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **v1.2**（最新推荐） | 2026-12-02 | [Todo-v1.2-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2/Todo-v1.2-win-x64.zip) | [Todo-v1.2-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2/Todo-v1.2-source.zip) | [Release v1.2](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2) |
+| **v1.2.1**（最新推荐） | 2026-12-02 | [Todo-v1.2.1-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.1/Todo-v1.2.1-win-x64.zip) | [Todo-v1.2.1-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.1/Todo-v1.2.1-source.zip) | [Release v1.2.1](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.1) |
+| **v1.2** | 2026-12-02 | [Todo-v1.2-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2/Todo-v1.2-win-x64.zip) | [Todo-v1.2-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2/Todo-v1.2-source.zip) | [Release v1.2](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2) |
 | **v1.1** | 2026-12-02 | [Todo-v1.1-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.1/Todo-v1.1-win-x64.zip) | [Todo-v1.1-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.1/Todo-v1.1-source.zip) | [Release v1.1](https://github.com/IPanhui/local-todo-app/releases/tag/v1.1) |
 | **v1.0** | 2026-12-01 | [Todo-v1.0-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-win-x64.zip) | [Todo-v1.0-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-source.zip) | [Release v1.0](https://github.com/IPanhui/local-todo-app/releases/tag/v1.0) |
 
@@ -172,6 +173,7 @@ node cli/todo.cjs list-create "学习计划" --emoji 📚
 
 完整变更记录请参阅 [CHANGELOG.md](./CHANGELOG.md)：
 
+- **v1.2.1**（`2026-12-02`）：「计划内」视图开启显示已完成任务时，不再单独归入底部「已完成」折叠分组，而是直接保留在原有截止日期分组（「今天」「明天」等）下显示，方便就地对照当日进度。
 - **v1.2.0**（`2026-12-02`）：新增 AI 助手工作区（CLI 白名单 + 拖拽排序、API Key 分区、AI 总开关、附件自动绑定、右键快捷菜单）、任务组完整右键菜单、微软 To Do 极简 UI、日历悬停预览、Shift 区间批量操作及数据库防呆校验。
 - **v1.1.0**（`2026-12-02`）：新增文件拖拽上传按任务自动归档、回收站与到期自动清理、备注放大编辑弹窗与 Fluent 微动效优化。
 - **v1.0.0**（`2026-12-01`）：首个纯本地桌面端与 Web/CLI 版本，支持列表组、子步骤、日历拖拽排期、主题壁纸与暗黑模式。

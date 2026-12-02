@@ -367,27 +367,33 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const incomplete = sortTasks(filteredTasks.filter((t) => t.status !== 'completed'));
   const completed = sortTasks(filteredTasks.filter((t) => t.status === 'completed'));
 
-  // Planned view grouping
+  // Planned view grouping: keep completed tasks under their original dueDate section when showCompleted is on
   const plannedSections = useMemo(() => {
     if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
     const endOfWeek = addDaysStr(today, 7 - (new Date().getDay() || 7));
+    const plannedPool = activePrefs.showCompleted ? [...incomplete, ...completed] : incomplete;
 
-    const overdue = incomplete.filter((t) => t.dueDate! < today);
-    const dueToday = incomplete.filter((t) => t.dueDate === today);
-    const dueTomorrow = incomplete.filter((t) => t.dueDate === tomorrow);
-    const laterThisWeek = incomplete.filter(
+    const overdue = plannedPool.filter((t) => t.dueDate! < today);
+    const dueToday = plannedPool.filter((t) => t.dueDate === today);
+    const dueTomorrow = plannedPool.filter((t) => t.dueDate === tomorrow);
+    const laterThisWeek = plannedPool.filter(
       (t) => t.dueDate! > tomorrow && t.dueDate! <= endOfWeek
     );
-    const later = incomplete.filter((t) => t.dueDate! > endOfWeek);
+    const later = plannedPool.filter((t) => t.dueDate! > endOfWeek);
 
     return [
-      { key: 'overdue', title: '已逾期', items: overdue, isOverdue: true },
+      {
+        key: 'overdue',
+        title: '已逾期',
+        items: overdue,
+        isOverdue: overdue.some((t) => t.status !== 'completed'),
+      },
       { key: 'today', title: '今天', items: dueToday },
       { key: 'tomorrow', title: '明天', items: dueTomorrow },
       { key: 'week', title: '本周晚些时候', items: laterThisWeek },
       { key: 'later', title: '更晚', items: later },
     ].filter((sec) => sec.items.length > 0);
-  }, [activeView, incomplete, today, tomorrow]);
+  }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
 
   // "All" view grouping by list
   const allListSections = useMemo(() => {
@@ -416,9 +422,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       return sortedTrash.map((t) => t.id);
     }
     if (activeView.type === 'smart' && activeView.id === 'planned') {
-      const ids = plannedSections.flatMap((s) => s.items.map((t) => t.id));
-      if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
-      return ids;
+      return plannedSections.flatMap((s) => s.items.map((t) => t.id));
     }
     if (activeView.type === 'smart' && activeView.id === 'all') {
       const ids = allListSections.flatMap((s) => s.items.map((t) => t.id));
@@ -1395,9 +1399,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           )
         ) : activeView.type === 'smart' && activeView.id === 'planned' ? (
           <>
-            {plannedSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+            {plannedSections.length === 0 && (
               <div className="text-center py-16 text-[14px] text-[#8a8886]">
-                当前没有设置了截止日期的未完成任务。
+                {activePrefs.showCompleted
+                  ? '当前没有设置了截止日期的任务。'
+                  : '当前没有设置了截止日期的未完成任务。'}
               </div>
             )}
             {plannedSections.map((sec) => {
@@ -1431,33 +1437,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 </div>
               );
             })}
-
-            {/* Collapsible Completed Section in Planned View */}
-            {activePrefs.showCompleted && completed.length > 0 && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCompletedExpanded((v) => !v)}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
-                    darkMode
-                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
-                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
-                  }`}
-                >
-                  <ChevronRight
-                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      completedExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                  <span>已完成</span>
-                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
-                </button>
-
-                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
-                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
-                </div>
-              </div>
-            )}
           </>
         ) : activeView.type === 'smart' && activeView.id === 'all' ? (
           <>
@@ -1899,7 +1878,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         {/* Print Tasks */}
         {activeView.type === 'smart' && activeView.id === 'planned' ? (
           <div className="space-y-4">
-            {plannedSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
+            {plannedSections.length === 0 && (
               <div className="py-8 text-[13px] text-[#8a8886]">暂无计划内待办事项</div>
             )}
             {plannedSections.map((sec) => (
@@ -1914,14 +1893,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 <div>{sec.items.map(renderPrintTask)}</div>
               </div>
             ))}
-            {activePrefs.showCompleted && completed.length > 0 && (
-              <div className="mt-6">
-                <h2 className="text-[13px] font-bold text-[#605e5c] pb-1 border-b border-[#edebe9]">
-                  已完成（{completed.length}）
-                </h2>
-                {completed.map(renderPrintTask)}
-              </div>
-            )}
           </div>
         ) : activeView.type === 'smart' && activeView.id === 'all' ? (
           <div className="space-y-4">
