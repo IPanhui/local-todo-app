@@ -117,18 +117,18 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onContextMenu={onContextMenu}
       className={`group flex items-start gap-3 px-4 ${
         compactMode ? 'py-2' : 'py-2.5'
-      } rounded-[4px] mb-1.5 cursor-pointer transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.997] shadow-[0_1px_2px_rgba(0,0,0,0.06)] border ${
+      } rounded-[4px] mb-1.5 cursor-pointer animate-task-enter transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[0.5px] active:translate-y-0 active:scale-[0.996] border ${
         isMultiSelected
           ? darkMode
-            ? 'bg-[#2564cf]/25 border-[#78a5f2]'
-            : 'bg-[#deecf9] border-[#2564cf]'
+            ? 'bg-[#2564cf]/25 border-[#78a5f2] shadow-[0_2px_8px_rgba(37,100,207,0.22)]'
+            : 'bg-[#deecf9] border-[#2564cf] shadow-[0_2px_8px_rgba(37,100,207,0.12)]'
           : isSelected
           ? darkMode
-            ? 'bg-[#2d2c2b] border-[#78a5f2]'
-            : 'bg-[#eff6fc] border-[#2564cf]/60'
+            ? 'bg-[#2d2c2b] border-[#78a5f2] shadow-[0_2px_8px_rgba(0,0,0,0.28)]'
+            : 'bg-[#eff6fc] border-[#2564cf]/60 shadow-[0_2px_8px_rgba(37,100,207,0.1)]'
           : darkMode
-          ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130]'
-          : 'bg-white hover:bg-[#faf9f8] border-transparent'
+          ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130] shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
+          : 'bg-white hover:bg-[#faf9f8] border-transparent shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:shadow-[0_3px_10px_rgba(0,0,0,0.08)]'
       }`}
     >
       {/* Completion Circle */}
@@ -141,7 +141,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         title={isCompleted ? '标记为未完成' : '标记为已完成'}
         className={`mt-0.5 w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 cursor-pointer ${
           isCompleted
-            ? 'border-transparent text-white'
+            ? 'border-transparent text-white animate-ring-pop'
             : darkMode
             ? 'border-[#8a8886] hover:border-white text-transparent hover:text-[#8a8886]'
             : 'border-[#605e5c] hover:border-[#2564cf] text-transparent hover:text-[#2564cf]'
@@ -154,7 +154,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       {/* Title & Metadata */}
       <div className="flex-1 min-w-0">
         <div
-          className={`text-[14px] leading-snug break-words transition-colors duration-200 ${
+          className={`text-[14px] leading-snug break-words whitespace-pre-wrap transition-colors duration-200 ${
             isCompleted
               ? 'line-through text-[#8a8886]'
               : darkMode

@@ -12,6 +12,7 @@ import {
   TodoDatabase,
   TodoList,
   TodoTask,
+  TrashedTask,
   ViewPrefs,
 } from '../types/todo';
 import {
@@ -39,6 +40,7 @@ function normalizeDatabase(raw: Partial<TodoDatabase>): TodoDatabase {
     lists: Array.isArray(raw.lists) ? raw.lists : base.lists,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
+    trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...(raw.settings || {}) },
     smartListPrefs: {
       ...base.smartListPrefs,
@@ -347,10 +349,32 @@ export function useLocalTodoStore() {
       setDb((prev) => {
         const target = prev.tasks.find((t) => t.id === taskId);
         if (!target) return prev;
-        showUndo(`已删除任务“${target.title}”`, prev);
+        const retentionDays =
+          typeof prev.settings.trashRetentionDays === 'number'
+            ? prev.settings.trashRetentionDays
+            : 30;
+        const listName = prev.lists.find((l) => l.id === target.listId)?.displayName || '任务';
+        const msg =
+          retentionDays > 0
+            ? `已移入回收站（${retentionDays} 天后自动清空）：${target.title}`
+            : `已彻底删除任务“${target.title}”`;
+        showUndo(msg, prev);
+        const currentTrash = Array.isArray(prev.trash) ? prev.trash : [];
+        const nextTrash: TrashedTask[] =
+          retentionDays > 0
+            ? [
+                {
+                  ...target,
+                  deletedAt: new Date().toISOString(),
+                  originalListName: listName,
+                },
+                ...currentTrash.filter((t) => t.id !== target.id),
+              ]
+            : currentTrash;
         return {
           ...prev,
           tasks: prev.tasks.filter((t) => t.id !== taskId),
+          trash: nextTrash,
         };
       });
     },
@@ -543,6 +567,23 @@ export function useLocalTodoStore() {
     }));
   }, []);
 
+  const applyAttachmentUpload = useCallback(
+    (taskId: string, added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => {
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => {
+          if (t.id !== taskId) return t;
+          const baseList = updatedExisting && updatedExisting.length > 0 ? updatedExisting : t.attachments;
+          return {
+            ...t,
+            attachments: [...baseList, ...added],
+          };
+        }),
+      }));
+    },
+    []
+  );
+
   const removeAttachmentFromTask = useCallback(async (taskId: string, att: TaskAttachment) => {
     setDb((prev) => ({
       ...prev,
@@ -553,7 +594,7 @@ export function useLocalTodoStore() {
       ),
     }));
     if (att.storedName) {
-      fetch(`/api/attachments/${encodeURIComponent(att.storedName)}`, {
+      fetch(`/api/attachments-file?path=${encodeURIComponent(att.storedName)}`, {
         method: 'DELETE',
       }).catch(() => {});
     }
@@ -595,10 +636,26 @@ export function useLocalTodoStore() {
         const target = prev.lists.find((l) => l.id === listId);
         if (!target || target.isDefault) return prev;
         showUndo(`已删除列表“${target.displayName}”`, prev);
+        const retentionDays =
+          typeof prev.settings.trashRetentionDays === 'number'
+            ? prev.settings.trashRetentionDays
+            : 30;
+        const nowIso = new Date().toISOString();
+        const removedTasks = prev.tasks.filter((t) => t.listId === listId);
+        const currentTrash = Array.isArray(prev.trash) ? prev.trash : [];
+        const trashedToAdd: TrashedTask[] =
+          retentionDays > 0
+            ? removedTasks.map((t) => ({
+                ...t,
+                deletedAt: nowIso,
+                originalListName: target.displayName,
+              }))
+            : [];
         return {
           ...prev,
           lists: prev.lists.filter((l) => l.id !== listId),
           tasks: prev.tasks.filter((t) => t.listId !== listId),
+          trash: [...trashedToAdd, ...currentTrash],
         };
       });
     },
@@ -758,15 +815,83 @@ export function useLocalTodoStore() {
       if (taskIds.length === 0) return;
       const setIds = new Set(taskIds);
       setDb((prev) => {
-        showUndo(`已删除选中的 ${taskIds.length} 条任务`, prev);
+        const retentionDays =
+          typeof prev.settings.trashRetentionDays === 'number'
+            ? prev.settings.trashRetentionDays
+            : 30;
+        const listNameMap = new Map(prev.lists.map((l) => [l.id, l.displayName]));
+        const nowIso = new Date().toISOString();
+        const deletedList = prev.tasks.filter((t) => setIds.has(t.id));
+        const currentTrash = Array.isArray(prev.trash) ? prev.trash : [];
+        const trashedToAdd: TrashedTask[] =
+          retentionDays > 0
+            ? deletedList.map((t) => ({
+                ...t,
+                deletedAt: nowIso,
+                originalListName: listNameMap.get(t.listId) || '任务',
+              }))
+            : [];
+        showUndo(
+          retentionDays > 0
+            ? `已将选中的 ${taskIds.length} 条任务移入回收站`
+            : `已彻底删除选中的 ${taskIds.length} 条任务`,
+          prev
+        );
         return {
           ...prev,
           tasks: prev.tasks.filter((t) => !setIds.has(t.id)),
+          trash: [...trashedToAdd, ...currentTrash.filter((t) => !setIds.has(t.id))],
         };
       });
     },
     [showUndo]
   );
+
+  const restoreFromTrash = useCallback((taskIds: string[]) => {
+    if (taskIds.length === 0) return;
+    const setIds = new Set(taskIds);
+    setDb((prev) => {
+      const currentTrash = Array.isArray(prev.trash) ? prev.trash : [];
+      const defaultListId = (prev.lists.find((l) => l.isDefault) || prev.lists[0])?.id;
+      const existingListIds = new Set(prev.lists.map((l) => l.id));
+      const toRestore: TodoTask[] = [];
+      const remainingTrash: TrashedTask[] = [];
+
+      for (const item of currentTrash) {
+        if (setIds.has(item.id)) {
+          const { deletedAt: _d, originalListName: _o, ...plain } = item;
+          toRestore.push({
+            ...plain,
+            listId: existingListIds.has(plain.listId) ? plain.listId : defaultListId || plain.listId,
+          });
+        } else {
+          remainingTrash.push(item);
+        }
+      }
+
+      return {
+        ...prev,
+        tasks: [...toRestore, ...prev.tasks],
+        trash: remainingTrash,
+      };
+    });
+  }, []);
+
+  const permanentlyDeleteFromTrash = useCallback((taskIds: string[]) => {
+    if (taskIds.length === 0) return;
+    const setIds = new Set(taskIds);
+    setDb((prev) => ({
+      ...prev,
+      trash: (prev.trash || []).filter((t) => !setIds.has(t.id)),
+    }));
+  }, []);
+
+  const emptyTrash = useCallback(() => {
+    setDb((prev) => ({
+      ...prev,
+      trash: [],
+    }));
+  }, []);
 
   const updateSmartListPrefs = useCallback(
     (smartId: SmartListId, patch: Partial<ViewPrefs>) => {
@@ -828,6 +953,7 @@ export function useLocalTodoStore() {
     promoteStepToTask,
     toggleTaskCategory,
     addAttachmentToTask,
+    applyAttachmentUpload,
     removeAttachmentFromTask,
     createList,
     updateList,
@@ -840,6 +966,9 @@ export function useLocalTodoStore() {
     bulkSetDueDate,
     bulkMoveToList,
     bulkDeleteTasks,
+    restoreFromTrash,
+    permanentlyDeleteFromTrash,
+    emptyTrash,
     createGroup,
     updateGroup,
     deleteGroup,

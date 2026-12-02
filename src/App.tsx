@@ -7,6 +7,7 @@ import {
   AttachmentPreviewModal,
   ConfirmModal,
   ListEmojiModal,
+  NoteEditorModal,
   RenameListModal,
   SettingsModal,
 } from './components/Modals';
@@ -34,6 +35,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [previewAttachment, setPreviewAttachment] = useState<TaskAttachment | null>(null);
+  const [noteModalTaskId, setNoteModalTaskId] = useState<string | null>(null);
   const [emojiModalList, setEmojiModalList] = useState<TodoList | null>(null);
   const [renameModalList, setRenameModalList] = useState<TodoList | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
@@ -60,6 +62,7 @@ export function App() {
   );
 
   const selectedTask = db.tasks.find((t) => t.id === selectedTaskId) || null;
+  const noteModalTask = noteModalTaskId ? db.tasks.find((t) => t.id === noteModalTaskId) || null : null;
   const [closingTaskSnapshot, setClosingTaskSnapshot] = useState<TodoTask | null>(null);
   const activeDetailTask = selectedTask || closingTaskSnapshot;
   const detailOpen = Boolean(selectedTask);
@@ -131,6 +134,33 @@ export function App() {
     return () => window.removeEventListener('todo-focus-new-task', onFocusNew);
   }, []);
 
+  // Prevent browser/Electron default file navigation when dragging external files onto the app
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types || []).includes('Files');
+
+    const onWindowDragOver = (e: DragEvent) => {
+      if (hasFiles(e)) {
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'none';
+        }
+      }
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      if (hasFiles(e)) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drop', onWindowDrop);
+    return () => {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+    };
+  }, []);
+
   // Global keyboard shortcuts matching Microsoft To Do
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -153,6 +183,8 @@ export function App() {
           setRenameModalList(null);
         } else if (emojiModalList) {
           setEmojiModalList(null);
+        } else if (noteModalTaskId) {
+          setNoteModalTaskId(null);
         } else if (previewAttachment) {
           setPreviewAttachment(null);
         } else if (settingsOpen) {
@@ -297,9 +329,15 @@ export function App() {
     };
     if (db.settings.confirmBeforeDelete) {
       const t = db.tasks.find((x) => x.id === taskId);
+      const retentionDays =
+        typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
       setConfirmModal({
         title: '删除任务',
-        message: `确定要删除任务“${t?.title || ''}”吗？`,
+        message:
+          retentionDays > 0
+            ? `确定要将任务“${t?.title || ''}”移入回收站吗？（超过 ${retentionDays} 天将自动彻底清空）`
+            : `确定要彻底删除任务“${t?.title || ''}”及其附件吗？`,
+        confirmText: retentionDays > 0 ? '移入回收站' : '彻底删除',
         onConfirm: () => {
           doDelete();
           setConfirmModal(null);
@@ -428,6 +466,7 @@ export function App() {
             lists={db.lists}
             groups={db.groups}
             tasks={db.tasks}
+            trashCount={(db.trash || []).length}
             settings={db.settings}
             onCreateList={(name, groupId) => {
               const created = store.createList(name, groupId);
@@ -480,6 +519,7 @@ export function App() {
             searchQuery={searchQuery}
             lists={db.lists}
             tasks={db.tasks}
+            trash={db.trash || []}
             settings={db.settings}
             smartListPrefs={db.smartListPrefs}
             selectedTaskId={selectedTaskId}
@@ -516,6 +556,35 @@ export function App() {
               setSelectedTaskId(null);
             }}
             onPickListEmoji={(list) => setEmojiModalList(list)}
+            onRestoreFromTrash={(ids) => {
+              store.restoreFromTrash(ids);
+              showAppToast(`已还原 ${ids.length} 项任务`);
+            }}
+            onPermanentlyDeleteFromTrash={(ids) => {
+              setConfirmModal({
+                title: '彻底删除任务',
+                message: '彻底删除后任务及对应本地附件将无法恢复，确定继续吗？',
+                confirmText: '彻底删除',
+                onConfirm: () => {
+                  store.permanentlyDeleteFromTrash(ids);
+                  setConfirmModal(null);
+                  showAppToast('已彻底删除任务及附件');
+                },
+              });
+            }}
+            onEmptyTrash={() => {
+              setConfirmModal({
+                title: '清空回收站',
+                message: `确定要彻底清空回收站中的 ${(db.trash || []).length} 项任务及对应附件吗？此操作无法撤销。`,
+                confirmText: '清空回收站',
+                onConfirm: () => {
+                  store.emptyTrash();
+                  setConfirmModal(null);
+                  showAppToast('已清空回收站');
+                },
+              });
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -594,8 +663,12 @@ export function App() {
                 }}
                 onToggleCategory={(color) => store.toggleTaskCategory(activeDetailTask.id, color)}
                 onAddAttachment={(att) => store.addAttachmentToTask(activeDetailTask.id, att)}
+                onApplyAttachmentUpload={(added, updatedExisting) =>
+                  store.applyAttachmentUpload(activeDetailTask.id, added, updatedExisting)
+                }
                 onRemoveAttachment={(att) => store.removeAttachmentFromTask(activeDetailTask.id, att)}
                 onPreviewAttachment={(att) => setPreviewAttachment(att)}
+                onExpandNote={() => setNoteModalTaskId(activeDetailTask.id)}
               />
             </div>
           )}
@@ -779,6 +852,18 @@ export function App() {
         attachment={previewAttachment}
         darkMode={db.settings.darkMode}
         onClose={() => setPreviewAttachment(null)}
+      />
+
+      <NoteEditorModal
+        task={noteModalTask}
+        darkMode={db.settings.darkMode}
+        accentColor={activeAccent}
+        onClose={() => setNoteModalTaskId(null)}
+        onUpdateBody={(body) => {
+          if (noteModalTask) {
+            store.updateTask(noteModalTask.id, { body });
+          }
+        }}
       />
 
       <ListEmojiModal

@@ -28,6 +28,7 @@ var import_cors = __toESM(require("cors"), 1);
 var import_multer = __toESM(require("multer"), 1);
 var import_node_child_process = require("node:child_process");
 var import_node_fs3 = __toESM(require("node:fs"), 1);
+var import_node_os2 = __toESM(require("node:os"), 1);
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
 
@@ -59,6 +60,8 @@ function copyDirContents(srcDir, destDir) {
     if (entry.isFile()) {
       import_node_fs.default.copyFileSync(srcPath, destPath);
       count++;
+    } else if (entry.isDirectory()) {
+      count += copyDirContents(srcPath, destPath);
     }
   }
   return count;
@@ -229,6 +232,7 @@ function createEmptyDatabase() {
       }
     ],
     tasks: [],
+    trash: [],
     settings: {
       darkMode: false,
       completionSound: true,
@@ -241,6 +245,7 @@ function createEmptyDatabase() {
       showAllSmartList: true,
       showCompletedSmartList: true,
       compactMode: false,
+      trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: ""
     },
@@ -263,6 +268,7 @@ function normalizeDb(raw) {
     lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
+    trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...raw.settings || {} },
     smartListPrefs: {
       ...base.smartListPrefs,
@@ -500,9 +506,55 @@ function deleteTaskInDb(db, taskId) {
   if (!target) {
     throw new Error(`\u672A\u627E\u5230\u4EFB\u52A1: ${taskId}`);
   }
+  const retentionDays = typeof db.settings.trashRetentionDays === "number" ? db.settings.trashRetentionDays : 30;
+  const listName = db.lists.find((l) => l.id === target.listId)?.displayName || "\u4EFB\u52A1";
+  const currentTrash = Array.isArray(db.trash) ? db.trash : [];
+  const nextTrash = retentionDays > 0 ? [
+    {
+      ...target,
+      deletedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      originalListName: listName
+    },
+    ...currentTrash.filter((t) => t.id !== target.id)
+  ] : currentTrash;
   return {
-    db: { ...db, tasks: db.tasks.filter((t) => t.id !== taskId) },
+    db: {
+      ...db,
+      tasks: db.tasks.filter((t) => t.id !== taskId),
+      trash: nextTrash
+    },
     deleted: target
+  };
+}
+function purgeExpiredTrashInDb(db, nowMs = Date.now()) {
+  const currentTrash = Array.isArray(db.trash) ? db.trash : [];
+  if (currentTrash.length === 0) {
+    return { db, purgedTasks: [], purgedAttachments: [] };
+  }
+  const retentionDays = typeof db.settings.trashRetentionDays === "number" ? db.settings.trashRetentionDays : 30;
+  const maxAgeMs = Math.max(0, retentionDays) * 24 * 60 * 60 * 1e3;
+  const kept = [];
+  const purgedTasks = [];
+  const purgedAttachments = [];
+  for (const item of currentTrash) {
+    const deletedMs = Date.parse(item.deletedAt);
+    const expired = retentionDays <= 0 || Number.isNaN(deletedMs) || nowMs - deletedMs >= maxAgeMs;
+    if (expired) {
+      purgedTasks.push(item);
+      if (Array.isArray(item.attachments)) {
+        purgedAttachments.push(...item.attachments);
+      }
+    } else {
+      kept.push(item);
+    }
+  }
+  if (purgedTasks.length === 0) {
+    return { db, purgedTasks: [], purgedAttachments: [] };
+  }
+  return {
+    db: { ...db, trash: kept },
+    purgedTasks,
+    purgedAttachments
   };
 }
 function createListInDb(db, input) {
@@ -557,14 +609,186 @@ function persistAndBroadcast(db, sourceClientId) {
   broadcastDbUpdate(saved, sourceClientId);
   return saved;
 }
+function getTrashAttachmentsDir() {
+  return import_node_path3.default.join(storagePaths.todoDir, ".trash-attachments");
+}
+function sanitizeSegment(raw, fallback, maxLen = 60) {
+  const cleaned = (raw || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/g, "");
+  if (!cleaned || cleaned === "." || cleaned === "..") return fallback;
+  return cleaned.slice(0, maxLen).replace(/[. ]+$/g, "") || fallback;
+}
+function toPosixRel(relPath) {
+  return relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+function buildAttachmentUrl(relPath) {
+  return `/api/attachments-file?path=${encodeURIComponent(toPosixRel(relPath))}`;
+}
+function resolveSafePathInDir(baseDir, relPath) {
+  const cleaned = toPosixRel(relPath);
+  if (!cleaned || import_node_path3.default.isAbsolute(cleaned)) return null;
+  const segments = cleaned.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) {
+    return null;
+  }
+  const baseAbs = import_node_path3.default.resolve(baseDir);
+  const targetAbs = import_node_path3.default.resolve(baseAbs, ...segments);
+  if (!targetAbs.startsWith(baseAbs + import_node_path3.default.sep)) return null;
+  return targetAbs;
+}
+function pruneEmptyParentSubdir(baseDir, targetFilePath) {
+  const baseAbs = import_node_path3.default.resolve(baseDir);
+  let dir = import_node_path3.default.dirname(import_node_path3.default.resolve(targetFilePath));
+  while (dir.startsWith(baseAbs + import_node_path3.default.sep)) {
+    try {
+      const entries = import_node_fs3.default.readdirSync(dir);
+      if (entries.length === 0) {
+        import_node_fs3.default.rmdirSync(dir);
+        dir = import_node_path3.default.dirname(dir);
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+}
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+  }
+}
+function scheduleUnlinkRetry(filePath, delays = [500, 1500, 4e3]) {
+  const [next, ...rest] = delays;
+  if (next === void 0) return;
+  setTimeout(() => {
+    try {
+      if (import_node_fs3.default.existsSync(filePath)) {
+        import_node_fs3.default.unlinkSync(filePath);
+      }
+    } catch {
+      scheduleUnlinkRetry(filePath, rest);
+    }
+  }, next);
+}
+function moveFileRobust(srcPath, destPath) {
+  if (import_node_path3.default.resolve(srcPath).toLowerCase() === import_node_path3.default.resolve(destPath).toLowerCase()) {
+    return;
+  }
+  import_node_fs3.default.mkdirSync(import_node_path3.default.dirname(destPath), { recursive: true });
+  import_node_fs3.default.copyFileSync(srcPath, destPath);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      if (import_node_fs3.default.existsSync(srcPath)) import_node_fs3.default.unlinkSync(srcPath);
+      return;
+    } catch {
+      if (attempt < 4) sleepSync(100);
+    }
+  }
+  scheduleUnlinkRetry(srcPath);
+}
+function ensureUniqueFileName(dir, fileName) {
+  if (!import_node_fs3.default.existsSync(import_node_path3.default.join(dir, fileName))) return fileName;
+  const parsed = import_node_path3.default.parse(fileName);
+  let i = 2;
+  while (import_node_fs3.default.existsSync(import_node_path3.default.join(dir, `${parsed.name}_${i}${parsed.ext}`))) {
+    i += 1;
+  }
+  return `${parsed.name}_${i}${parsed.ext}`;
+}
+function moveAttachmentsBetweenRoots(attachments, fromRoot, toRoot) {
+  for (const att of attachments) {
+    if (!att.storedName) continue;
+    const src = resolveSafePathInDir(fromRoot, att.storedName);
+    const dest = resolveSafePathInDir(toRoot, att.storedName);
+    if (!src || !dest || !import_node_fs3.default.existsSync(src)) continue;
+    try {
+      moveFileRobust(src, dest);
+      pruneEmptyParentSubdir(fromRoot, src);
+    } catch {
+    }
+  }
+}
+function deleteAttachmentsFromDisk(attachments) {
+  const roots = [storagePaths.attachmentsDir, getTrashAttachmentsDir()];
+  for (const att of attachments) {
+    if (!att.storedName) continue;
+    for (const root of roots) {
+      const target = resolveSafePathInDir(root, att.storedName);
+      if (!target || !import_node_fs3.default.existsSync(target)) continue;
+      try {
+        import_node_fs3.default.unlinkSync(target);
+        pruneEmptyParentSubdir(root, target);
+      } catch {
+      }
+    }
+  }
+}
+function countFilesRecursive(dir) {
+  if (!import_node_fs3.default.existsSync(dir)) return 0;
+  let total = 0;
+  for (const entry of import_node_fs3.default.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile()) total += 1;
+    else if (entry.isDirectory()) total += countFilesRecursive(import_node_path3.default.join(dir, entry.name));
+  }
+  return total;
+}
+function reconcileTrashAndAttachments(prevDb, incoming) {
+  const { db: purgedDb, purgedAttachments } = purgeExpiredTrashInDb(incoming);
+  const activeNames = new Set(
+    purgedDb.tasks.flatMap((t) => (t.attachments || []).map((a) => a.storedName).filter(Boolean))
+  );
+  const trashNames = new Set(
+    (purgedDb.trash || []).flatMap((t) => (t.attachments || []).map((a) => a.storedName).filter(Boolean))
+  );
+  const stillReferenced = (storedName) => Boolean(storedName && (activeNames.has(storedName) || trashNames.has(storedName)));
+  if (purgedAttachments.length > 0) {
+    deleteAttachmentsFromDisk(purgedAttachments.filter((a) => !stillReferenced(a.storedName)));
+  }
+  const prevTaskMap = new Map(prevDb.tasks.map((t) => [t.id, t]));
+  const prevTrashMap = new Map((prevDb.trash || []).map((t) => [t.id, t]));
+  const nextTaskIds = new Set(purgedDb.tasks.map((t) => t.id));
+  const nextTrashIds = new Set((purgedDb.trash || []).map((t) => t.id));
+  for (const prevTask of prevTaskMap.values()) {
+    if (!prevTask.attachments?.length) continue;
+    if (!nextTaskIds.has(prevTask.id)) {
+      if (nextTrashIds.has(prevTask.id)) {
+        const toMove = prevTask.attachments.filter((a) => a.storedName && !activeNames.has(a.storedName));
+        moveAttachmentsBetweenRoots(
+          toMove,
+          storagePaths.attachmentsDir,
+          getTrashAttachmentsDir()
+        );
+      } else {
+        deleteAttachmentsFromDisk(prevTask.attachments.filter((a) => !stillReferenced(a.storedName)));
+      }
+    }
+  }
+  for (const prevTrashed of prevTrashMap.values()) {
+    if (!prevTrashed.attachments?.length) continue;
+    if (!nextTrashIds.has(prevTrashed.id)) {
+      if (nextTaskIds.has(prevTrashed.id)) {
+        moveAttachmentsBetweenRoots(
+          prevTrashed.attachments,
+          getTrashAttachmentsDir(),
+          storagePaths.attachmentsDir
+        );
+      } else {
+        deleteAttachmentsFromDisk(prevTrashed.attachments.filter((a) => !stillReferenced(a.storedName)));
+      }
+    }
+  }
+  return purgedDb;
+}
 var storage = import_multer.default.diskStorage({
   destination: (_req, _file, cb) => {
-    import_node_fs3.default.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
-    cb(null, storagePaths.attachmentsDir);
+    const tmpDir = import_node_path3.default.join(import_node_os2.default.tmpdir(), "ms-todo-local-uploads");
+    import_node_fs3.default.mkdirSync(tmpDir, { recursive: true });
+    cb(null, tmpDir);
   },
   filename: (_req, file, cb) => {
     const original = Buffer.from(file.originalname, "latin1").toString("utf8");
-    const safeBase = original.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+    const safeBase = sanitizeSegment(original, "file");
     const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeBase}`;
     cb(null, unique);
   }
@@ -586,9 +810,7 @@ app.get("/api/health", (_req, res) => {
 app.get("/api/storage", (_req, res) => {
   let attachmentCount = 0;
   try {
-    if (import_node_fs3.default.existsSync(storagePaths.attachmentsDir)) {
-      attachmentCount = import_node_fs3.default.readdirSync(storagePaths.attachmentsDir).length;
-    }
+    attachmentCount = countFilesRecursive(storagePaths.attachmentsDir);
   } catch {
   }
   res.json({
@@ -713,7 +935,14 @@ app.get("/api/events", (req, res) => {
 app.get("/api/db", (_req, res) => {
   try {
     const exists = import_node_fs3.default.existsSync(storagePaths.dbFile);
-    const db = exists ? readCurrentDb() : null;
+    let db = exists ? readCurrentDb() : null;
+    if (db) {
+      const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
+      if (purgedAttachments.length > 0) {
+        deleteAttachmentsFromDisk(purgedAttachments);
+        db = saveDbAtomic(storagePaths.dbFile, purged);
+      }
+    }
     res.json({
       exists,
       data: db,
@@ -734,11 +963,26 @@ app.put("/api/db", (req, res) => {
       return;
     }
     const clientId = req.header("X-Client-Id") || void 0;
-    const saved = persistAndBroadcast(normalizeDb(payload), clientId);
+    const prevDb = readCurrentDb();
+    const reconciled = reconcileTrashAndAttachments(prevDb, normalizeDb(payload));
+    const saved = persistAndBroadcast(reconciled, clientId);
     res.json({ ok: true, savedAt: saved.lastUpdated });
   } catch (err) {
     console.error("Failed to save local DB:", err);
     res.status(500).json({ error: "\u4FDD\u5B58\u672C\u5730\u6570\u636E\u5E93\u5931\u8D25" });
+  }
+});
+app.post("/api/trash/purge-expired", (_req, res) => {
+  try {
+    const db = readCurrentDb();
+    const { db: purged, purgedTasks, purgedAttachments } = purgeExpiredTrashInDb(db);
+    if (purgedTasks.length > 0) {
+      deleteAttachmentsFromDisk(purgedAttachments);
+      persistAndBroadcast(purged);
+    }
+    res.json({ ok: true, purgedCount: purgedTasks.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 app.use("/api/v1", (req, res, next) => {
@@ -965,7 +1209,8 @@ app.delete("/api/v1/tasks/:id", (req, res) => {
   try {
     const db = readCurrentDb();
     const { db: nextDb, deleted } = deleteTaskInDb(db, req.params.id);
-    persistAndBroadcast(nextDb);
+    const reconciled = reconcileTrashAndAttachments(db, nextDb);
+    persistAndBroadcast(reconciled);
     res.json({ ok: true, deleted });
   } catch (err) {
     res.status(404).json({ error: err.message });
@@ -1060,21 +1305,180 @@ app.delete("/api/v1/tasks/:id/steps/:stepId", (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
-app.post("/api/attachments", upload.single("file"), (req, res) => {
-  if (!req.file) {
+app.post("/api/attachments", upload.any(), (req, res) => {
+  const uploadedFiles = Array.isArray(req.files) ? req.files : req.file ? [req.file] : [];
+  if (uploadedFiles.length === 0) {
     res.status(400).json({ error: "\u672A\u6536\u5230\u6587\u4EF6" });
     return;
   }
-  const originalName = Buffer.from(req.file.originalname, "latin1").toString("utf8");
-  res.json({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: originalName,
-    storedName: req.file.filename,
-    size: req.file.size,
-    mimeType: req.file.mimetype || "application/octet-stream",
-    url: `/api/attachments/${encodeURIComponent(req.file.filename)}`,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString()
-  });
+  try {
+    import_node_fs3.default.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
+    const db = readCurrentDb();
+    const taskId = typeof req.body?.taskId === "string" ? req.body.taskId.trim() : "";
+    const rawTitle = typeof req.body?.taskTitle === "string" ? req.body.taskTitle : "";
+    const safeTitle = sanitizeSegment(rawTitle, "\u672A\u547D\u540D\u4EFB\u52A1", 48);
+    let parsedClientExisting = [];
+    if (typeof req.body?.existingAttachments === "string") {
+      try {
+        const parsed = JSON.parse(req.body.existingAttachments);
+        if (Array.isArray(parsed)) parsedClientExisting = parsed;
+      } catch {
+      }
+    }
+    const dbTask = taskId ? db.tasks.find((t) => t.id === taskId) : void 0;
+    const dbExisting = dbTask?.attachments || [];
+    const mergedExistingMap = /* @__PURE__ */ new Map();
+    for (const att of [...dbExisting, ...parsedClientExisting]) {
+      if (att && att.id) mergedExistingMap.set(att.id, att);
+    }
+    const existingAttachments = Array.from(mergedExistingMap.values());
+    const totalCount = existingAttachments.length + uploadedFiles.length;
+    const useSubfolder = totalCount >= 2;
+    let folderName = "";
+    if (useSubfolder) {
+      const existingInDir = existingAttachments.find(
+        (a) => a.storedName && toPosixRel(a.storedName).includes("/")
+      );
+      if (existingInDir) {
+        folderName = toPosixRel(existingInDir.storedName).split("/")[0];
+      } else {
+        const usedByOtherTask = [...db.tasks, ...db.trash || []].some(
+          (t) => t.id !== taskId && (t.attachments || []).some(
+            (a) => a.storedName && toPosixRel(a.storedName).split("/")[0] === safeTitle
+          )
+        );
+        let candidate = usedByOtherTask && taskId ? `${safeTitle}_${taskId.slice(-4)}` : safeTitle;
+        if (import_node_fs3.default.existsSync(import_node_path3.default.join(storagePaths.attachmentsDir, candidate))) {
+          if (usedByOtherTask) {
+            let n = 2;
+            while (import_node_fs3.default.existsSync(import_node_path3.default.join(storagePaths.attachmentsDir, `${safeTitle}_${n}`))) {
+              n += 1;
+            }
+            candidate = `${safeTitle}_${n}`;
+          }
+        }
+        folderName = candidate;
+      }
+      import_node_fs3.default.mkdirSync(import_node_path3.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+    }
+    const updatedExisting = [];
+    let movedAnyExisting = false;
+    if (useSubfolder && folderName) {
+      for (const att of existingAttachments) {
+        if (!att.storedName) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const rel = toPosixRel(att.storedName);
+        if (rel.includes("/")) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const src = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+        if (!src || !import_node_fs3.default.existsSync(src)) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const targetFolderAbs = import_node_path3.default.join(storagePaths.attachmentsDir, folderName);
+        const cleanBase = sanitizeSegment(
+          import_node_path3.default.basename(src).replace(/^\d{10,}-[a-z0-9]{4,8}-/i, ""),
+          "file",
+          100
+        );
+        const desiredBase = cleanBase.startsWith(`${safeTitle}_`) ? cleanBase : `${safeTitle}_${cleanBase}`;
+        const destFileName = ensureUniqueFileName(targetFolderAbs, desiredBase);
+        const destRel = `${folderName}/${destFileName}`;
+        const destAbs = import_node_path3.default.join(targetFolderAbs, destFileName);
+        moveFileRobust(src, destAbs);
+        movedAnyExisting = true;
+        updatedExisting.push({
+          ...att,
+          storedName: destRel,
+          url: buildAttachmentUrl(destRel)
+        });
+      }
+    }
+    const targetDirAbs = useSubfolder ? import_node_path3.default.join(storagePaths.attachmentsDir, folderName) : storagePaths.attachmentsDir;
+    const added = [];
+    for (const file of uploadedFiles) {
+      const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
+      const safeOrig = sanitizeSegment(originalName, "file", 100);
+      const prefixedName = safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
+      const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
+      const destAbs = import_node_path3.default.join(targetDirAbs, finalFileName);
+      moveFileRobust(file.path, destAbs);
+      const storedRel = useSubfolder ? `${folderName}/${finalFileName}` : finalFileName;
+      added.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: originalName,
+        storedName: storedRel,
+        size: file.size,
+        mimeType: file.mimetype || "application/octet-stream",
+        url: buildAttachmentUrl(storedRel),
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    if (taskId && dbTask && (movedAnyExisting || added.length > 0)) {
+      const updatedMap = new Map(updatedExisting.map((a) => [a.id, a]));
+      const nextAtts = [
+        ...(dbTask.attachments || []).map((a) => updatedMap.get(a.id) || a),
+        ...added.filter((a) => !(dbTask.attachments || []).some((x) => x.id === a.id))
+      ];
+      const nextDb = {
+        ...db,
+        tasks: db.tasks.map((t) => t.id === taskId ? { ...t, attachments: nextAtts } : t)
+      };
+      saveDbAtomic(storagePaths.dbFile, nextDb);
+    }
+    res.json({
+      ...added[0],
+      added,
+      updatedExisting: updatedExisting.length > 0 ? updatedExisting : void 0
+    });
+  } catch (err) {
+    for (const file of uploadedFiles) {
+      try {
+        if (import_node_fs3.default.existsSync(file.path)) import_node_fs3.default.unlinkSync(file.path);
+      } catch {
+      }
+    }
+    res.status(500).json({ error: `\u4FDD\u5B58\u9644\u4EF6\u5931\u8D25: ${err.message}` });
+  }
+});
+app.get("/api/attachments-file", (req, res) => {
+  const rel = typeof req.query.path === "string" ? req.query.path : "";
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !import_node_fs3.default.existsSync(target)) {
+    res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
+    return;
+  }
+  res.sendFile(target);
+});
+app.get("/api/attachments-text", (req, res) => {
+  const rel = typeof req.query.path === "string" ? req.query.path : "";
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !import_node_fs3.default.existsSync(target)) {
+    res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
+    return;
+  }
+  const stat = import_node_fs3.default.statSync(target);
+  if (stat.size > 1024 * 1024) {
+    res.status(400).json({ error: "\u6587\u4EF6\u8FC7\u5927\uFF0C\u8BF7\u4E0B\u8F7D\u540E\u67E5\u770B" });
+    return;
+  }
+  const content = import_node_fs3.default.readFileSync(target, "utf8");
+  res.json({ content });
+});
+app.delete("/api/attachments-file", (req, res) => {
+  const rel = typeof req.query.path === "string" ? req.query.path : "";
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = resolveSafePathInDir(root, rel);
+    if (target && import_node_fs3.default.existsSync(target)) {
+      import_node_fs3.default.unlinkSync(target);
+      pruneEmptyParentSubdir(root, target);
+    }
+  }
+  res.json({ ok: true });
 });
 app.get("/api/attachments/:filename", (req, res) => {
   const safeName = import_node_path3.default.basename(req.params.filename);
@@ -1102,9 +1506,11 @@ app.get("/api/attachments/:filename/text", (req, res) => {
 });
 app.delete("/api/attachments/:filename", (req, res) => {
   const safeName = import_node_path3.default.basename(req.params.filename);
-  const target = import_node_path3.default.join(storagePaths.attachmentsDir, safeName);
-  if (import_node_fs3.default.existsSync(target)) {
-    import_node_fs3.default.unlinkSync(target);
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = import_node_path3.default.join(root, safeName);
+    if (import_node_fs3.default.existsSync(target)) {
+      import_node_fs3.default.unlinkSync(target);
+    }
   }
   res.json({ ok: true });
 });
@@ -1151,4 +1557,43 @@ if (import_node_fs3.default.existsSync(DIST_DIR)) {
 app.listen(PORT, "127.0.0.1", () => {
   console.log(`[Local To Do] Server listening on http://127.0.0.1:${PORT}`);
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
+  try {
+    if (import_node_fs3.default.existsSync(storagePaths.dbFile)) {
+      const db = readCurrentDb();
+      for (const task of db.tasks) {
+        for (const att of task.attachments || []) {
+          if (!att.storedName) continue;
+          const rel = toPosixRel(att.storedName);
+          if (!rel.includes("/")) continue;
+          const expectedDest = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+          const rootFallback = resolveSafePathInDir(
+            storagePaths.attachmentsDir,
+            import_node_path3.default.posix.basename(rel)
+          );
+          if (expectedDest && rootFallback && !import_node_fs3.default.existsSync(expectedDest) && import_node_fs3.default.existsSync(rootFallback)) {
+            moveFileRobust(rootFallback, expectedDest);
+            console.log(`[Local To Do] Healed attachment into folder: ${rel}`);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[Local To Do] Attachment heal error:", err);
+  }
+  const runAutoPurge = () => {
+    try {
+      if (!import_node_fs3.default.existsSync(storagePaths.dbFile)) return;
+      const db = readCurrentDb();
+      const { db: purged, purgedTasks, purgedAttachments } = purgeExpiredTrashInDb(db);
+      if (purgedTasks.length > 0) {
+        deleteAttachmentsFromDisk(purgedAttachments);
+        persistAndBroadcast(purged);
+        console.log(`[Local To Do] Auto-purged ${purgedTasks.length} expired task(s) from trash.`);
+      }
+    } catch (err) {
+      console.error("[Local To Do] Trash auto-purge error:", err);
+    }
+  };
+  runAutoPurge();
+  setInterval(runAutoPurge, 30 * 60 * 1e3);
 });

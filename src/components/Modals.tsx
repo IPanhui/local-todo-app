@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   FolderOpen,
   HardDrive,
   KeyRound,
@@ -15,8 +17,8 @@ import {
   Webhook,
   X,
 } from 'lucide-react';
-import { AppSettings, TaskAttachment, TodoList } from '../types/todo';
-import { formatFileSize } from '../utils/helpers';
+import { AppSettings, TaskAttachment, TodoList, TodoTask } from '../types/todo';
+import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
 
 interface SettingsModalProps {
   open: boolean;
@@ -235,12 +237,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <button
         type="button"
         onClick={() => onChange(!checked)}
-        className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+        className={`w-10 h-5 rounded-full transition-colors duration-200 relative cursor-pointer shrink-0 active:scale-95 ${
           checked ? 'bg-[#2564cf]' : darkMode ? 'bg-[#484644]' : 'bg-[#c8c6c4]'
         }`}
       >
         <span
-          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
             checked ? 'left-5.5' : 'left-0.5'
           }`}
         />
@@ -306,6 +308,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-5 max-h-[72vh] overflow-y-auto">
+          <div key={tab} className="animate-tab-enter">
           {tab === 'general' && (
             <div className="divide-y divide-[#edebe9] dark:divide-[#3b3a39]">
               <div className="pb-2">
@@ -337,6 +340,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {toggleRow('紧凑列表视图', '减小任务卡片内边距以显示更多任务', settings.compactMode, (v) =>
                   onUpdateSettings({ compactMode: v })
                 )}
+                <div className="flex items-center justify-between py-2.5 gap-4">
+                  <div>
+                    <div className="text-[14px] font-medium">回收站自动清空期限</div>
+                    <div className="text-[12px] text-[#8a8886]">
+                      删除的任务及附件先移入回收站，超过设定天数后自动彻底清除
+                    </div>
+                  </div>
+                  <select
+                    value={
+                      typeof settings.trashRetentionDays === 'number'
+                        ? settings.trashRetentionDays
+                        : 30
+                    }
+                    onChange={(e) =>
+                      onUpdateSettings({ trashRetentionDays: Number(e.target.value) })
+                    }
+                    className={`px-2.5 py-1.5 rounded border text-[13px] outline-none shrink-0 cursor-pointer ${
+                      darkMode
+                        ? 'bg-[#1b1a19] border-[#3b3a39] text-white'
+                        : 'bg-white border-[#c8c6c4] text-[#323130]'
+                    }`}
+                  >
+                    <option value={7}>7 天</option>
+                    <option value={14}>14 天</option>
+                    <option value={30}>30 天（默认）</option>
+                    <option value={60}>60 天</option>
+                    <option value={90}>90 天</option>
+                    <option value={0}>0 天（不入回收站，立即彻底删除）</option>
+                  </select>
+                </div>
               </div>
 
               <div className="pt-3">
@@ -734,6 +767,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>
@@ -765,7 +799,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
     setTextContent(null);
     if (!attachment || !isText || !attachment.storedName) return;
     setLoading(true);
-    fetch(`/api/attachments/${encodeURIComponent(attachment.storedName)}/text`)
+    fetch(`/api/attachments-text?path=${encodeURIComponent(attachment.storedName)}`)
       .then((r) => r.json())
       .then((d) => {
         if (typeof d.content === 'string') setTextContent(d.content);
@@ -913,7 +947,7 @@ export const ListEmojiModal: React.FC<ListEmojiModalProps> = ({
                 onSelectEmoji(list.id, em);
                 onClose();
               }}
-              className={`h-9 rounded text-[18px] flex items-center justify-center cursor-pointer ${
+              className={`h-9 rounded text-[18px] flex items-center justify-center cursor-pointer transition-transform duration-150 hover:scale-120 active:scale-95 ${
                 darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
               }`}
             >
@@ -1077,6 +1111,216 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             className="px-3.5 py-1.5 rounded text-[13px] bg-[#d13438] text-white hover:bg-[#b0262a] cursor-pointer"
           >
             {confirmText}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface NoteEditorModalProps {
+  task: TodoTask | null;
+  darkMode: boolean;
+  accentColor?: string;
+  onClose: () => void;
+  onUpdateBody: (body: string) => void;
+}
+
+export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
+  task,
+  darkMode,
+  accentColor = '#2564cf',
+  onClose,
+  onUpdateBody,
+}) => {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [initialBody, setInitialBody] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!task) return;
+    setInitialBody(task.body);
+    setCopied(false);
+    const timer = window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    }, 30);
+    return () => window.clearTimeout(timer);
+    // Only reset initial snapshot when opening for a task ID
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
+
+  if (!task) return null;
+
+  const noteLinks = extractUrls(task.body);
+  const lineCount = task.body ? task.body.split(/\r\n|\r|\n/).length : 0;
+  const isDirty = task.body !== initialBody;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(task.body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 animate-modal-backdrop"
+      onClick={onClose}
+    >
+      <div
+        className={`w-full max-w-[780px] h-[76vh] max-h-[680px] rounded-xl shadow-2xl border flex flex-col overflow-hidden animate-modal-panel ${
+          darkMode
+            ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+            : 'bg-white border-[#edebe9] text-[#323130]'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div
+          className={`flex items-center justify-between gap-3 px-5 py-3.5 border-b shrink-0 ${
+            darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+              style={{ backgroundColor: `${accentColor}1f`, color: accentColor }}
+            >
+              <FileText className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold leading-tight">任务备注</div>
+              <div className="text-[12px] text-[#8a8886] truncate mt-0.5">
+                {task.title || '无标题任务'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isDirty && (
+              <button
+                type="button"
+                onClick={() => onUpdateBody(initialBody)}
+                title="恢复到打开前的内容"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
+                  darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>恢复</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCopy}
+              disabled={!task.body}
+              title="复制全部备注"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+                darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#107c10]" />
+                  <span>已复制</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>复制</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              title="关闭 (Esc)"
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+              }`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Editor body */}
+        <div className="flex-1 min-h-0 flex flex-col px-5 py-4">
+          <textarea
+            ref={textareaRef}
+            value={task.body}
+            onChange={(e) => onUpdateBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+              } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+            placeholder="在这里输入详细备注、会议记录、清单或链接…"
+            className="flex-1 w-full resize-none bg-transparent text-[14px] leading-[1.7] outline-none placeholder:text-[#8a8886]"
+          />
+
+          {noteLinks.length > 0 && (
+            <div
+              className={`mt-3 pt-2.5 border-t shrink-0 ${
+                darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+              }`}
+            >
+              <div className="text-[11px] text-[#8a8886] mb-1.5">备注中的链接：</div>
+              <div className="flex flex-wrap gap-1.5 max-h-[76px] overflow-y-auto">
+                {noteLinks.map((url) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-md text-[12px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:underline truncate"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{url}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div
+          className={`flex items-center justify-between gap-3 px-5 py-3 border-t text-[12px] shrink-0 ${
+            darkMode ? 'border-[#3b3a39] bg-[#201f1e]/60' : 'border-[#edebe9] bg-[#faf9f8]'
+          }`}
+        >
+          <div className="flex items-center gap-3 text-[#8a8886] min-w-0 truncate">
+            <span>
+              {task.body.length} 字 · {lineCount} 行
+            </span>
+            {task.bodyLastModifiedDateTime && (
+              <span className="truncate">
+                更新于 {formatRelativeDateTime(task.bodyLastModifiedDateTime)}
+              </span>
+            )}
+            <span className="hidden sm:inline opacity-75">· Ctrl+Enter / Esc 完成</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-md text-[13px] font-medium text-white hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer shrink-0"
+            style={{ backgroundColor: accentColor }}
+          >
+            完成
           </button>
         </div>
       </div>

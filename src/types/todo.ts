@@ -49,6 +49,11 @@ export interface TodoTask {
   completedDateTime: string | null;
 }
 
+export interface TrashedTask extends TodoTask {
+  deletedAt: string;
+  originalListName?: string;
+}
+
 export type ListThemeId =
   | 'blue'
   | 'purple'
@@ -106,6 +111,7 @@ export interface AppSettings {
   showAllSmartList: boolean;
   showCompletedSmartList: boolean;
   compactMode: boolean;
+  trashRetentionDays: number;
   apiEnabled: boolean;
   apiKey: string;
 }
@@ -115,6 +121,7 @@ export interface TodoDatabase {
   lists: TodoList[];
   groups: ListGroup[];
   tasks: TodoTask[];
+  trash?: TrashedTask[];
   settings: AppSettings;
   smartListPrefs: {
     myDay: ViewPrefs;

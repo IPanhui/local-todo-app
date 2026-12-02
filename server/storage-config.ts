@@ -48,6 +48,8 @@ function copyDirContents(srcDir: string, destDir: string): number {
     if (entry.isFile()) {
       fs.copyFileSync(srcPath, destPath);
       count++;
+    } else if (entry.isDirectory()) {
+      count += copyDirContents(srcPath, destPath);
     }
   }
   return count;

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   GripVertical,
+  Maximize2,
   MoreHorizontal,
   Paperclip,
   PanelRightClose,
@@ -17,6 +18,7 @@ import {
   Sun,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -60,8 +62,10 @@ interface TaskDetailPanelProps {
   onStepContextMenu?: (e: React.MouseEvent, step: ChecklistItem) => void;
   onToggleCategory: (color: CategoryColor) => void;
   onAddAttachment: (att: TaskAttachment) => void;
+  onApplyAttachmentUpload?: (added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => void;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
+  onExpandNote?: () => void;
 }
 
 export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
@@ -84,8 +88,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onStepContextMenu,
   onToggleCategory,
   onAddAttachment,
+  onApplyAttachmentUpload,
   onRemoveAttachment,
   onPreviewAttachment,
+  onExpandNote,
 }) => {
   const [newStep, setNewStep] = useState('');
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
@@ -93,8 +99,44 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [customInterval, setCustomInterval] = useState<number>(2);
   const [customUnit, setCustomUnit] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
   const [uploading, setUploading] = useState(false);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const fileDragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const taskAttachmentsRef = useRef<TaskAttachment[]>(task.attachments || []);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const noteLinks = extractUrls(task.body);
+
+  useEffect(() => {
+    const el = titleTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(180, Math.max(44, el.scrollHeight))}px`;
+  }, [task.id, task.title]);
+
+  useEffect(() => {
+    taskAttachmentsRef.current = task.attachments || [];
+  }, [task.id, task.attachments]);
+
+  useEffect(() => {
+    fileDragDepthRef.current = 0;
+    setIsFileDragOver(false);
+    setUploadNotice(null);
+  }, [task.id]);
+
+  useEffect(() => {
+    const resetDrag = () => {
+      fileDragDepthRef.current = 0;
+      setIsFileDragOver(false);
+    };
+    window.addEventListener('drop', resetDrag);
+    window.addEventListener('dragend', resetDrag);
+    return () => {
+      window.removeEventListener('drop', resetDrag);
+      window.removeEventListener('dragend', resetDrag);
+    };
+  }, []);
 
   const isCompleted = task.status === 'completed';
   const isImportant = task.importance === 'high';
@@ -103,13 +145,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const reminderInfo = formatReminderLabel(task.reminderDateTime);
   const recurrenceLabel = formatRecurrenceLabel(task.recurrence);
 
-  const cardCls = `rounded-[4px] border transition-colors ${
+  const cardCls = `rounded-[4px] border transition-[background-color,border-color,box-shadow] duration-200 ease-out ${
     darkMode
       ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-      : 'bg-white border-[#edebe9] text-[#323130]'
+      : 'bg-white border-[#edebe9] text-[#323130] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
   }`;
 
-  const rowBtnCls = `w-full flex items-center justify-between px-3.5 py-2.5 text-[13px] text-left cursor-pointer transition-colors ${
+  const rowBtnCls = `w-full flex items-center justify-between px-3.5 py-2.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] ${
     darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#faf9f8]'
   }`;
 
@@ -120,40 +162,130 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     setNewStep('');
   };
 
-  const handleFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploading(true);
-    try {
-      for (const file of Array.from(files)) {
+  const handleFileUpload = (files: FileList | File[] | null) => {
+    const fileList = files ? Array.from(files) : [];
+    if (fileList.length === 0) return;
+
+    const targetTaskId = task.id;
+    const targetTaskTitle = task.title || '未命名任务';
+
+    const runBatch = async () => {
+      setUploading(true);
+      setUploadNotice(null);
+      try {
+        const currentExisting = taskAttachmentsRef.current;
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('taskId', targetTaskId);
+        formData.append('taskTitle', targetTaskTitle);
+        formData.append('existingAttachments', JSON.stringify(currentExisting));
+        for (const file of fileList) {
+          formData.append('files', file);
+        }
         const res = await fetch('/api/attachments', {
           method: 'POST',
           body: formData,
         });
         if (res.ok) {
-          const att = (await res.json()) as TaskAttachment;
-          onAddAttachment(att);
+          const data = (await res.json()) as TaskAttachment & {
+            added?: TaskAttachment[];
+            updatedExisting?: TaskAttachment[];
+          };
+          const added = Array.isArray(data.added) && data.added.length > 0 ? data.added : [data];
+          const nextBase =
+            data.updatedExisting && data.updatedExisting.length > 0
+              ? data.updatedExisting
+              : currentExisting;
+          taskAttachmentsRef.current = [...nextBase, ...added];
+
+          if (onApplyAttachmentUpload) {
+            onApplyAttachmentUpload(added, data.updatedExisting);
+          } else {
+            for (const att of added) onAddAttachment(att);
+          }
         } else {
           // Fallback: store small data URL locally in browser if server offline
-          const reader = new FileReader();
-          reader.onload = () => {
-            onAddAttachment({
-              id: `local_${Date.now()}`,
-              name: file.name,
-              storedName: '',
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              url: typeof reader.result === 'string' ? reader.result : '',
-              createdAt: new Date().toISOString(),
-            });
-          };
-          reader.readAsDataURL(file);
+          for (const file of fileList) {
+            const reader = new FileReader();
+            reader.onload = () => {
+              onAddAttachment({
+                id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                name: file.name,
+                storedName: '',
+                size: file.size,
+                mimeType: file.type || 'application/octet-stream',
+                url: typeof reader.result === 'string' ? reader.result : '',
+                createdAt: new Date().toISOString(),
+              });
+            };
+            reader.readAsDataURL(file);
+          }
         }
+      } catch {
+        setUploadNotice('部分文件上传失败，请重试');
+      } finally {
+        setUploading(false);
       }
-    } finally {
-      setUploading(false);
+    };
+
+    uploadQueueRef.current = uploadQueueRef.current.then(runBatch, runBatch);
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types || []).includes('Files');
+
+  const handleAttachmentDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current += 1;
+    setIsFileDragOver(true);
+  };
+
+  const handleAttachmentDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isFileDragOver) setIsFileDragOver(true);
+  };
+
+  const handleAttachmentDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+    if (fileDragDepthRef.current === 0) {
+      setIsFileDragOver(false);
     }
+  };
+
+  const handleAttachmentDrop = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current = 0;
+    setIsFileDragOver(false);
+
+    const droppedFiles: File[] = [];
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      for (const item of Array.from(e.dataTransfer.items)) {
+        if (item.kind !== 'file') continue;
+        const entry = item.webkitGetAsEntry?.();
+        if (entry?.isDirectory) continue;
+        const file = item.getAsFile();
+        if (file) droppedFiles.push(file);
+      }
+    } else if (e.dataTransfer.files) {
+      droppedFiles.push(...Array.from(e.dataTransfer.files));
+    }
+
+    if (droppedFiles.length === 0) {
+      setUploadNotice('暂不支持直接拖入文件夹，请拖拽具体文件');
+      window.setTimeout(() => setUploadNotice(null), 3000);
+      return;
+    }
+
+    handleFileUpload(droppedFiles);
   };
 
   const setQuickReminder = (hoursOffsetFromNow?: number, fixedTime?: { dayOffset: number; hour: number }) => {
@@ -222,22 +354,44 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             <button
               type="button"
               onClick={onToggleComplete}
-              className={`mt-1 w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+              className={`mt-1 w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
                 isCompleted
-                  ? 'border-transparent text-white'
+                  ? 'border-transparent text-white animate-ring-pop'
                   : darkMode
                   ? 'border-[#8a8886] hover:border-white text-transparent hover:text-[#8a8886]'
                   : 'border-[#605e5c] hover:border-[#2564cf] text-transparent hover:text-[#2564cf]'
               }`}
               style={isCompleted ? { backgroundColor: accentColor } : undefined}
             >
-              <Check className="w-3 h-3 stroke-[2.7]" />
+              <Check className={`w-3 h-3 stroke-[2.7] ${isCompleted ? 'animate-check-pop' : ''}`} />
             </button>
 
             <textarea
+              ref={titleTextareaRef}
               rows={2}
               value={task.title}
               onChange={(e) => onUpdateTask({ title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter') {
+                  if (e.altKey || e.ctrlKey) {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart ?? task.title.length;
+                    const end = el.selectionEnd ?? task.title.length;
+                    const nextTitle = `${task.title.slice(0, start)}\n${task.title.slice(end)}`;
+                    onUpdateTask({ title: nextTitle });
+                    window.requestAnimationFrame(() => {
+                      el.selectionStart = start + 1;
+                      el.selectionEnd = start + 1;
+                    });
+                  } else {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }
+              }}
+              title="Enter 确定完成编辑，Alt+Enter 或 Ctrl+Enter 换行"
               className={`flex-1 resize-none bg-transparent text-[15px] font-semibold outline-none leading-snug ${
                 isCompleted ? 'line-through text-[#8a8886]' : ''
               }`}
@@ -246,12 +400,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             <button
               type="button"
               onClick={onToggleImportant}
-              className="mt-0.5 p-1 rounded cursor-pointer"
+              className="mt-0.5 p-1 rounded cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90"
               style={isImportant ? { color: accentColor } : undefined}
             >
               <Star
                 className={`w-[18px] h-[18px] ${
-                  isImportant ? 'fill-current' : 'text-[#8a8886]'
+                  isImportant ? 'fill-current animate-check-pop' : 'text-[#8a8886]'
                 }`}
               />
             </button>
@@ -281,29 +435,29 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   setStepMenuId(null);
                   onStepContextMenu?.(e, step);
                 }}
-                className={`group relative flex items-center gap-2 py-1.5 px-1 rounded ${
+                className={`group relative flex items-center gap-2 py-1.5 px-1 rounded animate-task-enter transition-colors duration-150 ${
                   darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                 }`}
               >
-                <GripVertical className="w-3.5 h-3.5 text-[#8a8886] opacity-0 group-hover:opacity-70 cursor-grab shrink-0" />
+                <GripVertical className="w-3.5 h-3.5 text-[#8a8886] opacity-0 group-hover:opacity-70 transition-opacity duration-150 cursor-grab shrink-0" />
                 <button
                   type="button"
                   onClick={() => onToggleStep(step.id)}
-                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${
+                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
                     step.isChecked
                       ? 'border-transparent text-white'
                       : 'border-[#8a8886] text-transparent'
                   }`}
                   style={step.isChecked ? { backgroundColor: accentColor } : undefined}
                 >
-                  <Check className="w-2.5 h-2.5 stroke-[2.8]" />
+                  <Check className={`w-2.5 h-2.5 stroke-[2.8] ${step.isChecked ? 'animate-check-pop' : ''}`} />
                 </button>
                 <input
                   data-step-input={step.id}
                   type="text"
                   value={step.displayName}
                   onChange={(e) => onUpdateStep(step.id, e.target.value)}
-                  className={`flex-1 bg-transparent text-[13px] outline-none ${
+                  className={`flex-1 bg-transparent text-[13px] outline-none transition-colors duration-150 ${
                     step.isChecked ? 'line-through text-[#8a8886]' : ''
                   }`}
                 />
@@ -313,14 +467,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     e.stopPropagation();
                     setStepMenuId(stepMenuId === step.id ? null : step.id);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/10 text-[#8a8886] cursor-pointer"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/10 text-[#8a8886] cursor-pointer transition-all duration-150 active:scale-90"
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
 
                 {stepMenuId === step.id && (
                   <div
-                    className={`absolute right-1 top-8 z-30 w-40 rounded shadow-lg border py-1 text-[12px] ${
+                    className={`absolute right-1 top-8 z-30 w-40 rounded shadow-lg border py-1 text-[12px] animate-fade-scale ${
                       darkMode
                         ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                         : 'bg-white border-[#edebe9] text-[#323130]'
@@ -424,7 +578,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'reminder' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] ${
+                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -505,7 +659,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'due' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] ${
+                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -589,7 +743,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'repeat' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] ${
+                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -681,7 +835,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
           {openMenu === 'category' && (
             <div
-              className={`p-2.5 border-t grid grid-cols-2 gap-1.5 ${
+              className={`p-2.5 border-t grid grid-cols-2 gap-1.5 animate-fade-scale ${
                 darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
               }`}
             >
@@ -713,19 +867,58 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           )}
         </div>
 
-        {/* Local File Attachments (Supports real local file upload & preview!) */}
-        <div className={`${cardCls} p-3 space-y-2`}>
+        {/* Local File Attachments (Click or Drag & Drop files to upload & preview!) */}
+        <div
+          onDragEnter={handleAttachmentDragEnter}
+          onDragOver={handleAttachmentDragOver}
+          onDragLeave={handleAttachmentDragLeave}
+          onDrop={handleAttachmentDrop}
+          className={`${cardCls} p-3 space-y-2 transition-all duration-150 ${
+            isFileDragOver
+              ? 'border-dashed ring-2 ring-offset-1'
+              : ''
+          }`}
+          style={
+            isFileDragOver
+              ? {
+                  borderColor: accentColor,
+                  backgroundColor: darkMode ? 'rgba(120, 165, 242, 0.12)' : 'rgba(37, 100, 207, 0.08)',
+                  boxShadow: `0 0 0 2px ${accentColor}33`,
+                }
+              : undefined
+          }
+        >
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className={`w-full flex items-center gap-3 text-[13px] cursor-pointer ${
-              darkMode ? 'hover:text-white' : 'hover:text-[#2564cf]'
+            className={`w-full flex items-center gap-3 text-[13px] cursor-pointer py-0.5 transition-colors ${
+              isFileDragOver
+                ? 'font-medium'
+                : darkMode
+                ? 'hover:text-white'
+                : 'hover:text-[#2564cf]'
             }`}
+            style={isFileDragOver ? { color: accentColor } : undefined}
           >
-            <Paperclip className="w-4 h-4 text-[#8a8886]" />
-            <span>{uploading ? '正在保存到本地...' : '添加文件（纯本地存储可预览）'}</span>
+            {isFileDragOver ? (
+              <Upload className="w-4 h-4 shrink-0 animate-bounce" style={{ color: accentColor }} />
+            ) : (
+              <Paperclip className="w-4 h-4 text-[#8a8886] shrink-0" />
+            )}
+            <span className="truncate">
+              {uploading
+                ? '正在保存到本地...'
+                : isFileDragOver
+                ? '松开鼠标即可上传附件到此任务'
+                : '添加文件（支持点击或拖拽文件到此处）'}
+            </span>
           </button>
+          {uploadNotice && (
+            <div className="text-[11.5px] text-amber-600 dark:text-amber-400 px-1">
+              {uploadNotice}
+            </div>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -742,10 +935,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               {task.attachments.map((att) => (
                 <div
                   key={att.id}
-                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-[12px] border ${
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-[12px] border animate-task-enter transition-colors duration-150 ${
                     darkMode
-                      ? 'bg-[#201f1e] border-[#3b3a39]'
-                      : 'bg-[#faf9f8] border-[#edebe9]'
+                      ? 'bg-[#201f1e] border-[#3b3a39] hover:border-[#484644]'
+                      : 'bg-[#faf9f8] border-[#edebe9] hover:border-[#c8c6c4]'
                   }`}
                 >
                   <div
@@ -788,7 +981,24 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         </div>
 
         {/* Notes */}
-        <div className={`${cardCls} p-3`}>
+        <div className={`${cardCls} p-3 group/notes`}>
+          <div
+            className="flex items-center justify-between mb-1.5"
+            onDoubleClick={() => onExpandNote?.()}
+          >
+            <span className="text-[11px] font-medium text-[#8a8886] select-none">备注</span>
+            {onExpandNote && (
+              <button
+                type="button"
+                onClick={onExpandNote}
+                title="弹出放大编辑备注"
+                aria-label="弹出放大编辑备注"
+                className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
           <textarea
             rows={4}
             value={task.body}

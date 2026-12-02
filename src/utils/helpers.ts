@@ -437,9 +437,11 @@ export function createInitialDatabase(): TodoDatabase {
       showAllSmartList: true,
       showCompletedSmartList: true,
       compactMode: false,
+      trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: '',
     },
+    trash: [],
     smartListPrefs: {
       myDay: { themeId: 'sky', showCompleted: true, sortBy: 'manual', sortDir: 'asc' },
       important: { themeId: 'pink', showCompleted: false, sortBy: 'createdDateTime', sortDir: 'desc' },

@@ -190,6 +190,13 @@ if (!gotLock) {
       return { action: 'deny' };
     });
 
+    // Prevent Electron window from navigating away if a file is dropped outside the dropzone
+    mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+      if (!targetUrl.startsWith('http://127.0.0.1') && !targetUrl.startsWith('http://localhost')) {
+        event.preventDefault();
+      }
+    });
+
     mainWindow.on('close', (e) => {
       if (!isQuitting && shouldMinimizeToTray()) {
         e.preventDefault();

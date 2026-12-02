@@ -7,9 +7,11 @@ import type {
   ListThemeId,
   RecurrencePattern,
   RecurrenceType,
+  TaskAttachment,
   TodoDatabase,
   TodoList,
   TodoTask,
+  TrashedTask,
 } from '../src/types/todo.js';
 
 export function uid(prefix = 'id'): string {
@@ -93,6 +95,7 @@ export function createEmptyDatabase(): TodoDatabase {
       },
     ],
     tasks: [],
+    trash: [],
     settings: {
       darkMode: false,
       completionSound: true,
@@ -105,6 +108,7 @@ export function createEmptyDatabase(): TodoDatabase {
       showAllSmartList: true,
       showCompletedSmartList: true,
       compactMode: false,
+      trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: '',
     },
@@ -128,6 +132,7 @@ export function normalizeDb(raw: Partial<TodoDatabase>): TodoDatabase {
     lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
+    trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...(raw.settings || {}) },
     smartListPrefs: {
       ...base.smartListPrefs,
@@ -459,9 +464,69 @@ export function deleteTaskInDb(
   if (!target) {
     throw new Error(`未找到任务: ${taskId}`);
   }
+  const retentionDays =
+    typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
+  const listName = db.lists.find((l) => l.id === target.listId)?.displayName || '任务';
+  const currentTrash = Array.isArray(db.trash) ? db.trash : [];
+  const nextTrash: TrashedTask[] =
+    retentionDays > 0
+      ? [
+          {
+            ...target,
+            deletedAt: new Date().toISOString(),
+            originalListName: listName,
+          },
+          ...currentTrash.filter((t) => t.id !== target.id),
+        ]
+      : currentTrash;
+
   return {
-    db: { ...db, tasks: db.tasks.filter((t) => t.id !== taskId) },
+    db: {
+      ...db,
+      tasks: db.tasks.filter((t) => t.id !== taskId),
+      trash: nextTrash,
+    },
     deleted: target,
+  };
+}
+
+export function purgeExpiredTrashInDb(
+  db: TodoDatabase,
+  nowMs = Date.now()
+): { db: TodoDatabase; purgedTasks: TrashedTask[]; purgedAttachments: TaskAttachment[] } {
+  const currentTrash = Array.isArray(db.trash) ? db.trash : [];
+  if (currentTrash.length === 0) {
+    return { db, purgedTasks: [], purgedAttachments: [] };
+  }
+  const retentionDays =
+    typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
+  const maxAgeMs = Math.max(0, retentionDays) * 24 * 60 * 60 * 1000;
+
+  const kept: TrashedTask[] = [];
+  const purgedTasks: TrashedTask[] = [];
+  const purgedAttachments: TaskAttachment[] = [];
+
+  for (const item of currentTrash) {
+    const deletedMs = Date.parse(item.deletedAt);
+    const expired = retentionDays <= 0 || Number.isNaN(deletedMs) || nowMs - deletedMs >= maxAgeMs;
+    if (expired) {
+      purgedTasks.push(item);
+      if (Array.isArray(item.attachments)) {
+        purgedAttachments.push(...item.attachments);
+      }
+    } else {
+      kept.push(item);
+    }
+  }
+
+  if (purgedTasks.length === 0) {
+    return { db, purgedTasks: [], purgedAttachments: [] };
+  }
+
+  return {
+    db: { ...db, trash: kept },
+    purgedTasks,
+    purgedAttachments,
   };
 }
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarDays,
@@ -12,6 +12,7 @@ import {
   Plus,
   Star,
   Sun,
+  Trash2,
 } from 'lucide-react';
 import { AppSettings, ListGroup, SmartListId, TodoList, TodoTask } from '../types/todo';
 import { getTodayStr } from '../utils/helpers';
@@ -19,6 +20,7 @@ import { getTodayStr } from '../utils/helpers';
 export type ActiveView =
   | { type: 'smart'; id: SmartListId }
   | { type: 'list'; id: string }
+  | { type: 'trash' }
   | { type: 'search' };
 
 interface SidebarProps {
@@ -29,6 +31,7 @@ interface SidebarProps {
   lists: TodoList[];
   groups: ListGroup[];
   tasks: TodoTask[];
+  trashCount?: number;
   settings: AppSettings;
   onCreateList: (name: string, groupId?: string | null) => void;
   onCreateGroup: (name: string) => void;
@@ -51,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   lists,
   groups,
   tasks,
+  trashCount = 0,
   settings,
   onCreateList,
   onCreateGroup,
@@ -72,6 +76,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editingListId, setEditingListId] = useState<string | null>(null);
   const [editingListName, setEditingListName] = useState('');
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const newGroupInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (creatingGroup) {
+      window.setTimeout(() => newGroupInputRef.current?.focus(), 40);
+    }
+  }, [creatingGroup]);
 
   const today = getTodayStr();
   const incompleteTasks = tasks.filter((t) => t.status !== 'completed');
@@ -218,7 +229,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {isActive && (
           <span
-            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r animate-pill-in"
             style={{ backgroundColor: darkMode ? '#78a5f2' : '#2564cf' }}
           />
         )}
@@ -330,7 +341,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   {isActive && (
                     <span
-                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r animate-pill-in"
                       style={{ backgroundColor: darkMode ? '#78a5f2' : '#2564cf' }}
                     />
                   )}
@@ -350,6 +361,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               );
             })}
+
+          {/* Recycle Bin */}
+          <div
+            onClick={() => onSelectView({ type: 'trash' })}
+            className={navItemBase(activeView.type === 'trash', false)}
+          >
+            {activeView.type === 'trash' && (
+              <span
+                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r animate-pill-in"
+                style={{ backgroundColor: darkMode ? '#f1707b' : '#c4314b' }}
+              />
+            )}
+            <div className="flex items-center gap-3 min-w-0">
+              <Trash2 className="w-[18px] h-[18px] text-[#8a8886] shrink-0" />
+              <span className="truncate">回收站</span>
+            </div>
+            {trashCount > 0 && (
+              <span
+                className={`text-[12px] ml-2 shrink-0 ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                {trashCount}
+              </span>
+            )}
+          </div>
 
           {/* Default "任务" List */}
           {defaultList && renderListItem(defaultList)}
@@ -498,24 +535,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           darkMode ? 'border-[#323130] bg-[#201f1e]' : 'border-[#e1dfdd] bg-[#f3f2f1]'
         }`}
       >
-        {creatingGroup && (
-          <form onSubmit={handleCreateGroupSubmit} className="mb-1.5 px-1.5">
-            <div className="flex items-center gap-2 px-2 py-1.5 rounded border border-[#2564cf]">
-              <FolderPlus className="w-4 h-4 text-[#2564cf] shrink-0" />
-              <input
-                autoFocus
-                type="text"
-                value={newGroupName}
-                onChange={(e) => setNewGroupName(e.target.value)}
-                onBlur={() => {
-                  if (!newGroupName.trim()) setCreatingGroup(false);
-                }}
-                placeholder="输入新组名称，回车创建"
-                className="w-full text-[13px] bg-transparent outline-none"
-              />
-            </div>
-          </form>
-        )}
+        <div className="collapsible-grid" data-open={creatingGroup ? 'true' : 'false'}>
+          <div className="collapsible-inner">
+            <form onSubmit={handleCreateGroupSubmit} className="mb-1.5 px-1.5">
+              <div className="flex items-center gap-2 px-2 py-1.5 rounded border border-[#2564cf]">
+                <FolderPlus className="w-4 h-4 text-[#2564cf] shrink-0" />
+                <input
+                  ref={newGroupInputRef}
+                  type="text"
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  onBlur={() => {
+                    if (!newGroupName.trim()) setCreatingGroup(false);
+                  }}
+                  placeholder="输入新组名称，回车创建"
+                  className="w-full text-[13px] bg-transparent outline-none"
+                />
+              </div>
+            </form>
+          </div>
+        </div>
 
         <div className="flex items-center gap-1">
           <form onSubmit={handleCreateListSubmit} className="flex-1 flex items-center">

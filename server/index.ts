@@ -3,9 +3,10 @@ import cors from 'cors';
 import multer from 'multer';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { TodoDatabase } from '../src/types/todo.js';
+import type { TaskAttachment, TodoDatabase } from '../src/types/todo.js';
 import {
   getActiveStoragePaths,
   migrateOrSwitchStorageDir,
@@ -20,6 +21,7 @@ import {
   getSummary,
   loadDb,
   normalizeDb,
+  purgeExpiredTrashInDb,
   queryTasks,
   resolveList,
   saveDbAtomic,
@@ -65,15 +67,222 @@ function persistAndBroadcast(db: TodoDatabase, sourceClientId?: string): TodoDat
   return saved;
 }
 
-// Configure local file attachment storage (dynamically follows active Todo/attachments dir)
+function getTrashAttachmentsDir(): string {
+  return path.join(storagePaths.todoDir, '.trash-attachments');
+}
+
+function sanitizeSegment(raw: string, fallback: string, maxLen = 60): string {
+  const cleaned = (raw || '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  return cleaned.slice(0, maxLen).replace(/[. ]+$/g, '') || fallback;
+}
+
+function toPosixRel(relPath: string): string {
+  return relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function buildAttachmentUrl(relPath: string): string {
+  return `/api/attachments-file?path=${encodeURIComponent(toPosixRel(relPath))}`;
+}
+
+function resolveSafePathInDir(baseDir: string, relPath: string): string | null {
+  const cleaned = toPosixRel(relPath);
+  if (!cleaned || path.isAbsolute(cleaned)) return null;
+  const segments = cleaned.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((s) => s === '.' || s === '..')) {
+    return null;
+  }
+  const baseAbs = path.resolve(baseDir);
+  const targetAbs = path.resolve(baseAbs, ...segments);
+  if (!targetAbs.startsWith(baseAbs + path.sep)) return null;
+  return targetAbs;
+}
+
+function pruneEmptyParentSubdir(baseDir: string, targetFilePath: string): void {
+  const baseAbs = path.resolve(baseDir);
+  let dir = path.dirname(path.resolve(targetFilePath));
+  while (dir.startsWith(baseAbs + path.sep)) {
+    try {
+      const entries = fs.readdirSync(dir);
+      if (entries.length === 0) {
+        fs.rmdirSync(dir);
+        dir = path.dirname(dir);
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+}
+
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    // ignore if SharedArrayBuffer unavailable
+  }
+}
+
+function scheduleUnlinkRetry(filePath: string, delays = [500, 1500, 4000]): void {
+  const [next, ...rest] = delays;
+  if (next === undefined) return;
+  setTimeout(() => {
+    try {
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    } catch {
+      scheduleUnlinkRetry(filePath, rest);
+    }
+  }, next);
+}
+
+function moveFileRobust(srcPath: string, destPath: string): void {
+  if (path.resolve(srcPath).toLowerCase() === path.resolve(destPath).toLowerCase()) {
+    return;
+  }
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  // On cloud-synced folders (iCloud Drive / OneDrive Cloud Files Filter), MoveFileExW/renameSync
+  // into a newly created subfolder can be silently reverted back to the source path a second later.
+  // Copying to a fresh destination file and unlinking the source avoids stale Cloud Files correlation.
+  fs.copyFileSync(srcPath, destPath);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      if (fs.existsSync(srcPath)) fs.unlinkSync(srcPath);
+      return;
+    } catch {
+      if (attempt < 4) sleepSync(100);
+    }
+  }
+  scheduleUnlinkRetry(srcPath);
+}
+
+function ensureUniqueFileName(dir: string, fileName: string): string {
+  if (!fs.existsSync(path.join(dir, fileName))) return fileName;
+  const parsed = path.parse(fileName);
+  let i = 2;
+  while (fs.existsSync(path.join(dir, `${parsed.name}_${i}${parsed.ext}`))) {
+    i += 1;
+  }
+  return `${parsed.name}_${i}${parsed.ext}`;
+}
+
+function moveAttachmentsBetweenRoots(
+  attachments: TaskAttachment[],
+  fromRoot: string,
+  toRoot: string
+): void {
+  for (const att of attachments) {
+    if (!att.storedName) continue;
+    const src = resolveSafePathInDir(fromRoot, att.storedName);
+    const dest = resolveSafePathInDir(toRoot, att.storedName);
+    if (!src || !dest || !fs.existsSync(src)) continue;
+    try {
+      moveFileRobust(src, dest);
+      pruneEmptyParentSubdir(fromRoot, src);
+    } catch {
+      // ignore individual move failure
+    }
+  }
+}
+
+function deleteAttachmentsFromDisk(attachments: TaskAttachment[]): void {
+  const roots = [storagePaths.attachmentsDir, getTrashAttachmentsDir()];
+  for (const att of attachments) {
+    if (!att.storedName) continue;
+    for (const root of roots) {
+      const target = resolveSafePathInDir(root, att.storedName);
+      if (!target || !fs.existsSync(target)) continue;
+      try {
+        fs.unlinkSync(target);
+        pruneEmptyParentSubdir(root, target);
+      } catch {
+        // ignore individual delete failure
+      }
+    }
+  }
+}
+
+function countFilesRecursive(dir: string): number {
+  if (!fs.existsSync(dir)) return 0;
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile()) total += 1;
+    else if (entry.isDirectory()) total += countFilesRecursive(path.join(dir, entry.name));
+  }
+  return total;
+}
+
+function reconcileTrashAndAttachments(prevDb: TodoDatabase, incoming: TodoDatabase): TodoDatabase {
+  const { db: purgedDb, purgedAttachments } = purgeExpiredTrashInDb(incoming);
+
+  const activeNames = new Set(
+    purgedDb.tasks.flatMap((t) => (t.attachments || []).map((a) => a.storedName).filter(Boolean))
+  );
+  const trashNames = new Set(
+    (purgedDb.trash || []).flatMap((t) => (t.attachments || []).map((a) => a.storedName).filter(Boolean))
+  );
+  const stillReferenced = (storedName?: string) =>
+    Boolean(storedName && (activeNames.has(storedName) || trashNames.has(storedName)));
+
+  if (purgedAttachments.length > 0) {
+    deleteAttachmentsFromDisk(purgedAttachments.filter((a) => !stillReferenced(a.storedName)));
+  }
+
+  const prevTaskMap = new Map(prevDb.tasks.map((t) => [t.id, t]));
+  const prevTrashMap = new Map((prevDb.trash || []).map((t) => [t.id, t]));
+  const nextTaskIds = new Set(purgedDb.tasks.map((t) => t.id));
+  const nextTrashIds = new Set((purgedDb.trash || []).map((t) => t.id));
+
+  for (const prevTask of prevTaskMap.values()) {
+    if (!prevTask.attachments?.length) continue;
+    if (!nextTaskIds.has(prevTask.id)) {
+      if (nextTrashIds.has(prevTask.id)) {
+        const toMove = prevTask.attachments.filter((a) => a.storedName && !activeNames.has(a.storedName));
+        moveAttachmentsBetweenRoots(
+          toMove,
+          storagePaths.attachmentsDir,
+          getTrashAttachmentsDir()
+        );
+      } else {
+        deleteAttachmentsFromDisk(prevTask.attachments.filter((a) => !stillReferenced(a.storedName)));
+      }
+    }
+  }
+
+  for (const prevTrashed of prevTrashMap.values()) {
+    if (!prevTrashed.attachments?.length) continue;
+    if (!nextTrashIds.has(prevTrashed.id)) {
+      if (nextTaskIds.has(prevTrashed.id)) {
+        moveAttachmentsBetweenRoots(
+          prevTrashed.attachments,
+          getTrashAttachmentsDir(),
+          storagePaths.attachmentsDir
+        );
+      } else {
+        deleteAttachmentsFromDisk(prevTrashed.attachments.filter((a) => !stillReferenced(a.storedName)));
+      }
+    }
+  }
+
+  return purgedDb;
+}
+
+// Configure local file attachment staging storage in OS temp dir (keeps cloud-synced Todo folder clean)
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    fs.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
-    cb(null, storagePaths.attachmentsDir);
+    const tmpDir = path.join(os.tmpdir(), 'ms-todo-local-uploads');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    cb(null, tmpDir);
   },
   filename: (_req, file, cb) => {
     const original = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    const safeBase = original.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+    const safeBase = sanitizeSegment(original, 'file');
     const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeBase}`;
     cb(null, unique);
   },
@@ -99,9 +308,7 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/storage', (_req, res) => {
   let attachmentCount = 0;
   try {
-    if (fs.existsSync(storagePaths.attachmentsDir)) {
-      attachmentCount = fs.readdirSync(storagePaths.attachmentsDir).length;
-    }
+    attachmentCount = countFilesRecursive(storagePaths.attachmentsDir);
   } catch {
     // ignore
   }
@@ -239,7 +446,14 @@ app.get('/api/events', (req, res) => {
 app.get('/api/db', (_req, res) => {
   try {
     const exists = fs.existsSync(storagePaths.dbFile);
-    const db = exists ? readCurrentDb() : null;
+    let db = exists ? readCurrentDb() : null;
+    if (db) {
+      const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
+      if (purgedAttachments.length > 0) {
+        deleteAttachmentsFromDisk(purgedAttachments);
+        db = saveDbAtomic(storagePaths.dbFile, purged);
+      }
+    }
     res.json({
       exists,
       data: db,
@@ -261,11 +475,27 @@ app.put('/api/db', (req, res) => {
       return;
     }
     const clientId = req.header('X-Client-Id') || undefined;
-    const saved = persistAndBroadcast(normalizeDb(payload), clientId);
+    const prevDb = readCurrentDb();
+    const reconciled = reconcileTrashAndAttachments(prevDb, normalizeDb(payload));
+    const saved = persistAndBroadcast(reconciled, clientId);
     res.json({ ok: true, savedAt: saved.lastUpdated });
   } catch (err) {
     console.error('Failed to save local DB:', err);
     res.status(500).json({ error: '保存本地数据库失败' });
+  }
+});
+
+app.post('/api/trash/purge-expired', (_req, res) => {
+  try {
+    const db = readCurrentDb();
+    const { db: purged, purgedTasks, purgedAttachments } = purgeExpiredTrashInDb(db);
+    if (purgedTasks.length > 0) {
+      deleteAttachmentsFromDisk(purgedAttachments);
+      persistAndBroadcast(purged);
+    }
+    res.json({ ok: true, purgedCount: purgedTasks.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
   }
 });
 
@@ -518,7 +748,8 @@ app.delete('/api/v1/tasks/:id', (req, res) => {
   try {
     const db = readCurrentDb();
     const { db: nextDb, deleted } = deleteTaskInDb(db, req.params.id);
-    persistAndBroadcast(nextDb);
+    const reconciled = reconcileTrashAndAttachments(db, nextDb);
+    persistAndBroadcast(reconciled);
     res.json({ ok: true, deleted });
   } catch (err) {
     res.status(404).json({ error: (err as Error).message });
@@ -627,21 +858,213 @@ app.delete('/api/v1/tasks/:id/steps/:stepId', (req, res) => {
 });
 
 // --- Local File Attachments API ---
-app.post('/api/attachments', upload.single('file'), (req, res) => {
-  if (!req.file) {
+app.post('/api/attachments', upload.any(), (req, res) => {
+  const uploadedFiles = Array.isArray(req.files)
+    ? req.files
+    : req.file
+    ? [req.file]
+    : [];
+
+  if (uploadedFiles.length === 0) {
     res.status(400).json({ error: '未收到文件' });
     return;
   }
-  const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
-  res.json({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: originalName,
-    storedName: req.file.filename,
-    size: req.file.size,
-    mimeType: req.file.mimetype || 'application/octet-stream',
-    url: `/api/attachments/${encodeURIComponent(req.file.filename)}`,
-    createdAt: new Date().toISOString(),
-  });
+
+  try {
+    fs.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
+    const db = readCurrentDb();
+    const taskId = typeof req.body?.taskId === 'string' ? req.body.taskId.trim() : '';
+    const rawTitle = typeof req.body?.taskTitle === 'string' ? req.body.taskTitle : '';
+    const safeTitle = sanitizeSegment(rawTitle, '未命名任务', 48);
+
+    let parsedClientExisting: TaskAttachment[] = [];
+    if (typeof req.body?.existingAttachments === 'string') {
+      try {
+        const parsed = JSON.parse(req.body.existingAttachments);
+        if (Array.isArray(parsed)) parsedClientExisting = parsed;
+      } catch {
+        // ignore parse failure
+      }
+    }
+    const dbTask = taskId ? db.tasks.find((t) => t.id === taskId) : undefined;
+    const dbExisting = dbTask?.attachments || [];
+
+    // Merge client-supplied attachments with disk DB attachments (preserving order & deduplicating by id)
+    const mergedExistingMap = new Map<string, TaskAttachment>();
+    for (const att of [...dbExisting, ...parsedClientExisting]) {
+      if (att && att.id) mergedExistingMap.set(att.id, att);
+    }
+    const existingAttachments: TaskAttachment[] = Array.from(mergedExistingMap.values());
+
+    const totalCount = existingAttachments.length + uploadedFiles.length;
+    const useSubfolder = totalCount >= 2;
+    let folderName = '';
+
+    if (useSubfolder) {
+      const existingInDir = existingAttachments.find(
+        (a) => a.storedName && toPosixRel(a.storedName).includes('/')
+      );
+      if (existingInDir) {
+        folderName = toPosixRel(existingInDir.storedName).split('/')[0];
+      } else {
+        const usedByOtherTask = [...db.tasks, ...(db.trash || [])].some(
+          (t) =>
+            t.id !== taskId &&
+            (t.attachments || []).some(
+              (a) => a.storedName && toPosixRel(a.storedName).split('/')[0] === safeTitle
+            )
+        );
+        let candidate = usedByOtherTask && taskId ? `${safeTitle}_${taskId.slice(-4)}` : safeTitle;
+        if (fs.existsSync(path.join(storagePaths.attachmentsDir, candidate))) {
+          if (usedByOtherTask) {
+            let n = 2;
+            while (fs.existsSync(path.join(storagePaths.attachmentsDir, `${safeTitle}_${n}`))) {
+              n += 1;
+            }
+            candidate = `${safeTitle}_${n}`;
+          }
+        }
+        folderName = candidate;
+      }
+      fs.mkdirSync(path.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+    }
+
+    // If switching from 1 flat attachment to 2+ attachments in a subfolder, move existing flat attachment(s) into the folder
+    const updatedExisting: TaskAttachment[] = [];
+    let movedAnyExisting = false;
+    if (useSubfolder && folderName) {
+      for (const att of existingAttachments) {
+        if (!att.storedName) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const rel = toPosixRel(att.storedName);
+        if (rel.includes('/')) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const src = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+        if (!src || !fs.existsSync(src)) {
+          updatedExisting.push(att);
+          continue;
+        }
+        const targetFolderAbs = path.join(storagePaths.attachmentsDir, folderName);
+        const cleanBase = sanitizeSegment(
+          path.basename(src).replace(/^\d{10,}-[a-z0-9]{4,8}-/i, ''),
+          'file',
+          100
+        );
+        const desiredBase = cleanBase.startsWith(`${safeTitle}_`)
+          ? cleanBase
+          : `${safeTitle}_${cleanBase}`;
+        const destFileName = ensureUniqueFileName(targetFolderAbs, desiredBase);
+        const destRel = `${folderName}/${destFileName}`;
+        const destAbs = path.join(targetFolderAbs, destFileName);
+        moveFileRobust(src, destAbs);
+        movedAnyExisting = true;
+        updatedExisting.push({
+          ...att,
+          storedName: destRel,
+          url: buildAttachmentUrl(destRel),
+        });
+      }
+    }
+
+    const targetDirAbs = useSubfolder
+      ? path.join(storagePaths.attachmentsDir, folderName)
+      : storagePaths.attachmentsDir;
+
+    const added: TaskAttachment[] = [];
+    for (const file of uploadedFiles) {
+      const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
+      const safeOrig = sanitizeSegment(originalName, 'file', 100);
+      const prefixedName = safeOrig.startsWith(`${safeTitle}_`)
+        ? safeOrig
+        : `${safeTitle}_${safeOrig}`;
+      const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
+      const destAbs = path.join(targetDirAbs, finalFileName);
+      moveFileRobust(file.path, destAbs);
+
+      const storedRel = useSubfolder ? `${folderName}/${finalFileName}` : finalFileName;
+      added.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: originalName,
+        storedName: storedRel,
+        size: file.size,
+        mimeType: file.mimetype || 'application/octet-stream',
+        url: buildAttachmentUrl(storedRel),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    // Persist migrated + added attachments immediately if task exists in disk DB so disk DB and disk files stay consistent
+    if (taskId && dbTask && (movedAnyExisting || added.length > 0)) {
+      const updatedMap = new Map(updatedExisting.map((a) => [a.id, a]));
+      const nextAtts = [
+        ...(dbTask.attachments || []).map((a) => updatedMap.get(a.id) || a),
+        ...added.filter((a) => !(dbTask.attachments || []).some((x) => x.id === a.id)),
+      ];
+      const nextDb: TodoDatabase = {
+        ...db,
+        tasks: db.tasks.map((t) => (t.id === taskId ? { ...t, attachments: nextAtts } : t)),
+      };
+      saveDbAtomic(storagePaths.dbFile, nextDb);
+    }
+
+    // Return array payload for multi/updated aware callers + flat fields for single-file backwards compatibility
+    res.json({
+      ...added[0],
+      added,
+      updatedExisting: updatedExisting.length > 0 ? updatedExisting : undefined,
+    });
+  } catch (err) {
+    for (const file of uploadedFiles) {
+      try {
+        if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    res.status(500).json({ error: `保存附件失败: ${(err as Error).message}` });
+  }
+});
+
+app.get('/api/attachments-file', (req, res) => {
+  const rel = typeof req.query.path === 'string' ? req.query.path : '';
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !fs.existsSync(target)) {
+    res.status(404).json({ error: '附件不存在' });
+    return;
+  }
+  res.sendFile(target);
+});
+
+app.get('/api/attachments-text', (req, res) => {
+  const rel = typeof req.query.path === 'string' ? req.query.path : '';
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !fs.existsSync(target)) {
+    res.status(404).json({ error: '附件不存在' });
+    return;
+  }
+  const stat = fs.statSync(target);
+  if (stat.size > 1024 * 1024) {
+    res.status(400).json({ error: '文件过大，请下载后查看' });
+    return;
+  }
+  const content = fs.readFileSync(target, 'utf8');
+  res.json({ content });
+});
+
+app.delete('/api/attachments-file', (req, res) => {
+  const rel = typeof req.query.path === 'string' ? req.query.path : '';
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = resolveSafePathInDir(root, rel);
+    if (target && fs.existsSync(target)) {
+      fs.unlinkSync(target);
+      pruneEmptyParentSubdir(root, target);
+    }
+  }
+  res.json({ ok: true });
 });
 
 app.get('/api/attachments/:filename', (req, res) => {
@@ -672,9 +1095,11 @@ app.get('/api/attachments/:filename/text', (req, res) => {
 
 app.delete('/api/attachments/:filename', (req, res) => {
   const safeName = path.basename(req.params.filename);
-  const target = path.join(storagePaths.attachmentsDir, safeName);
-  if (fs.existsSync(target)) {
-    fs.unlinkSync(target);
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = path.join(root, safeName);
+    if (fs.existsSync(target)) {
+      fs.unlinkSync(target);
+    }
   }
   res.json({ ok: true });
 });
@@ -729,4 +1154,47 @@ if (fs.existsSync(DIST_DIR)) {
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`[Local To Do] Server listening on http://127.0.0.1:${PORT}`);
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
+
+  // Heal any attachment whose DB storedName is in a subfolder while the file is still sitting at attachments root
+  try {
+    if (fs.existsSync(storagePaths.dbFile)) {
+      const db = readCurrentDb();
+      for (const task of db.tasks) {
+        for (const att of task.attachments || []) {
+          if (!att.storedName) continue;
+          const rel = toPosixRel(att.storedName);
+          if (!rel.includes('/')) continue;
+          const expectedDest = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+          const rootFallback = resolveSafePathInDir(
+            storagePaths.attachmentsDir,
+            path.posix.basename(rel)
+          );
+          if (expectedDest && rootFallback && !fs.existsSync(expectedDest) && fs.existsSync(rootFallback)) {
+            moveFileRobust(rootFallback, expectedDest);
+            console.log(`[Local To Do] Healed attachment into folder: ${rel}`);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[Local To Do] Attachment heal error:', err);
+  }
+
+  // Run trash expiry purge on startup and every 30 minutes
+  const runAutoPurge = () => {
+    try {
+      if (!fs.existsSync(storagePaths.dbFile)) return;
+      const db = readCurrentDb();
+      const { db: purged, purgedTasks, purgedAttachments } = purgeExpiredTrashInDb(db);
+      if (purgedTasks.length > 0) {
+        deleteAttachmentsFromDisk(purgedAttachments);
+        persistAndBroadcast(purged);
+        console.log(`[Local To Do] Auto-purged ${purgedTasks.length} expired task(s) from trash.`);
+      }
+    } catch (err) {
+      console.error('[Local To Do] Trash auto-purge error:', err);
+    }
+  };
+  runAutoPurge();
+  setInterval(runAutoPurge, 30 * 60 * 1000);
 });

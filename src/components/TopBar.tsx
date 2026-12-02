@@ -53,7 +53,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       ? '浏览器缓存'
       : '加载中...';
 
-  const iconBtnCls = `app-no-drag p-1.5 rounded-[4px] transition-colors cursor-pointer ${
+  const iconBtnCls = `app-no-drag p-1.5 rounded-[4px] transition-all duration-150 ease-out active:scale-92 cursor-pointer ${
     darkMode
       ? 'text-[#d2d0ce] hover:bg-[#323130] hover:text-white'
       : 'text-[#605e5c] hover:bg-[#e1dfdd]/70 hover:text-[#323130]'
@@ -100,10 +100,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Center: Windows 11 Style Search Input */}
       <div className="flex-1 max-w-[400px] mx-3 app-no-drag">
         <div
-          className={`relative flex items-center rounded-[5px] border transition-all ${
+          className={`relative flex items-center rounded-[5px] border transition-all duration-200 ${
             darkMode
-              ? 'bg-[#292827] border-[#3b3a39] focus-within:border-[#78a5f2] focus-within:bg-[#323130]'
-              : 'bg-white border-[#e1dfdd] focus-within:border-[#2564cf] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              ? 'bg-[#292827] border-[#3b3a39] focus-within:border-[#78a5f2] focus-within:bg-[#323130] focus-within:shadow-[0_0_0_1px_rgba(120,165,242,0.3)]'
+              : 'bg-white border-[#e1dfdd] focus-within:border-[#2564cf] focus-within:shadow-[0_1px_6px_rgba(37,100,207,0.14)] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
           }`}
         >
           <Search

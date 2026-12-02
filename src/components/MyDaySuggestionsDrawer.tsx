@@ -41,10 +41,10 @@ export const MyDaySuggestionsDrawer: React.FC<MyDaySuggestionsDrawerProps> = ({
       <div
         key={task.id}
         onContextMenu={(e) => onTaskContextMenu?.(e, task)}
-        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-[4px] border mb-1.5 ${
+        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-[4px] border mb-1.5 animate-task-enter transition-all duration-150 ease-out hover:-translate-y-[0.5px] hover:shadow-xs ${
           darkMode
-            ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-            : 'bg-white border-[#edebe9] text-[#323130]'
+            ? 'bg-[#292827] border-[#3b3a39] hover:border-[#484644] text-[#f3f2f1]'
+            : 'bg-white border-[#edebe9] hover:border-[#c8c6c4] text-[#323130]'
         }`}
       >
         <div className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ export const MyDaySuggestionsDrawer: React.FC<MyDaySuggestionsDrawerProps> = ({
           type="button"
           onClick={() => onAddToMyDay(task.id)}
           title="添加到“我的一天”"
-          className="p-1.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+          className="p-1.5 rounded-full hover:bg-black/10 transition-all duration-150 hover:scale-110 active:scale-90 cursor-pointer shrink-0"
           style={{ color: accentColor }}
         >
           <Plus className="w-4 h-4" />

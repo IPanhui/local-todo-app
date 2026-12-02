@@ -284,7 +284,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           e.stopPropagation();
           onTaskContextMenu(e, task);
         }}
-        className={`group flex items-start gap-1.5 rounded-[4px] border-l-[3px] px-1.5 py-1 text-[12px] cursor-grab active:cursor-grabbing transition-all ${
+        className={`group flex items-start gap-1.5 rounded-[4px] border-l-[3px] px-1.5 py-1 text-[12px] cursor-grab active:cursor-grabbing transition-all duration-150 ease-out hover:-translate-y-[1px] hover:shadow-sm active:translate-y-0 ${
           isSelected
             ? darkMode
               ? 'bg-[#323130] ring-1 ring-[#78a5f2]'
@@ -302,14 +302,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             onToggleComplete(task.id);
           }}
           title={isCompleted ? '标记为未完成' : '标记为已完成'}
-          className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${
+          className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all duration-150 hover:scale-110 active:scale-95 ${
             isCompleted
               ? 'border-transparent text-white'
               : 'border-[#8a8886] text-transparent hover:text-[#2564cf]'
           }`}
           style={isCompleted ? { backgroundColor: color } : undefined}
         >
-          <Check className="w-2.5 h-2.5 stroke-[3]" />
+          <Check className={`w-2.5 h-2.5 stroke-[3] ${isCompleted ? 'animate-check-pop' : ''}`} />
         </button>
 
         <div className="flex-1 min-w-0">

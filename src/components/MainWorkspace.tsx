@@ -18,10 +18,13 @@ import {
   List as ListIcon,
   MoreHorizontal,
   Palette,
+  Paperclip,
   Plus,
   Printer,
   Repeat,
+  RotateCcw,
   Search,
+  Settings,
   Star,
   Sun,
   Trash2,
@@ -35,6 +38,7 @@ import {
   SortField,
   TodoList,
   TodoTask,
+  TrashedTask,
   ViewPrefs,
 } from '../types/todo';
 import {
@@ -56,6 +60,7 @@ interface MainWorkspaceProps {
   searchQuery: string;
   lists: TodoList[];
   tasks: TodoTask[];
+  trash?: TrashedTask[];
   settings: AppSettings;
   smartListPrefs: Record<SmartListId, ViewPrefs>;
   selectedTaskId: string | null;
@@ -90,6 +95,10 @@ interface MainWorkspaceProps {
   onUpdateSmartPrefs: (smartId: SmartListId, patch: Partial<ViewPrefs>) => void;
   onToggleSuggestions: () => void;
   onPickListEmoji: (list: TodoList) => void;
+  onRestoreFromTrash?: (taskIds: string[]) => void;
+  onPermanentlyDeleteFromTrash?: (taskIds: string[]) => void;
+  onEmptyTrash?: () => void;
+  onOpenSettings?: () => void;
 }
 
 const SORT_LABELS: Record<SortField, string> = {
@@ -106,6 +115,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   searchQuery,
   lists,
   tasks,
+  trash = [],
   settings,
   smartListPrefs,
   selectedTaskId,
@@ -132,6 +142,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onUpdateSmartPrefs,
   onToggleSuggestions,
   onPickListEmoji,
+  onRestoreFromTrash,
+  onPermanentlyDeleteFromTrash,
+  onEmptyTrash,
+  onOpenSettings,
 }) => {
   const [newTitle, setNewTitle] = useState('');
   const [ignoreSmartDate, setIgnoreSmartDate] = useState(false);
@@ -197,7 +211,20 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   };
 
   // Determine Header Metadata
+  const retentionDays =
+    typeof settings.trashRetentionDays === 'number' ? settings.trashRetentionDays : 30;
+
   const headerInfo = useMemo(() => {
+    if (activeView.type === 'trash') {
+      return {
+        title: '回收站',
+        subtitle:
+          retentionDays > 0
+            ? `共 ${trash.length} 项任务 · 超过 ${retentionDays} 天自动彻底清空`
+            : `共 ${trash.length} 项任务 · 当前设置为删除后直接清理`,
+        icon: <Trash2 className="w-6 h-6" />,
+      };
+    }
     if (activeView.type === 'search') {
       return {
         title: `搜索“${searchQuery}”`,
@@ -256,11 +283,12 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         <ListIcon className="w-6 h-6" />
       ),
     };
-  }, [activeView, currentList, searchQuery]);
+  }, [activeView, currentList, searchQuery, trash.length, retentionDays]);
 
   // Filter tasks for the active view
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    if (activeView.type === 'trash') return [];
     if (activeView.type === 'search') {
       if (!q) return [];
       return tasks.filter(
@@ -449,6 +477,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
   const canAddTask =
     activeView.type !== 'search' &&
+    activeView.type !== 'trash' &&
     !(activeView.type === 'smart' && activeView.id === 'completed');
 
   const showListBadge = activeView.type !== 'list';
@@ -689,6 +718,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             ? 'rgba(0, 0, 0, 0.32)'
             : darkMode
             ? '#1b1a19'
+            : activeView.type === 'trash'
+            ? 'linear-gradient(135deg, #52504e 0%, #6b6966 100%)'
             : theme.headerBg,
           color: darkMode ? '#f3f2f1' : theme.headerText,
         }}
@@ -767,6 +798,31 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
           {/* Right Header Controls */}
           <div className="flex items-center gap-1.5 relative" onClick={(e) => e.stopPropagation()}>
+            {activeView.type === 'trash' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenSettings?.()}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+                  title="设置回收站自动清空期限"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span className="hidden sm:inline">保留期限</span>
+                </button>
+                {trash.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onEmptyTrash?.()}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] bg-[#c4314b]/85 hover:bg-[#c4314b] text-white transition-colors cursor-pointer"
+                    title="彻底清空回收站中所有任务及其附件"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>清空回收站</span>
+                  </button>
+                )}
+              </>
+            )}
+
             {activeView.type === 'smart' && activeView.id === 'myDay' && (
               <button
                 type="button"
@@ -781,7 +837,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             )}
 
             {/* Sort Button */}
-            {activeView.type !== 'search' && (
+            {activeView.type !== 'search' && activeView.type !== 'trash' && (
               <div className="relative">
                 <button
                   type="button"
@@ -830,7 +886,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             )}
 
             {/* List Options (...) Button */}
-            {activeView.type !== 'search' && (
+            {activeView.type !== 'search' && activeView.type !== 'trash' && (
               <div className="relative">
                 <button
                   type="button"
@@ -1172,12 +1228,114 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           key={
             activeView.type === 'search'
               ? 'search'
+              : activeView.type === 'trash'
+              ? 'trash'
               : `${activeView.type}:${activeView.id}`
           }
           className="space-y-4 animate-view-enter"
         >
-        {/* Planned View Sections */}
-        {activeView.type === 'smart' && activeView.id === 'planned' ? (
+        {/* Recycle Bin View */}
+        {activeView.type === 'trash' ? (
+          trash.length === 0 ? (
+            <div className="text-center py-20 space-y-2">
+              <div className="text-[15px] font-medium text-[#8a8886]">回收站是空的</div>
+              <div className="text-[13px] text-[#a19f9d]">
+                {retentionDays > 0
+                  ? `删除的任务及对应附件会暂存于此，超过 ${retentionDays} 天后自动彻底清空。`
+                  : '当前已设为立即彻底删除；可在设置中调整回收站保留期限。'}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {[...trash]
+                .sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt))
+                .map((item) => {
+                  const deletedMs = Date.parse(item.deletedAt);
+                  const remainDays =
+                    retentionDays > 0 && !Number.isNaN(deletedMs)
+                      ? Math.max(
+                          0,
+                          Math.ceil(
+                            (deletedMs + retentionDays * 24 * 60 * 60 * 1000 - Date.now()) /
+                              (24 * 60 * 60 * 1000)
+                          )
+                        )
+                      : 0;
+                  const deletedStr = Number.isNaN(deletedMs)
+                    ? item.deletedAt
+                    : new Date(deletedMs).toLocaleString('zh-CN', {
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex items-center justify-between gap-3 px-4 py-3 rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors ${
+                        darkMode
+                          ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={`text-[14px] font-medium truncate ${
+                            item.status === 'completed' ? 'line-through text-[#8a8886]' : ''
+                          }`}
+                        >
+                          {item.title}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px] text-[#8a8886]">
+                          <span>
+                            原列表：{item.originalListName || listMap.get(item.listId)?.displayName || '任务'}
+                          </span>
+                          <span>删除于 {deletedStr}</span>
+                          {retentionDays > 0 && (
+                            <span
+                              className={
+                                remainDays <= 2 ? 'text-[#d13438] font-medium' : undefined
+                              }
+                            >
+                              {remainDays === 0 ? '即将自动清理' : `${remainDays} 天后自动清理`}
+                            </span>
+                          )}
+                          {item.attachments.length > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              <Paperclip className="w-3 h-3" />
+                              {item.attachments.length} 个附件
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onRestoreFromTrash?.([item.id])}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 transition-colors cursor-pointer"
+                          title="还原任务及其附件"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>还原</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPermanentlyDeleteFromTrash?.([item.id])}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 transition-colors cursor-pointer"
+                          title="彻底删除任务及对应本地附件"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>彻底删除</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )
+        ) : activeView.type === 'smart' && activeView.id === 'planned' ? (
           <>
             {plannedSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
               <div className="text-center py-16 text-[14px] text-[#8a8886]">

@@ -153,6 +153,80 @@
   animation: checkPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
+@keyframes taskEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-task-enter {
+  animation: taskEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pillIn {
+  from {
+    opacity: 0;
+    transform: scaleY(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.animate-pill-in {
+  animation: pillIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tab-enter {
+  animation: tabEnter 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes subMenuIn {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-sub-menu {
+  animation: subMenuIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ringPop {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 100, 207, 0.36);
+  }
+  100% {
+    box-shadow: 0 0 0 6px rgba(37, 100, 207, 0);
+  }
+}
+
+.animate-ring-pop {
+  animation: ringPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Smooth CSS grid accordion (0fr -> 1fr) */
 .collapsible-grid {
   display: grid;
@@ -183,7 +257,12 @@
   .animate-modal-panel,
   .animate-toast-up,
   .animate-view-enter,
-  .animate-check-pop {
+  .animate-check-pop,
+  .animate-task-enter,
+  .animate-pill-in,
+  .animate-tab-enter,
+  .animate-sub-menu,
+  .animate-ring-pop {
     animation: none !important;
   }
 

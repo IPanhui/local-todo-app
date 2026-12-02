@@ -182,11 +182,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   if (!menu) return null;
 
-  const itemCls = `w-full flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-colors ${
+  const itemCls = `w-full flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] ${
     darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
   }`;
 
-  const subTriggerCls = `w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-colors ${
+  const subTriggerCls = `w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] ${
     darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
   }`;
 
@@ -194,7 +194,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
   }`;
 
-  const subPanelCls = `absolute top-0 w-[205px] rounded-[4px] shadow-2xl border py-1 z-50 ${
+  const subPanelCls = `absolute top-0 w-[205px] rounded-[4px] shadow-2xl border py-1 z-50 animate-sub-menu ${
     pos.flipSubLeft ? 'right-full mr-1' : 'left-full ml-1'
   } ${darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'}`;
 

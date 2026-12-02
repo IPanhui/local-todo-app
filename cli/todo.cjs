@@ -55,6 +55,8 @@ function copyDirContents(srcDir, destDir) {
     if (entry.isFile()) {
       import_node_fs.default.copyFileSync(srcPath, destPath);
       count++;
+    } else if (entry.isDirectory()) {
+      count += copyDirContents(srcPath, destPath);
     }
   }
   return count;
@@ -192,6 +194,7 @@ function createEmptyDatabase() {
       }
     ],
     tasks: [],
+    trash: [],
     settings: {
       darkMode: false,
       completionSound: true,
@@ -204,6 +207,7 @@ function createEmptyDatabase() {
       showAllSmartList: true,
       showCompletedSmartList: true,
       compactMode: false,
+      trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: ""
     },
@@ -226,6 +230,7 @@ function normalizeDb(raw) {
     lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
+    trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...raw.settings || {} },
     smartListPrefs: {
       ...base.smartListPrefs,
@@ -463,8 +468,23 @@ function deleteTaskInDb(db, taskId) {
   if (!target) {
     throw new Error(`\u672A\u627E\u5230\u4EFB\u52A1: ${taskId}`);
   }
+  const retentionDays = typeof db.settings.trashRetentionDays === "number" ? db.settings.trashRetentionDays : 30;
+  const listName = db.lists.find((l) => l.id === target.listId)?.displayName || "\u4EFB\u52A1";
+  const currentTrash = Array.isArray(db.trash) ? db.trash : [];
+  const nextTrash = retentionDays > 0 ? [
+    {
+      ...target,
+      deletedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      originalListName: listName
+    },
+    ...currentTrash.filter((t) => t.id !== target.id)
+  ] : currentTrash;
   return {
-    db: { ...db, tasks: db.tasks.filter((t) => t.id !== taskId) },
+    db: {
+      ...db,
+      tasks: db.tasks.filter((t) => t.id !== taskId),
+      trash: nextTrash
+    },
     deleted: target
   };
 }
