@@ -440,6 +440,10 @@ export function createInitialDatabase(): TodoDatabase {
       trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: '',
+      aiEnabled: true,
+      agentEngine: 'auto',
+      agentCliOrder: ['codex', 'codebuddy', 'claude', 'dsh', 'antigravity'],
+      agentConfirmMode: 'high-risk',
     },
     trash: [],
     smartListPrefs: {
@@ -451,5 +455,58 @@ export function createInitialDatabase(): TodoDatabase {
       completed: { themeId: 'green', showCompleted: true, sortBy: 'createdDateTime', sortDir: 'desc' },
     },
     lastUpdated: nowIso,
+  };
+}
+
+/**
+ * Shared Shift-range / Ctrl-toggle selection helper for task rows, trash items, and history lists.
+ */
+export function computeNextSelection(params: {
+  clickedId: string;
+  orderedIds: string[];
+  currentSelectedIds: string[];
+  anchorId: string | null;
+  shiftKey: boolean;
+  ctrlOrMetaKey: boolean;
+}): { mode: 'range' | 'toggle' | 'single'; nextSelectedIds: string[]; nextAnchorId: string | null } {
+  const { clickedId, orderedIds, currentSelectedIds, anchorId, shiftKey, ctrlOrMetaKey } = params;
+
+  if (shiftKey && orderedIds.length > 0) {
+    const fallbackAnchor =
+      (anchorId && orderedIds.includes(anchorId) ? anchorId : null) ||
+      currentSelectedIds.find((x) => orderedIds.includes(x)) ||
+      orderedIds[0];
+    const a = orderedIds.indexOf(fallbackAnchor);
+    const b = orderedIds.indexOf(clickedId);
+    if (a !== -1 && b !== -1) {
+      const [start, end] = a < b ? [a, b] : [b, a];
+      return {
+        mode: 'range',
+        nextSelectedIds: orderedIds.slice(start, end + 1),
+        nextAnchorId: fallbackAnchor,
+      };
+    }
+  }
+
+  if (ctrlOrMetaKey) {
+    const base =
+      currentSelectedIds.length > 0
+        ? currentSelectedIds
+        : anchorId && orderedIds.includes(anchorId)
+        ? [anchorId]
+        : [];
+    const exists = base.includes(clickedId);
+    const nextSelectedIds = exists ? base.filter((x) => x !== clickedId) : [...base, clickedId];
+    return {
+      mode: 'toggle',
+      nextSelectedIds,
+      nextAnchorId: clickedId,
+    };
+  }
+
+  return {
+    mode: 'single',
+    nextSelectedIds: [],
+    nextAnchorId: clickedId,
   };
 }

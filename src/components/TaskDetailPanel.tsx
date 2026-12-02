@@ -2,18 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
+  Bot,
   Calendar,
   Check,
   Download,
   ExternalLink,
   Eye,
   GripVertical,
+  Loader2,
   Maximize2,
   MoreHorizontal,
   Paperclip,
   PanelRightClose,
   Plus,
   Repeat,
+  Send,
+  Sparkles,
   Star,
   Sun,
   Tag,
@@ -22,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AgentConversation,
   CategoryColor,
   ChecklistItem,
   RecurrencePattern,
@@ -29,6 +34,8 @@ import {
   TodoList,
   TodoTask,
 } from '../types/todo';
+import { AgentActionCards } from './AgentActionCards';
+import { stripMarkdownToPlainText } from '../utils/text';
 import {
   extractUrls,
   formatDueDateLabel,
@@ -66,6 +73,18 @@ interface TaskDetailPanelProps {
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: () => void;
+  taskAgentConversation?: AgentConversation | null;
+  agentSending?: boolean;
+  agentProgress?: string;
+  agentError?: string | null;
+  onSendTaskAgentMessage?: (message: string) => void;
+  onConfirmTaskAgentActions?: (
+    conversationId: string,
+    messageId: string,
+    decision: 'confirm' | 'cancel',
+    actionIds?: string[]
+  ) => void;
+  onOpenFloatingAgent?: (conversationId?: string | null) => void;
 }
 
 export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
@@ -92,8 +111,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onRemoveAttachment,
   onPreviewAttachment,
   onExpandNote,
+  taskAgentConversation,
+  agentSending = false,
+  agentProgress = '',
+  agentError = null,
+  onSendTaskAgentMessage,
+  onConfirmTaskAgentActions,
+  onOpenFloatingAgent,
 }) => {
   const [newStep, setNewStep] = useState('');
+  const [taskAgentInput, setTaskAgentInput] = useState('');
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
   const [stepMenuId, setStepMenuId] = useState<string | null>(null);
   const [customInterval, setCustomInterval] = useState<number>(2);
@@ -1031,6 +1058,152 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             </div>
           )}
         </div>
+
+        {/* Inline AI Task Assistant */}
+        {onSendTaskAgentMessage && (
+          <div className={`${cardCls} p-3 space-y-2.5`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold">
+                <Bot className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span>AI 任务助手</span>
+              </div>
+              {onOpenFloatingAgent && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFloatingAgent(taskAgentConversation?.id || null)}
+                  title="切换到 AI 助手功能页继续对话"
+                  className="inline-flex items-center gap-0.5 text-[11px] text-[#2564cf] dark:text-[#78a5f2] hover:underline cursor-pointer"
+                >
+                  <span>在 AI 页打开</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {
+                  label: '✨ 拆解步骤',
+                  prompt: `请结合当前任务「${task.title}」的备注和附件，拆解 3~5 个清晰可执行的子步骤并直接添加。`,
+                },
+                {
+                  label: '📎 解读备注附件',
+                  prompt: `请读取并总结当前任务「${task.title}」的备注与本地附件内容要点，给出下一步行动建议。`,
+                },
+                {
+                  label: '📅 优化排期',
+                  prompt: `结合当前所有待办，帮我优化任务「${task.title}」的截止日期、重要性和我的一天安排。`,
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={agentSending}
+                  onClick={() => onSendTaskAgentMessage(chip.prompt)}
+                  className={`px-2 py-1 rounded-md text-[11px] border transition-colors cursor-pointer disabled:opacity-50 ${
+                    darkMode
+                      ? 'bg-[#1b1a19] border-[#3b3a39] hover:border-[#605e5c]'
+                      : 'bg-[#faf9f8] border-[#edebe9] hover:border-[#c8c6c4]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            {taskAgentConversation && taskAgentConversation.messages.length > 0 && (
+              <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5 pt-1 border-t border-[#edebe9] dark:border-[#3b3a39]">
+                {taskAgentConversation.messages.slice(-4).map((msg) => (
+                  <div key={msg.id} className="text-[12px] space-y-1">
+                    {msg.role === 'user' ? (
+                      <div className="text-right">
+                        <span
+                          className="inline-block px-2.5 py-1 rounded-xl text-white text-[11.5px] max-w-[90%] text-left whitespace-pre-wrap break-words"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {msg.content}
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        className={`p-2 rounded-lg border text-[12px] leading-relaxed whitespace-pre-wrap break-words ${
+                          darkMode
+                            ? 'bg-[#1b1a19] border-[#3b3a39]'
+                            : 'bg-[#faf9f8] border-[#edebe9]'
+                        }`}
+                      >
+                        {stripMarkdownToPlainText(msg.content)}
+                        {onConfirmTaskAgentActions && (
+                          <AgentActionCards
+                            actions={msg.actions}
+                            conversationId={taskAgentConversation.id}
+                            messageId={msg.id}
+                            darkMode={darkMode}
+                            onConfirm={onConfirmTaskAgentActions}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {agentSending && (
+              <div className="flex items-center gap-1.5 text-[11.5px] text-[#8a8886]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2564cf] shrink-0" />
+                <span className="truncate">{agentProgress || 'AI 正在处理当前任务…'}</span>
+              </div>
+            )}
+
+            {agentError && (
+              <div className="text-[11.5px] px-2 py-1 rounded bg-red-500/12 text-red-600 dark:text-red-400">
+                {agentError}
+              </div>
+            )}
+
+            <div
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
+                darkMode
+                  ? 'bg-[#1b1a19] border-[#3b3a39] focus-within:border-[#78a5f2]'
+                  : 'bg-[#faf9f8] border-[#c8c6c4] focus-within:border-[#2564cf]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#8a8886] shrink-0" />
+              <input
+                type="text"
+                value={taskAgentInput}
+                onChange={(e) => setTaskAgentInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    const text = taskAgentInput.trim();
+                    if (!text || agentSending) return;
+                    setTaskAgentInput('');
+                    onSendTaskAgentMessage(text);
+                  }
+                }}
+                placeholder="对这个任务发指令（如：拆解步骤 / 改期到周五）"
+                className="flex-1 min-w-0 bg-transparent text-[12px] outline-none placeholder:text-[#8a8886]"
+              />
+              <button
+                type="button"
+                disabled={agentSending || !taskAgentInput.trim()}
+                onClick={() => {
+                  const text = taskAgentInput.trim();
+                  if (!text || agentSending) return;
+                  setTaskAgentInput('');
+                  onSendTaskAgentMessage(text);
+                }}
+                className="p-1 rounded text-white disabled:opacity-35 cursor-pointer disabled:cursor-default shrink-0"
+                style={{ backgroundColor: accentColor }}
+                title="发送指令"
+              >
+                <Send className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Footer */}

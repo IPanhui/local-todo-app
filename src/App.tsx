@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
+import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
 import { ContextMenu, ContextMenuState } from './components/ContextMenu';
 import { MainWorkspace } from './components/MainWorkspace';
@@ -10,14 +11,17 @@ import {
   NoteEditorModal,
   RenameListModal,
   SettingsModal,
+  SettingsTab,
 } from './components/Modals';
 import { MyDaySuggestionsDrawer } from './components/MyDaySuggestionsDrawer';
 import { ActiveView, Sidebar } from './components/Sidebar';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { TopBar } from './components/TopBar';
+import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
-import { SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
+import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
+import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
 
 export function App() {
@@ -31,13 +35,29 @@ export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
+  const selectionAnchorIdRef = useRef<string | null>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [agentFocusedTaskId, setAgentFocusedTaskId] = useState<string | null>(null);
+  const aiEnabled = db.settings.aiEnabled !== false;
+  const agent = useAgentChat(store.refreshFromServer);
+
+  useEffect(() => {
+    if (!aiEnabled && activeView.type === 'agent') {
+      setActiveView({ type: 'smart', id: 'myDay' });
+    }
+  }, [aiEnabled, activeView.type]);
+  const openSettingsTab = (tab: SettingsTab = 'general') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [previewAttachment, setPreviewAttachment] = useState<TaskAttachment | null>(null);
   const [noteModalTaskId, setNoteModalTaskId] = useState<string | null>(null);
   const [emojiModalList, setEmojiModalList] = useState<TodoList | null>(null);
   const [renameModalList, setRenameModalList] = useState<TodoList | null>(null);
+  const [renameModalGroup, setRenameModalGroup] = useState<ListGroup | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     title: string;
     message: string;
@@ -65,7 +85,16 @@ export function App() {
   const noteModalTask = noteModalTaskId ? db.tasks.find((t) => t.id === noteModalTaskId) || null : null;
   const [closingTaskSnapshot, setClosingTaskSnapshot] = useState<TodoTask | null>(null);
   const activeDetailTask = selectedTask || closingTaskSnapshot;
-  const detailOpen = Boolean(selectedTask);
+  const detailOpen = Boolean(selectedTask) && activeView.type !== 'agent';
+  const pendingAgentCount = agent.conversations.reduce(
+    (sum, c) =>
+      sum +
+      c.messages.reduce(
+        (mSum, m) => mSum + (m.actions?.filter((a) => a.status === 'pending').length || 0),
+        0
+      ),
+    0
+  );
 
   useEffect(() => {
     if (selectedTask) {
@@ -176,6 +205,15 @@ export function App() {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+        if (!aiEnabled) return;
+        e.preventDefault();
+        handleSelectView(
+          activeView.type === 'agent' ? previousView : { type: 'agent' }
+        );
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (confirmModal) {
           setConfirmModal(null);
@@ -205,7 +243,12 @@ export function App() {
 
       if (isTyping) return;
 
-      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
+      const inListWorkspace =
+        activeView.type !== 'agent' &&
+        !(activeView.type === 'smart' && activeView.id === 'calendar');
+      if (!inListWorkspace) return;
+
+      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && activeView.type !== 'trash') {
         e.preventDefault();
         addInputRef.current?.focus();
         return;
@@ -213,6 +256,7 @@ export function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleOrderIds.length > 0) {
         e.preventDefault();
+        selectionAnchorIdRef.current = visibleOrderIds[0] || null;
         setSelectedTaskIds(visibleOrderIds);
         return;
       }
@@ -220,7 +264,8 @@ export function App() {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (visibleOrderIds.length === 0) return;
         e.preventDefault();
-        const curIdx = selectedTaskId ? visibleOrderIds.indexOf(selectedTaskId) : -1;
+        const curId = selectionAnchorIdRef.current || selectedTaskId;
+        const curIdx = curId ? visibleOrderIds.indexOf(curId) : -1;
         const nextIdx =
           e.key === 'ArrowDown'
             ? curIdx < visibleOrderIds.length - 1
@@ -229,16 +274,28 @@ export function App() {
             : curIdx > 0
             ? curIdx - 1
             : visibleOrderIds.length - 1;
-        setSelectedTaskId(visibleOrderIds[nextIdx]);
-        setSelectedTaskIds([]);
+        const nextId = visibleOrderIds[nextIdx];
+        selectionAnchorIdRef.current = nextId;
+        if (activeView.type === 'trash') {
+          setSelectedTaskIds([nextId]);
+        } else {
+          setSelectedTaskId(nextId);
+          setSelectedTaskIds([]);
+        }
         return;
       }
 
       if (e.key === 'Delete') {
+        if (activeView.type === 'trash') {
+          if (selectedTaskIds.length > 0) {
+            e.preventDefault();
+            confirmPermanentDeleteTrash(selectedTaskIds);
+          }
+          return;
+        }
         if (selectedTaskIds.length > 0) {
           e.preventDefault();
-          store.bulkDeleteTasks(selectedTaskIds);
-          setSelectedTaskIds([]);
+          handleBulkDeleteWithConfirm(selectedTaskIds);
           return;
         }
         if (selectedTaskId) {
@@ -248,7 +305,7 @@ export function App() {
         }
       }
 
-      if (selectedTaskId) {
+      if (selectedTaskId && activeView.type !== 'trash') {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
           e.preventDefault();
           store.toggleTaskComplete(selectedTaskId);
@@ -282,6 +339,7 @@ export function App() {
   const handleSelectView = (view: ActiveView) => {
     setActiveView(view);
     setSelectedTaskIds([]);
+    selectionAnchorIdRef.current = null;
     if (view.type !== 'search') {
       setSearchQuery('');
       setPreviousView(view);
@@ -299,26 +357,77 @@ export function App() {
     setVisibleOrderIds(orderedIds);
     setSuggestionsOpen(false);
 
-    if (e.shiftKey && selectedTaskId && orderedIds.length > 0) {
-      const a = orderedIds.indexOf(selectedTaskId);
-      const b = orderedIds.indexOf(id);
-      if (a !== -1 && b !== -1) {
-        const [start, end] = a < b ? [a, b] : [b, a];
-        setSelectedTaskIds(orderedIds.slice(start, end + 1));
-        return;
-      }
+    const { mode, nextSelectedIds, nextAnchorId } = computeNextSelection({
+      clickedId: id,
+      orderedIds,
+      currentSelectedIds: selectedTaskIds,
+      anchorId: selectionAnchorIdRef.current || selectedTaskId,
+      shiftKey: e.shiftKey,
+      ctrlOrMetaKey: e.ctrlKey || e.metaKey,
+    });
+
+    selectionAnchorIdRef.current = nextAnchorId;
+
+    if (mode === 'range' || mode === 'toggle') {
+      setSelectedTaskIds(nextSelectedIds);
+      return;
     }
 
-    if (e.ctrlKey || e.metaKey) {
-      setSelectedTaskIds((prev) => {
-        const base = prev.length > 0 ? prev : selectedTaskId ? [selectedTaskId] : [];
-        return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
-      });
+    if (activeView.type === 'trash') {
+      setSelectedTaskId(null);
+      setSelectedTaskIds((prev) =>
+        prev.length === 1 && prev[0] === id ? [] : [id]
+      );
       return;
     }
 
     setSelectedTaskIds([]);
     setSelectedTaskId((prev) => (prev === id ? null : id));
+  };
+
+  const confirmPermanentDeleteTrash = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setConfirmModal({
+      title: '彻底删除任务',
+      message: `确定要彻底删除所选的 ${ids.length} 项任务及对应本地附件吗？此操作无法恢复。`,
+      confirmText: '彻底删除',
+      onConfirm: () => {
+        store.permanentlyDeleteFromTrash(ids);
+        setSelectedTaskIds((prev) => prev.filter((x) => !ids.includes(x)));
+        setConfirmModal(null);
+        showAppToast(`已彻底删除 ${ids.length} 项任务及附件`);
+      },
+    });
+  };
+
+  const handleBulkDeleteWithConfirm = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const doBulk = () => {
+      if (selectedTaskId && ids.includes(selectedTaskId)) {
+        setSelectedTaskId(null);
+      }
+      store.bulkDeleteTasks(ids);
+      setSelectedTaskIds([]);
+      selectionAnchorIdRef.current = null;
+    };
+    if (db.settings.confirmBeforeDelete) {
+      const retentionDays =
+        typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
+      setConfirmModal({
+        title: '批量删除任务',
+        message:
+          retentionDays > 0
+            ? `确定要将选中的 ${ids.length} 项任务移入回收站吗？（超过 ${retentionDays} 天将自动彻底清空）`
+            : `确定要彻底删除选中的 ${ids.length} 项任务及其附件吗？`,
+        confirmText: retentionDays > 0 ? '移入回收站' : '彻底删除',
+        onConfirm: () => {
+          doBulk();
+          setConfirmModal(null);
+        },
+      });
+      return;
+    }
+    doBulk();
   };
 
   const handleDeleteTaskWithConfirm = (taskId: string) => {
@@ -363,6 +472,36 @@ export function App() {
       setConfirmModal({
         title: '删除列表',
         message: `确定要删除列表“${list.displayName}”及其中的所有任务吗？`,
+        onConfirm: () => {
+          doDelete();
+          setConfirmModal(null);
+        },
+      });
+      return;
+    }
+    doDelete();
+  };
+
+  const handleDeleteGroupWithConfirm = (groupId: string) => {
+    const group = db.groups.find((g) => g.id === groupId);
+    if (!group) return;
+    const childLists = db.lists.filter((l) => l.groupId === groupId && !l.isDefault);
+    const doDelete = () => {
+      if (activeView.type === 'list' && childLists.some((l) => l.id === activeView.id)) {
+        setActiveView({ type: 'smart', id: 'myDay' });
+      }
+      setSelectedTaskIds([]);
+      setSelectedTaskId(null);
+      store.deleteGroupWithLists(groupId);
+    };
+    if (childLists.length > 0 || db.settings.confirmBeforeDelete) {
+      setConfirmModal({
+        title: childLists.length > 0 ? '删除任务组及全部列表' : '删除任务组',
+        message:
+          childLists.length > 0
+            ? `确定要删除任务组“${group.displayName}”以及其中的 ${childLists.length} 个列表和所有任务吗？`
+            : `确定要删除空任务组“${group.displayName}”吗？`,
+        confirmText: childLists.length > 0 ? '全部删除' : '删除',
         onConfirm: () => {
           doDelete();
           setConfirmModal(null);
@@ -448,7 +587,7 @@ export function App() {
           darkMode={db.settings.darkMode}
           onToggleDarkMode={() => store.updateSettings({ darkMode: !db.settings.darkMode })}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettingsTab('general')}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           saveStatus={store.saveStatus}
@@ -467,6 +606,7 @@ export function App() {
             groups={db.groups}
             tasks={db.tasks}
             trashCount={(db.trash || []).length}
+            pendingAgentCount={pendingAgentCount}
             settings={db.settings}
             onCreateList={(name, groupId) => {
               const created = store.createList(name, groupId);
@@ -479,6 +619,11 @@ export function App() {
             }}
             onRenameGroup={(gid, name) => store.updateGroup(gid, { displayName: name })}
             onDeleteGroup={(gid) => store.deleteGroup(gid)}
+            onGroupContextMenu={(e, group) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu({ kind: 'group', x: e.clientX, y: e.clientY, group });
+            }}
             onRenameList={(lid, name) => store.updateList(lid, { displayName: name })}
             onListContextMenu={(e, list) => {
               e.preventDefault();
@@ -492,7 +637,47 @@ export function App() {
           />
         </div>
 
-        {activeView.type === 'smart' && activeView.id === 'calendar' ? (
+        {aiEnabled && activeView.type === 'agent' ? (
+          <AgentWorkspace
+            darkMode={db.settings.darkMode}
+            accentColor={activeAccent}
+            settings={db.settings}
+            onUpdateSettings={store.updateSettings}
+            detectedClis={agent.detectedClis}
+            tasks={db.tasks}
+            focusedTaskId={agentFocusedTaskId}
+            onChangeFocusedTaskId={setAgentFocusedTaskId}
+            conversations={agent.conversations}
+            activeConversation={agent.activeConversation}
+            onSelectConversation={agent.setActiveConversationId}
+            onDeleteConversation={agent.deleteConversation}
+            onDeleteConversations={agent.deleteConversations}
+            sending={agent.sending}
+            progressStage={agent.progressStage}
+            error={agent.error}
+            onSendMessage={agent.sendMessage}
+            onStopSending={agent.stopSending}
+            onConfirmActions={agent.confirmActions}
+            onOpenAgentSettings={() => openSettingsTab('agent')}
+            onCreateTaskFromText={(title, attachments) => {
+              const defaultListId =
+                (db.lists.find((l) => l.isDefault) || db.lists[0])?.id ||
+                'list_default_tasks';
+              store.addTask({
+                title,
+                listId: defaultListId,
+                attachments: attachments && attachments.length > 0 ? attachments : undefined,
+              });
+              showAppToast(
+                attachments && attachments.length > 0
+                  ? `已创建待办（含 ${attachments.length} 个附件）：${title.slice(0, 20)}`
+                  : `已创建待办：${title.slice(0, 24)}`
+              );
+            }}
+            onNotify={showAppToast}
+            onPreviewAttachment={(att) => setPreviewAttachment(att)}
+          />
+        ) : activeView.type === 'smart' && activeView.id === 'calendar' ? (
           <CalendarView
             lists={db.lists}
             tasks={db.tasks}
@@ -527,17 +712,21 @@ export function App() {
             suggestionsOpen={suggestionsOpen}
             addInputRef={addInputRef}
             onSelectTask={handleSelectTaskWithModifiers}
+            onVisibleOrderChange={setVisibleOrderIds}
             onSelectAllTasks={(ids) => {
               setVisibleOrderIds(ids);
               setSelectedTaskIds(ids);
             }}
-            onClearSelection={() => setSelectedTaskIds([])}
+            onClearSelection={() => {
+              setSelectedTaskIds([]);
+              selectionAnchorIdRef.current = null;
+            }}
             onBulkComplete={store.bulkToggleComplete}
             onBulkMyDay={store.bulkToggleMyDay}
             onBulkImportant={store.bulkToggleImportant}
             onBulkSetDueDate={store.bulkSetDueDate}
             onBulkMoveToList={store.bulkMoveToList}
-            onBulkDelete={store.bulkDeleteTasks}
+            onBulkDelete={handleBulkDeleteWithConfirm}
             onTagClick={(tag) => handleSearchChange(tag)}
             onAddTask={(params) => store.addTask(params)}
             onToggleComplete={(id) => store.toggleTaskComplete(id)}
@@ -558,20 +747,10 @@ export function App() {
             onPickListEmoji={(list) => setEmojiModalList(list)}
             onRestoreFromTrash={(ids) => {
               store.restoreFromTrash(ids);
+              setSelectedTaskIds((prev) => prev.filter((x) => !ids.includes(x)));
               showAppToast(`已还原 ${ids.length} 项任务`);
             }}
-            onPermanentlyDeleteFromTrash={(ids) => {
-              setConfirmModal({
-                title: '彻底删除任务',
-                message: '彻底删除后任务及对应本地附件将无法恢复，确定继续吗？',
-                confirmText: '彻底删除',
-                onConfirm: () => {
-                  store.permanentlyDeleteFromTrash(ids);
-                  setConfirmModal(null);
-                  showAppToast('已彻底删除任务及附件');
-                },
-              });
-            }}
+            onPermanentlyDeleteFromTrash={confirmPermanentDeleteTrash}
             onEmptyTrash={() => {
               setConfirmModal({
                 title: '清空回收站',
@@ -584,7 +763,7 @@ export function App() {
                 },
               });
             }}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => openSettingsTab('general')}
           />
         )}
 
@@ -669,6 +848,39 @@ export function App() {
                 onRemoveAttachment={(att) => store.removeAttachmentFromTask(activeDetailTask.id, att)}
                 onPreviewAttachment={(att) => setPreviewAttachment(att)}
                 onExpandNote={() => setNoteModalTaskId(activeDetailTask.id)}
+                taskAgentConversation={
+                  aiEnabled
+                    ? agent.conversations.find((c) => c.taskId === activeDetailTask.id) || null
+                    : null
+                }
+                agentSending={agent.sending}
+                agentProgress={agent.progressStage}
+                agentError={agent.error}
+                onSendTaskAgentMessage={
+                  aiEnabled
+                    ? (message) => {
+                        const existingConv = agent.conversations.find(
+                          (c) => c.taskId === activeDetailTask.id
+                        );
+                        agent.sendMessage({
+                          message,
+                          conversationId: existingConv?.id || null,
+                          focusedTaskId: activeDetailTask.id,
+                          includeAttachments: true,
+                        });
+                      }
+                    : undefined
+                }
+                onConfirmTaskAgentActions={agent.confirmActions}
+                onOpenFloatingAgent={
+                  aiEnabled
+                    ? (convId) => {
+                        setAgentFocusedTaskId(activeDetailTask.id);
+                        if (convId) agent.setActiveConversationId(convId);
+                        handleSelectView({ type: 'agent' });
+                      }
+                    : undefined
+                }
               />
             </div>
           )}
@@ -803,12 +1015,57 @@ export function App() {
           const text = task.body.trim() ? `${task.title}\n${task.body.trim()}` : task.title;
           navigator.clipboard?.writeText(text).catch(() => {});
         }}
+        onAiTaskAction={
+          aiEnabled
+            ? (task, action) => {
+                setAgentFocusedTaskId(task.id);
+                const existingConv = agent.conversations.find((c) => c.taskId === task.id);
+                if (existingConv) {
+                  agent.setActiveConversationId(existingConv.id);
+                }
+                handleSelectView({ type: 'agent' });
+                if (action === 'chat') {
+                  return;
+                }
+                const promptMap: Record<'steps' | 'summarize' | 'schedule', string> = {
+                  steps: `请帮我将当前任务「${task.title}」拆解成 3-6 个清晰可执行的子步骤，并给出建议变更卡片让我确认。`,
+                  summarize: `请结合当前任务「${task.title}」的备注和附件内容，帮我提炼核心要点、关键信息和下一步建议。`,
+                  schedule: `请分析当前任务「${task.title}」的内容与紧迫度，给出合理的截止日期、提醒时间与“我的一天”排期建议，并提供确认变更卡片。`,
+                };
+                agent.sendMessage({
+                  message: promptMap[action],
+                  conversationId: existingConv?.id || null,
+                  focusedTaskId: task.id,
+                  includeAttachments: true,
+                });
+              }
+            : undefined
+        }
         onDeleteTask={handleDeleteTaskWithConfirm}
         onRenameList={(list) => setRenameModalList(list)}
         onPickListEmoji={(list) => setEmojiModalList(list)}
         onDuplicateList={store.duplicateList}
         onMoveListToGroup={(lid, gid) => store.updateList(lid, { groupId: gid })}
         onDeleteList={handleDeleteListWithConfirm}
+        onRenameGroup={(group) => setRenameModalGroup(group)}
+        onCreateListInGroup={(groupId) => {
+          const created = store.createList('新建列表', groupId);
+          store.updateGroup(groupId, { isExpanded: true });
+          if (created) {
+            handleSelectView({ type: 'list', id: created.id });
+            setRenameModalList(created);
+          }
+        }}
+        onToggleGroupExpand={(groupId) => {
+          const g = db.groups.find((x) => x.id === groupId);
+          if (g) store.updateGroup(groupId, { isExpanded: !g.isExpanded });
+        }}
+        onMoveGroup={(groupId, dir) => store.reorderGroup(groupId, dir)}
+        onUngroupLists={(groupId) => {
+          store.deleteGroup(groupId);
+          showAppToast('已解散分组，组内列表已保留');
+        }}
+        onDeleteGroupWithLists={handleDeleteGroupWithConfirm}
         onToggleStep={store.toggleChecklistStep}
         onPromoteStep={store.promoteStepToTask}
         onMoveStep={(taskId, stepId, direction) => {
@@ -839,10 +1096,14 @@ export function App() {
       {/* Modals */}
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         darkMode={db.settings.darkMode}
         settings={db.settings}
         dbPath={store.dbPath}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsOpen(false);
+          agent.scanClis();
+        }}
         onUpdateSettings={store.updateSettings}
         onExportBackup={handleExportBackup}
         onResetDemo={store.resetDatabase}
@@ -878,6 +1139,15 @@ export function App() {
         darkMode={db.settings.darkMode}
         onClose={() => setRenameModalList(null)}
         onConfirm={(lid, newName) => store.updateList(lid, { displayName: newName })}
+      />
+
+      <RenameListModal
+        list={renameModalGroup}
+        darkMode={db.settings.darkMode}
+        modalTitle="重命名任务组"
+        placeholder="输入任务组名称"
+        onClose={() => setRenameModalGroup(null)}
+        onConfirm={(gid, newName) => store.updateGroup(gid, { displayName: newName })}
       />
 
       <ConfirmModal

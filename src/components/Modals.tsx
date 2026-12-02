@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Check,
   Copy,
   Download,
@@ -8,20 +9,35 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  GripVertical,
   HardDrive,
   KeyRound,
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldAlert,
+  Sparkles,
   Terminal,
   Webhook,
   X,
 } from 'lucide-react';
-import { AppSettings, TaskAttachment, TodoList, TodoTask } from '../types/todo';
+import {
+  AgentConfirmMode,
+  AgentEngineType,
+  AppSettings,
+  DetectedCliInfo,
+  TaskAttachment,
+  TodoList,
+  TodoTask,
+} from '../types/todo';
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
+import { normalizeCliOrder } from '../utils/text';
+
+export type SettingsTab = 'general' | 'agent' | 'api' | 'data';
 
 interface SettingsModalProps {
   open: boolean;
+  initialTab?: SettingsTab;
   darkMode: boolean;
   settings: AppSettings;
   dbPath: string;
@@ -30,8 +46,6 @@ interface SettingsModalProps {
   onExportBackup: () => void;
   onResetDemo: () => void;
 }
-
-type SettingsTab = 'general' | 'api' | 'data';
 
 const CLI_EXAMPLES = [
   { label: '查看今日概览', cmd: 'todo summary --json' },
@@ -43,6 +57,7 @@ const CLI_EXAMPLES = [
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  initialTab = 'general',
   darkMode,
   settings,
   dbPath,
@@ -51,11 +66,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportBackup,
   onResetDemo,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [showKey, setShowKey] = useState(false);
+  const [showAgentApiKey, setShowAgentApiKey] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [agentApiTesting, setAgentApiTesting] = useState(false);
+  const [agentApiTestResult, setAgentApiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [scannedClis, setScannedClis] = useState<DetectedCliInfo[]>([]);
+  const [scanningClis, setScanningClis] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [customModelMode, setCustomModelMode] = useState(false);
+  const [lastCliEngine, setLastCliEngine] = useState<AgentEngineType>(
+    settings.agentEngine && settings.agentEngine !== 'openai-api'
+      ? settings.agentEngine
+      : 'auto'
+  );
+  const [draggedCliEngine, setDraggedCliEngine] = useState<AgentEngineType | null>(null);
+  const [dragOverCliEngine, setDragOverCliEngine] = useState<AgentEngineType | null>(null);
 
   // Storage path management state
   const [storageInfo, setStorageInfo] = useState<{
@@ -82,12 +111,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const scanLocalClis = async () => {
+    setScanningClis(true);
+    setScanError(null);
+    try {
+      const res = await fetch('/api/agent/scan-clis');
+      const data = await res.json();
+      if (!res.ok) {
+        setScanError(data.error || '扫描本机 CLI 失败');
+      } else {
+        setScannedClis(Array.isArray(data.clis) ? data.clis : []);
+      }
+    } catch {
+      setScanError('无法连接本地服务以扫描本机 CLI');
+    } finally {
+      setScanningClis(false);
+    }
+  };
+
   useEffect(() => {
     if (open) {
+      setTab(initialTab);
       loadStorageInfo();
+      scanLocalClis();
       setStorageMsg(null);
     }
-  }, [open]);
+  }, [open, initialTab]);
 
   if (!open) return null;
 
@@ -192,6 +241,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings({ apiKey: token });
   };
 
+  const handleTestAiApi = async () => {
+    setAgentApiTesting(true);
+    setAgentApiTestResult(null);
+    try {
+      const res = await fetch('/api/agent/test-api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          baseUrl: settings.agentApiBaseUrl || '',
+          apiKey: settings.agentApiKey || '',
+          model: settings.agentModel || 'gpt-4o-mini',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setAgentApiTestResult({ ok: true, text: data.message || '连接成功' });
+      } else {
+        setAgentApiTestResult({ ok: false, text: data.error || `HTTP ${res.status}` });
+      }
+    } catch {
+      setAgentApiTestResult({ ok: false, text: '无法连接到本地服务端，请确认应用服务已就绪' });
+    } finally {
+      setAgentApiTesting(false);
+    }
+  };
+
   const handleTestApi = async () => {
     setTesting(true);
     setTestResult(null);
@@ -272,7 +347,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[540px] rounded-[6px] shadow-2xl border overflow-hidden animate-modal-panel ${
+        className={`w-full max-w-[580px] rounded-lg shadow-2xl border overflow-hidden animate-modal-panel ${
           darkMode
             ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
             : 'bg-white border-[#edebe9] text-[#323130]'
@@ -283,9 +358,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
           }`}
         >
-          <div className="flex items-center gap-2 font-semibold text-[16px]">
+          <div className="flex items-center gap-2 font-semibold text-[15.5px]">
             <Settings className="w-4 h-4 text-[#2564cf]" />
-            <span>To Do 设置（纯本地模式）</span>
+            <span>设置</span>
           </div>
           <button
             type="button"
@@ -298,13 +373,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Settings Tabs */}
         <div
-          className={`px-5 border-b flex items-center gap-2 ${
+          className={`px-5 border-b flex items-center gap-2 overflow-x-auto ${
             darkMode ? 'border-[#3b3a39] bg-[#201f1e]' : 'border-[#edebe9] bg-[#faf9f8]'
           }`}
         >
-          {tabBtn('general', '常规与列表', <Settings className="w-3.5 h-3.5" />)}
-          {tabBtn('api', 'API 与 CLI', <Terminal className="w-3.5 h-3.5" />)}
+          {tabBtn('general', '常规', <Settings className="w-3.5 h-3.5" />)}
+          {tabBtn('agent', 'AI 助手', <Bot className="w-3.5 h-3.5" />)}
           {tabBtn('data', '本地数据', <HardDrive className="w-3.5 h-3.5" />)}
+          {tabBtn('api', '开发者接口', <Terminal className="w-3.5 h-3.5" />)}
         </div>
 
         <div className="p-5 max-h-[72vh] overflow-y-auto">
@@ -384,17 +460,576 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
+          {tab === 'agent' && (() => {
+            const aiEnabled = settings.aiEnabled !== false;
+            const isApiMode = settings.agentEngine === 'openai-api';
+            const cardCls = `rounded-lg border p-3.5 space-y-3 ${
+              darkMode ? 'bg-[#1f1e1d] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
+            }`;
+            const inputCls = `w-full px-2.5 py-1.5 rounded border text-[12.5px] outline-none ${
+              darkMode
+                ? 'bg-[#1b1a19] border-[#3b3a39] text-white'
+                : 'bg-white border-[#c8c6c4] text-[#323130]'
+            }`;
+            const targetCliSpecs: Array<{ engine: AgentEngineType; label: string }> = [
+              { engine: 'codex', label: 'Codex' },
+              { engine: 'claude', label: 'Claude Code' },
+              { engine: 'antigravity', label: 'Antigravity' },
+              { engine: 'codebuddy', label: 'CodeBuddy' },
+              { engine: 'dsh', label: 'DeepSeek Harness' },
+            ];
+            const detectedEngines = new Set(scannedClis.map((c) => c.engineType));
+            const missingLabels = targetCliSpecs
+              .filter((s) => !detectedEngines.has(s.engine))
+              .map((s) => s.label);
+
+            const cliOrder = normalizeCliOrder(settings.agentCliOrder) as AgentEngineType[];
+            const orderedScannedClis = [...scannedClis].sort((a, b) => {
+              const ia = cliOrder.indexOf(a.engineType);
+              const ib = cliOrder.indexOf(b.engineType);
+              return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+            });
+
+            const reorderCliPriority = (fromEngine: AgentEngineType, toEngine: AgentEngineType) => {
+              if (fromEngine === toEngine) return;
+              const nextOrder = [...cliOrder];
+              const fromIdx = nextOrder.indexOf(fromEngine);
+              const toIdx = nextOrder.indexOf(toEngine);
+              if (fromIdx === -1 || toIdx === -1) return;
+              const [moved] = nextOrder.splice(fromIdx, 1);
+              nextOrder.splice(toIdx, 0, moved);
+              onUpdateSettings({ agentCliOrder: nextOrder });
+            };
+
+            const effCliEngine: AgentEngineType = (() => {
+              const eng = settings.agentEngine || 'auto';
+              if (eng !== 'auto' && eng !== 'openai-api') return eng;
+              const firstReady = orderedScannedClis.find((c) => c.available);
+              return firstReady?.engineType || 'codex';
+            })();
+            const activeCli =
+              orderedScannedClis.find(
+                (c) =>
+                  c.engineType === effCliEngine &&
+                  (!settings.agentCliPath || c.executable === settings.agentCliPath)
+              ) || orderedScannedClis.find((c) => c.engineType === effCliEngine);
+            const cliModelList = activeCli?.models || [];
+            const currentModel = settings.agentModel || '';
+            const isCustomCliModel =
+              customModelMode || (Boolean(currentModel) && !cliModelList.includes(currentModel));
+
+            return (
+              <div className="space-y-3.5">
+                {/* 1. Master Switch */}
+                <div className={cardCls}>
+                  {toggleRow(
+                    '开启 AI 助手功能',
+                    '关闭后将隐藏侧边栏 AI 助手、右键 AI 菜单与快捷键，历史对话安全保留',
+                    aiEnabled,
+                    (v) => onUpdateSettings({ aiEnabled: v })
+                  )}
+                </div>
+
+                {!aiEnabled ? (
+                  <div
+                    className={`rounded-lg border px-4 py-6 text-center text-[12.5px] leading-relaxed ${
+                      darkMode
+                        ? 'bg-[#1f1e1d] border-[#3b3a39] text-[#a19f9d]'
+                        : 'bg-[#faf9f8] border-[#edebe9] text-[#605e5c]'
+                    }`}
+                  >
+                    AI 助手功能已关闭，当前界面仅保留纯待办管理。如需使用智能拆解步骤、附件分析或对话建任务，请开启上方总开关。
+                  </div>
+                ) : (
+                  <>
+                    {/* 2. Segmented Provider Mode Selector (CLI vs API Key) */}
+                    <div
+                      className={`p-1 rounded-lg border grid grid-cols-2 gap-1 text-[12.5px] font-medium ${
+                        darkMode
+                          ? 'bg-[#1b1a19] border-[#3b3a39]'
+                          : 'bg-[#f3f2f1] border-[#edebe9]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextEng =
+                            settings.agentEngine && settings.agentEngine !== 'openai-api'
+                              ? settings.agentEngine
+                              : lastCliEngine;
+                          onUpdateSettings({ agentEngine: nextEng });
+                        }}
+                        className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md transition-all cursor-pointer ${
+                          !isApiMode
+                            ? darkMode
+                              ? 'bg-[#292827] text-[#78a5f2] shadow-xs'
+                              : 'bg-white text-[#2564cf] shadow-xs'
+                            : 'text-[#8a8886] hover:text-current'
+                        }`}
+                      >
+                        <Terminal className="w-3.5 h-3.5" />
+                        <span>本地 CLI 引擎</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (settings.agentEngine && settings.agentEngine !== 'openai-api') {
+                            setLastCliEngine(settings.agentEngine);
+                          }
+                          onUpdateSettings({ agentEngine: 'openai-api' });
+                        }}
+                        className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md transition-all cursor-pointer ${
+                          isApiMode
+                            ? darkMode
+                              ? 'bg-[#292827] text-[#78a5f2] shadow-xs'
+                              : 'bg-white text-[#2564cf] shadow-xs'
+                            : 'text-[#8a8886] hover:text-current'
+                        }`}
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>API Key 接口</span>
+                      </button>
+                    </div>
+
+                    {!isApiMode ? (
+                      /* Mode A: Strict 5-CLI Local Scanner & Selector */
+                      <div className={cardCls}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[12.5px] font-semibold flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-[#2564cf]" />
+                              <span>本机 CLI（免 API Key）</span>
+                            </div>
+                            <div className="text-[11px] text-[#8a8886] mt-0.5">
+                              仅扫描 Codex、Claude Code、Antigravity、CodeBuddy、DeepSeek Harness
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={scanLocalClis}
+                            disabled={scanningClis}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[12px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${scanningClis ? 'animate-spin' : ''}`} />
+                            <span>{scanningClis ? '扫描中…' : '重新扫描'}</span>
+                          </button>
+                        </div>
+
+                        {scanError && (
+                          <div className="text-[12px] px-2.5 py-1.5 rounded bg-red-500/12 text-red-600 dark:text-red-400">
+                            {scanError}
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLastCliEngine('auto');
+                              onUpdateSettings({
+                                agentEngine: 'auto',
+                                agentCliPath: '',
+                                agentModel: '',
+                              });
+                            }}
+                            className={`w-full text-left px-3 py-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
+                              (settings.agentEngine || 'auto') === 'auto'
+                                ? 'border-[#2564cf] bg-[#2564cf]/8'
+                                : darkMode
+                                ? 'border-[#3b3a39] bg-[#1b1a19] hover:border-[#605e5c]'
+                                : 'border-[#edebe9] bg-white hover:border-[#c8c6c4]'
+                            }`}
+                          >
+                            <div>
+                              <div className="text-[12.5px] font-medium">自动选择可用 CLI</div>
+                              <div className="text-[11px] text-[#8a8886]">
+                                按下方拖拽顺序优先路由：
+                                {(orderedScannedClis.filter((c) => c.available).length > 0
+                                  ? orderedScannedClis.filter((c) => c.available).map((c) => c.name.replace(/\s*CLI$/i, ''))
+                                  : cliOrder.map(
+                                      (e) => targetCliSpecs.find((s) => s.engine === e)?.label || e
+                                    )
+                                ).join(' → ')}
+                              </div>
+                            </div>
+                            {(settings.agentEngine || 'auto') === 'auto' && (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#2564cf] text-white shrink-0">
+                                当前使用
+                              </span>
+                            )}
+                          </button>
+
+                          {orderedScannedClis.length > 1 && (
+                            <div className="text-[11px] text-[#8a8886] px-1 pt-0.5">
+                              按住左侧图标上下拖拽卡片即可调整「自动选择」的优先级顺序：
+                            </div>
+                          )}
+
+                          {orderedScannedClis.map((cli, idx) => {
+                            const activeEngine = settings.agentEngine || 'auto';
+                            const isSelected =
+                              activeEngine === cli.engineType &&
+                              (!settings.agentCliPath || settings.agentCliPath === cli.executable);
+                            const isDragTarget =
+                              dragOverCliEngine === cli.engineType &&
+                              draggedCliEngine !== cli.engineType;
+                            return (
+                              <div
+                                key={cli.id}
+                                draggable
+                                onDragStart={(e) => {
+                                  setDraggedCliEngine(cli.engineType);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', cli.engineType);
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverCliEngine !== cli.engineType) {
+                                    setDragOverCliEngine(cli.engineType);
+                                  }
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverCliEngine === cli.engineType) {
+                                    setDragOverCliEngine(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  const from =
+                                    draggedCliEngine ||
+                                    (e.dataTransfer.getData('text/plain') as AgentEngineType);
+                                  if (from) {
+                                    reorderCliPriority(from, cli.engineType);
+                                  }
+                                  setDraggedCliEngine(null);
+                                  setDragOverCliEngine(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedCliEngine(null);
+                                  setDragOverCliEngine(null);
+                                }}
+                                onClick={() => {
+                                  setLastCliEngine(cli.engineType);
+                                  onUpdateSettings({
+                                    agentEngine: cli.engineType,
+                                    agentCliPath: cli.executable,
+                                    agentModel: '',
+                                  });
+                                }}
+                                className={`w-full text-left px-3 py-2 rounded-lg border transition-all cursor-pointer select-none flex items-start gap-2 ${
+                                  isDragTarget
+                                    ? 'border-[#2564cf] ring-2 ring-[#2564cf]/30 bg-[#2564cf]/10'
+                                    : isSelected
+                                    ? 'border-[#2564cf] bg-[#2564cf]/8'
+                                    : darkMode
+                                    ? 'border-[#3b3a39] bg-[#1b1a19] hover:border-[#605e5c]'
+                                    : 'border-[#edebe9] bg-white hover:border-[#c8c6c4]'
+                                } ${draggedCliEngine === cli.engineType ? 'opacity-55' : ''}`}
+                              >
+                                <span
+                                  title="上下拖拽调整自动选择顺位"
+                                  className="mt-1 text-[#8a8886] hover:text-current cursor-grab active:cursor-grabbing shrink-0 flex items-center gap-0.5"
+                                >
+                                  <GripVertical className="w-3.5 h-3.5" />
+                                  <span className="text-[10.5px] font-mono w-3.5">{idx + 1}</span>
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="text-[12.5px] font-semibold truncate">{cli.name}</span>
+                                      {cli.version && (
+                                        <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#8a8886] shrink-0">
+                                          {cli.version}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${
+                                        isSelected
+                                          ? 'bg-[#2564cf] text-white'
+                                          : cli.available
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {isSelected ? '当前使用' : cli.available ? '已就绪' : '未就绪'}
+                                    </span>
+                                  </div>
+                                  {cli.detail && (
+                                    <div className="text-[11px] text-[#8a8886] mt-0.5">{cli.detail}</div>
+                                  )}
+                                  <div className="text-[10.5px] font-mono text-[#8a8886]/85 truncate mt-0.5">
+                                    {cli.executable}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {missingLabels.length > 0 && !scanningClis && (
+                            <div className="text-[11px] text-[#8a8886] pt-0.5">
+                              未在本机检测到：{missingLabels.join('、')}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                          <div>
+                            <div className="text-[11.5px] text-[#8a8886] mb-1">CLI 模型（可选）</div>
+                            {cliModelList.length > 0 && !isCustomCliModel ? (
+                              <select
+                                value={currentModel}
+                                onChange={(e) => {
+                                  if (e.target.value === '__custom__') {
+                                    setCustomModelMode(true);
+                                  } else {
+                                    onUpdateSettings({ agentModel: e.target.value });
+                                  }
+                                }}
+                                className={`${inputCls} cursor-pointer`}
+                              >
+                                <option value="">默认（{cliModelList[0]}）</option>
+                                {cliModelList.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                                <option value="__custom__">手动输入模型名…</option>
+                              </select>
+                            ) : (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={currentModel}
+                                  onChange={(e) => onUpdateSettings({ agentModel: e.target.value })}
+                                  placeholder={
+                                    cliModelList[0] ? `默认：${cliModelList[0]}` : '留空使用 CLI 默认'
+                                  }
+                                  className={inputCls}
+                                />
+                                {cliModelList.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomModelMode(false);
+                                      onUpdateSettings({ agentModel: '' });
+                                    }}
+                                    className="px-2 py-1.5 rounded border text-[11px] border-[#c8c6c4] dark:border-[#3b3a39] hover:bg-black/5 cursor-pointer shrink-0"
+                                  >
+                                    列表
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="text-[11.5px] text-[#8a8886] mb-1">CLI 路径覆盖（可选）</div>
+                            <input
+                              type="text"
+                              value={settings.agentCliPath || ''}
+                              onChange={(e) => onUpdateSettings({ agentCliPath: e.target.value })}
+                              placeholder="自动使用上方扫描路径"
+                              className={`${inputCls} font-mono`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Mode B: Dedicated API Key Provider Card */
+                      <div className={cardCls}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[12.5px] font-semibold flex items-center gap-1.5">
+                              <KeyRound className="w-3.5 h-3.5 text-[#2564cf]" />
+                              <span>OpenAI 兼容 API Key 配置</span>
+                            </div>
+                            <div className="text-[11px] text-[#8a8886] mt-0.5">
+                              独立于本地 CLI，直连云端大模型或本地兼容网关
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleTestAiApi}
+                            disabled={agentApiTesting}
+                            className="px-2.5 py-1 rounded text-[12px] bg-[#2564cf] text-white hover:bg-[#1e53b0] cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            {agentApiTesting ? '检测中…' : '测试连接'}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-[#8a8886]">快速填入：</span>
+                          {[
+                            {
+                              label: 'OpenAI',
+                              url: 'https://api.openai.com/v1',
+                              model: 'gpt-4o-mini',
+                            },
+                            {
+                              label: 'DeepSeek',
+                              url: 'https://api.deepseek.com/v1',
+                              model: 'deepseek-chat',
+                            },
+                            {
+                              label: '本地 Ollama v1',
+                              url: 'http://127.0.0.1:11434/v1',
+                              model: 'qwen3.6:27b',
+                            },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                setAgentApiTestResult(null);
+                                onUpdateSettings({
+                                  agentEngine: 'openai-api',
+                                  agentApiBaseUrl: preset.url,
+                                  agentModel: preset.model,
+                                });
+                              }}
+                              className={`px-2 py-0.5 rounded border cursor-pointer transition-colors ${
+                                darkMode
+                                  ? 'border-[#3b3a39] bg-[#1b1a19] hover:bg-[#323130]'
+                                  : 'border-[#edebe9] bg-white hover:bg-[#f3f2f1]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <div className="text-[11.5px] text-[#8a8886] mb-1">API Base URL</div>
+                            <input
+                              type="text"
+                              value={settings.agentApiBaseUrl || ''}
+                              onChange={(e) =>
+                                onUpdateSettings({ agentApiBaseUrl: e.target.value })
+                              }
+                              placeholder="https://api.openai.com/v1"
+                              className={`${inputCls} font-mono`}
+                            />
+                          </div>
+                          <div>
+                            <div className="text-[11.5px] text-[#8a8886] mb-1">模型名称</div>
+                            <input
+                              type="text"
+                              value={settings.agentModel || ''}
+                              onChange={(e) => onUpdateSettings({ agentModel: e.target.value })}
+                              placeholder="gpt-4o-mini / deepseek-chat"
+                              className={`${inputCls} font-mono`}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[11.5px] text-[#8a8886] mb-1">API Key</div>
+                          <div
+                            className={`flex items-center rounded border px-2.5 py-1.5 ${
+                              darkMode
+                                ? 'bg-[#1b1a19] border-[#3b3a39]'
+                                : 'bg-white border-[#c8c6c4]'
+                            }`}
+                          >
+                            <input
+                              type={showAgentApiKey ? 'text' : 'password'}
+                              value={settings.agentApiKey || ''}
+                              onChange={(e) =>
+                                onUpdateSettings({ agentApiKey: e.target.value })
+                              }
+                              placeholder="sk-..."
+                              className="flex-1 bg-transparent text-[12.5px] font-mono outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowAgentApiKey((v) => !v)}
+                              className="p-0.5 text-[#8a8886] hover:text-current cursor-pointer"
+                            >
+                              {showAgentApiKey ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {agentApiTestResult && (
+                          <div
+                            className={`text-[12px] px-2.5 py-1.5 rounded ${
+                              agentApiTestResult.ok
+                                ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-red-500/12 text-red-600 dark:text-red-400'
+                            }`}
+                          >
+                            {agentApiTestResult.text}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 3. Shared Security & Prompt Preferences */}
+                    <div className={cardCls}>
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                        <ShieldAlert className="w-3.5 h-3.5 text-[#2564cf]" />
+                        <span>操作权限与附加提示词</span>
+                      </div>
+
+                      <div>
+                        <div className="text-[11.5px] text-[#8a8886] mb-1">任务变更确认策略</div>
+                        <select
+                          value={settings.agentConfirmMode || 'high-risk'}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              agentConfirmMode: e.target.value as AgentConfirmMode,
+                            })
+                          }
+                          className={`${inputCls} cursor-pointer`}
+                        >
+                          <option value="high-risk">
+                            普通操作直接执行，高危操作（删除/清空/批量修改）前确认（推荐）
+                          </option>
+                          <option value="always">每次写入或修改任务前都显示确认卡片</option>
+                          <option value="never">全自动直接执行（删除仍先进入回收站）</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="text-[11.5px] text-[#8a8886] mb-1">自定义附加指令（可选）</div>
+                        <textarea
+                          rows={2}
+                          value={settings.agentSystemPrompt || ''}
+                          onChange={(e) =>
+                            onUpdateSettings({ agentSystemPrompt: e.target.value })
+                          }
+                          placeholder="例如：拆解步骤控制在 3~5 步，工作任务优先放入「日常工作」清单…"
+                          className={`${inputCls} resize-y`}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
           {tab === 'api' && (
             <div className="space-y-4">
-              {/* Enable HTTP API */}
+              {/* External App Integration HTTP API */}
               <div className="pb-2 border-b border-[#edebe9] dark:border-[#3b3a39]">
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#2564cf] uppercase mb-1">
                   <Webhook className="w-3.5 h-3.5" />
-                  <span>AI Agent HTTP API</span>
+                  <span>应用外部接口（本地 REST API）</span>
+                </div>
+                <div className="text-[12px] text-[#8a8886] mb-1.5">
+                  供外部脚本或第三方工具读写本应用待办（与 AI 助手的模型 API Key 无关）。
                 </div>
                 {toggleRow(
                   '启用本地 REST API',
-                  '允许 AI Agent 或外部脚本通过 HTTP 接口读取、增删改待办事项',
+                  '允许外部程序通过本地 HTTP 接口读取、增删改待办事项',
                   settings.apiEnabled ?? true,
                   (v) => onUpdateSettings({ apiEnabled: v })
                 )}
@@ -974,15 +1609,19 @@ export const ListEmojiModal: React.FC<ListEmojiModalProps> = ({
 };
 
 interface RenameListModalProps {
-  list: TodoList | null;
+  list: { id: string; displayName: string } | null;
   darkMode: boolean;
+  modalTitle?: string;
+  placeholder?: string;
   onClose: () => void;
-  onConfirm: (listId: string, newName: string) => void;
+  onConfirm: (id: string, newName: string) => void;
 }
 
 export const RenameListModal: React.FC<RenameListModalProps> = ({
   list,
   darkMode,
+  modalTitle = '重命名列表',
+  placeholder = '输入列表名称',
   onClose,
   onConfirm,
 }) => {
@@ -1016,7 +1655,7 @@ export const RenameListModal: React.FC<RenameListModalProps> = ({
         }`}
       >
         <div className="flex items-center justify-between mb-3">
-          <span className="font-semibold text-[15px]">重命名列表</span>
+          <span className="font-semibold text-[15px]">{modalTitle}</span>
           <button type="button" onClick={onClose} className="p-1 rounded hover:bg-black/10 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
@@ -1028,7 +1667,7 @@ export const RenameListModal: React.FC<RenameListModalProps> = ({
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="输入列表名称"
+          placeholder={placeholder}
           className={`w-full px-3 py-2 rounded border text-[14px] outline-none ${
             darkMode
               ? 'bg-[#1b1a19] border-[#78a5f2] text-white'

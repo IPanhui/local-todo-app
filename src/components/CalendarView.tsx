@@ -1,13 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  Calendar,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Eye,
   EyeOff,
+  FileText,
   Inbox,
+  ListChecks,
+  Paperclip,
   Plus,
+  Repeat,
   Star,
   Sun,
   X,
@@ -19,7 +27,14 @@ import {
   TodoList,
   TodoTask,
 } from '../types/todo';
-import { addDaysStr, formatReminderLabel, getTodayStr } from '../utils/helpers';
+import {
+  addDaysStr,
+  formatDueDateLabel,
+  formatFileSize,
+  formatRecurrenceLabel,
+  formatReminderLabel,
+  getTodayStr,
+} from '../utils/helpers';
 import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
 
 interface CalendarViewProps {
@@ -129,9 +144,78 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [quickAddDate, setQuickAddDate] = useState<string | null>(null);
   const [quickAddText, setQuickAddText] = useState('');
   const [backlogNewText, setBacklogNewText] = useState('');
+  const [hoverPreview, setHoverPreview] = useState<{
+    taskId: string;
+    rect: { left: number; top: number; right: number; bottom: number };
+  } | null>(null);
+  const [previewPos, setPreviewPos] = useState<{ left: number; top: number; ready: boolean }>({
+    left: 0,
+    top: 0,
+    ready: false,
+  });
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
 
   const defaultList = lists.find((l) => l.isDefault) || lists[0];
   const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
+
+  const hoveredTask = useMemo(
+    () => (hoverPreview ? tasks.find((t) => t.id === hoverPreview.taskId) || null : null),
+    [hoverPreview, tasks]
+  );
+
+  const clearHoverPreview = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHoverPreview(null);
+    setPreviewPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+  };
+
+  const scheduleHoverPreview = (taskId: string, el: HTMLElement) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    const r = el.getBoundingClientRect();
+    const snap = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setHoverPreview({ taskId, rect: snap });
+    }, 180);
+  };
+
+  useLayoutEffect(() => {
+    if (!hoverPreview || !hoveredTask || !previewRef.current) return;
+    const card = previewRef.current.getBoundingClientRect();
+    const pad = 10;
+    const gap = 10;
+    const preferRight = hoverPreview.rect.right + gap + card.width <= window.innerWidth - pad;
+    const left = preferRight
+      ? hoverPreview.rect.right + gap
+      : Math.max(pad, hoverPreview.rect.left - card.width - gap);
+    const top = Math.max(
+      pad,
+      Math.min(hoverPreview.rect.top - 4, window.innerHeight - card.height - pad)
+    );
+    setPreviewPos({ left, top, ready: true });
+  }, [hoverPreview, hoveredTask]);
+
+  useEffect(() => {
+    const dismiss = () => clearHoverPreview();
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismiss();
+    };
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('keydown', handleKey);
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
 
   const visibleTasks = useMemo(() => {
     return tasks.filter((t) => {
@@ -270,18 +354,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       <div
         key={task.id}
         draggable
+        onMouseEnter={(e) => scheduleHoverPreview(task.id, e.currentTarget)}
+        onMouseLeave={() => clearHoverPreview()}
         onDragStart={(e) => {
           e.stopPropagation();
+          clearHoverPreview();
           e.dataTransfer.setData('text/task-id', task.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
         onClick={(e) => {
           e.stopPropagation();
+          clearHoverPreview();
           onSelectTask(task.id);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          clearHoverPreview();
           onTaskContextMenu(e, task);
         }}
         className={`group flex items-start gap-1.5 rounded-[4px] border-l-[3px] px-1.5 py-1 text-[12px] cursor-grab active:cursor-grabbing transition-all duration-150 ease-out hover:-translate-y-[1px] hover:shadow-sm active:translate-y-0 ${
@@ -806,6 +895,273 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Hover Task Detailed Preview Card */}
+      {hoveredTask && (() => {
+        const previewColor = getTaskColor(hoveredTask);
+        const srcList = listMap.get(hoveredTask.listId);
+        const dueInfo = hoveredTask.dueDate ? formatDueDateLabel(hoveredTask.dueDate) : null;
+        const remInfo = hoveredTask.reminderDateTime
+          ? formatReminderLabel(hoveredTask.reminderDateTime)
+          : null;
+        const recLabel = hoveredTask.recurrence
+          ? formatRecurrenceLabel(hoveredTask.recurrence)
+          : '';
+        const steps = hoveredTask.checklistItems || [];
+        const doneSteps = steps.filter((s) => s.isChecked).length;
+        const attachments = hoveredTask.attachments || [];
+        const isCompleted = hoveredTask.status === 'completed';
+
+        return (
+          <div
+            ref={previewRef}
+            style={{
+              left: previewPos.left,
+              top: previewPos.top,
+              opacity: previewPos.ready ? 1 : 0,
+            }}
+            className={`fixed z-50 w-[320px] pointer-events-none rounded-xl border shadow-2xl overflow-hidden transition-opacity duration-150 ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+                : 'bg-white border-[#e1dfdd] text-[#323130]'
+            }`}
+          >
+            {/* Accent Top Bar */}
+            <div className="h-1 w-full" style={{ backgroundColor: previewColor }} />
+
+            <div className="p-3.5 space-y-2.5">
+              {/* Header: Status + Full Title + Importance */}
+              <div className="flex items-start gap-2">
+                <span
+                  className={`mt-1 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                    isCompleted ? 'border-transparent text-white' : 'border-[#8a8886]'
+                  }`}
+                  style={isCompleted ? { backgroundColor: previewColor } : undefined}
+                >
+                  {isCompleted && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div
+                    className={`text-[14px] font-semibold leading-snug break-words ${
+                      isCompleted ? 'line-through text-[#8a8886]' : ''
+                    }`}
+                  >
+                    {hoveredTask.title}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#8a8886]">
+                    {srcList && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded ${
+                          darkMode ? 'bg-[#323130] text-[#e1dfdd]' : 'bg-[#f3f2f1] text-[#323130]'
+                        }`}
+                      >
+                        <span>{srcList.emoji || '📋'}</span>
+                        <span>{srcList.displayName}</span>
+                      </span>
+                    )}
+                    {isCompleted && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#107c41]/15 text-[#107c41] font-medium">
+                        已完成
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {hoveredTask.importance === 'high' && (
+                  <Star
+                    className="w-4 h-4 fill-current shrink-0 mt-0.5"
+                    style={{ color: accentColor }}
+                  />
+                )}
+              </div>
+
+              {/* Meta Pills: My Day / Due / Reminder / Recurrence / Categories */}
+              {(hoveredTask.myDayDate === today ||
+                dueInfo?.label ||
+                remInfo?.label ||
+                recLabel ||
+                hoveredTask.categories.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                  {hoveredTask.myDayDate === today && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#5c7cfa]/12 text-[#5c7cfa] font-medium">
+                      <Sun className="w-3 h-3" />
+                      <span>我的一天</span>
+                    </span>
+                  )}
+                  {dueInfo?.label && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium ${
+                        dueInfo.isOverdue && !isCompleted
+                          ? 'bg-[#d13438]/12 text-[#d13438]'
+                          : dueInfo.isToday
+                          ? darkMode
+                            ? 'bg-[#2564cf]/20 text-[#78a5f2]'
+                            : 'bg-[#2564cf]/12 text-[#2564cf]'
+                          : darkMode
+                          ? 'bg-[#323130] text-[#e1dfdd]'
+                          : 'bg-[#f3f2f1] text-[#605e5c]'
+                      }`}
+                    >
+                      <Calendar className="w-3 h-3" />
+                      <span>{dueInfo.label}</span>
+                    </span>
+                  )}
+                  {remInfo?.label && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
+                        remInfo.isPast && !isCompleted
+                          ? 'bg-[#ca5010]/12 text-[#ca5010]'
+                          : darkMode
+                          ? 'bg-[#323130] text-[#e1dfdd]'
+                          : 'bg-[#f3f2f1] text-[#605e5c]'
+                      }`}
+                    >
+                      <Bell className="w-3 h-3" />
+                      <span>{remInfo.label}</span>
+                    </span>
+                  )}
+                  {recLabel && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${
+                        darkMode ? 'bg-[#323130] text-[#e1dfdd]' : 'bg-[#f3f2f1] text-[#605e5c]'
+                      }`}
+                    >
+                      <Repeat className="w-3 h-3" />
+                      <span>{recLabel}</span>
+                    </span>
+                  )}
+                  {hoveredTask.categories.map((cat) => {
+                    const cs = CATEGORY_STYLES[cat];
+                    if (!cs) return null;
+                    return (
+                      <span
+                        key={cat}
+                        style={{
+                          backgroundColor: darkMode ? cs.darkBg : cs.bg,
+                          color: darkMode ? cs.darkText : cs.text,
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: cs.dot }}
+                        />
+                        <span>{cs.label}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Checklist Steps Preview */}
+              {steps.length > 0 && (
+                <div
+                  className={`p-2.5 rounded-lg border space-y-1.5 ${
+                    darkMode
+                      ? 'bg-[#1b1a19]/70 border-[#323130]'
+                      : 'bg-[#faf9f8] border-[#edebe9]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] text-[#8a8886]">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <ListChecks className="w-3.5 h-3.5" />
+                      <span>执行步骤</span>
+                    </span>
+                    <span>
+                      {doneSteps} / {steps.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {steps.slice(0, 4).map((s) => (
+                      <div key={s.id} className="flex items-start gap-1.5 text-[12px]">
+                        {s.isChecked ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#107c41] shrink-0 mt-0.5" />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5 text-[#8a8886] shrink-0 mt-0.5" />
+                        )}
+                        <span
+                          className={`leading-tight break-words ${
+                            s.isChecked ? 'line-through text-[#8a8886]' : ''
+                          }`}
+                        >
+                          {s.displayName}
+                        </span>
+                      </div>
+                    ))}
+                    {steps.length > 4 && (
+                      <div className="text-[11px] text-[#8a8886] pl-5">
+                        还有 {steps.length - 4} 个步骤…
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Notes Body Preview */}
+              {hoveredTask.body.trim() && (
+                <div
+                  className={`p-2.5 rounded-lg border text-[12px] leading-relaxed ${
+                    darkMode
+                      ? 'bg-[#1b1a19]/70 border-[#323130] text-[#d2d0ce]'
+                      : 'bg-[#faf9f8] border-[#edebe9] text-[#605e5c]'
+                  }`}
+                >
+                  <div className="text-[11px] text-[#8a8886] mb-1 flex items-center gap-1 font-medium">
+                    <FileText className="w-3 h-3" />
+                    <span>备注</span>
+                  </div>
+                  <div className="line-clamp-4 whitespace-pre-wrap break-words">
+                    {hoveredTask.body.trim()}
+                  </div>
+                </div>
+              )}
+
+              {/* Attachments Preview */}
+              {attachments.length > 0 && (
+                <div
+                  className={`p-2 rounded-lg border space-y-1 ${
+                    darkMode
+                      ? 'bg-[#1b1a19]/70 border-[#323130]'
+                      : 'bg-[#faf9f8] border-[#edebe9]'
+                  }`}
+                >
+                  <div className="text-[11px] text-[#8a8886] flex items-center gap-1 font-medium">
+                    <Paperclip className="w-3 h-3" />
+                    <span>附件（{attachments.length}）</span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {attachments.slice(0, 3).map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 text-[11.5px]"
+                      >
+                        <span className="truncate font-medium">{att.name}</span>
+                        <span className="text-[10.5px] text-[#8a8886] shrink-0">
+                          {formatFileSize(att.size)}
+                        </span>
+                      </div>
+                    ))}
+                    {attachments.length > 3 && (
+                      <div className="text-[11px] text-[#8a8886]">
+                        还有 {attachments.length - 3} 个附件…
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Footer hint */}
+              <div
+                className={`pt-1 border-t text-[10.5px] text-[#8a8886] flex items-center justify-between ${
+                  darkMode ? 'border-[#323130]' : 'border-[#edebe9]'
+                }`}
+              >
+                <span>单击编辑详情 · 右键更多操作</span>
+                <span>拖拽改期</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 };

@@ -68,6 +68,7 @@ interface MainWorkspaceProps {
   suggestionsOpen: boolean;
   addInputRef: React.RefObject<HTMLInputElement | null>;
   onSelectTask: (taskId: string, e: React.MouseEvent, visibleOrderIds: string[]) => void;
+  onVisibleOrderChange?: (ids: string[]) => void;
   onSelectAllTasks: (ids: string[]) => void;
   onClearSelection: () => void;
   onBulkComplete: (ids: string[], completed: boolean) => void;
@@ -123,6 +124,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   suggestionsOpen,
   addInputRef,
   onSelectTask,
+  onVisibleOrderChange,
   onSelectAllTasks,
   onClearSelection,
   onBulkComplete,
@@ -304,6 +306,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       return tasks.filter((t) => t.listId === activeView.id);
     }
 
+    if (activeView.type !== 'smart') {
+      return [];
+    }
+
     switch (activeView.id) {
       case 'myDay':
         return tasks.filter((t) => t.myDayDate === today);
@@ -400,7 +406,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       }));
   }, [activeView, incomplete, lists]);
 
+  const sortedTrash = useMemo(
+    () => [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)),
+    [trash]
+  );
+
   const visibleTaskIds = useMemo(() => {
+    if (activeView.type === 'trash') {
+      return sortedTrash.map((t) => t.id);
+    }
     if (activeView.type === 'smart' && activeView.id === 'planned') {
       const ids = plannedSections.flatMap((s) => s.items.map((t) => t.id));
       if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
@@ -417,7 +431,19 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     const ids = incomplete.map((t) => t.id);
     if (activePrefs.showCompleted) ids.push(...completed.map((t) => t.id));
     return ids;
-  }, [activeView, plannedSections, allListSections, incomplete, completed, activePrefs.showCompleted]);
+  }, [
+    activeView,
+    sortedTrash,
+    plannedSections,
+    allListSections,
+    incomplete,
+    completed,
+    activePrefs.showCompleted,
+  ]);
+
+  useEffect(() => {
+    onVisibleOrderChange?.(visibleTaskIds);
+  }, [visibleTaskIds, onVisibleOrderChange]);
 
   const smartDateMatch = useMemo(() => {
     if (!(settings.smartDateRecognition ?? true) || ignoreSmartDate || draftDueDate) {
@@ -1124,92 +1150,112 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 relative">
-            <button
-              type="button"
-              onClick={() => {
-                onBulkComplete(selectedTaskIds, true);
-                onClearSelection();
-              }}
-              className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer"
-            >
-              完成
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onBulkMyDay(selectedTaskIds, true);
-                onClearSelection();
-              }}
-              className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer"
-            >
-              我的一天
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onBulkImportant(selectedTaskIds, true);
-                onClearSelection();
-              }}
-              className="px-2 py-1 rounded bg-[#d6457b]/12 text-[#d6457b] hover:bg-[#d6457b]/20 cursor-pointer"
-            >
-              重要
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onBulkSetDueDate(selectedTaskIds, today);
-                onClearSelection();
-              }}
-              className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
-            >
-              今天到期
-            </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setBulkMoveOpen((v) => !v)}
-                className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
-              >
-                移动到...
-              </button>
-              {bulkMoveOpen && (
-                <div
-                  className={`absolute right-0 top-7 z-40 w-44 rounded shadow-xl border py-1 max-h-56 overflow-y-auto ${
-                    darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
-                  }`}
+            {activeView.type === 'trash' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRestoreFromTrash?.(selectedTaskIds)}
+                  className="px-2.5 py-1 rounded bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 cursor-pointer flex items-center gap-1"
                 >
-                  {lists.map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => {
-                        onBulkMoveToList(selectedTaskIds, l.id);
-                        setBulkMoveOpen(false);
-                        onClearSelection();
-                      }}
-                      className={`w-full text-left px-3 py-1.5 truncate cursor-pointer ${
-                        darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>批量还原</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPermanentlyDeleteFromTrash?.(selectedTaskIds)}
+                  className="px-2.5 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>彻底删除</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkComplete(selectedTaskIds, true);
+                    onClearSelection();
+                  }}
+                  className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer"
+                >
+                  完成
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkMyDay(selectedTaskIds, true);
+                    onClearSelection();
+                  }}
+                  className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer"
+                >
+                  我的一天
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkImportant(selectedTaskIds, true);
+                    onClearSelection();
+                  }}
+                  className="px-2 py-1 rounded bg-[#d6457b]/12 text-[#d6457b] hover:bg-[#d6457b]/20 cursor-pointer"
+                >
+                  重要
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBulkSetDueDate(selectedTaskIds, today);
+                    onClearSelection();
+                  }}
+                  className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+                >
+                  今天到期
+                </button>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setBulkMoveOpen((v) => !v)}
+                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+                  >
+                    移动到...
+                  </button>
+                  {bulkMoveOpen && (
+                    <div
+                      className={`absolute right-0 top-7 z-40 w-44 rounded shadow-xl border py-1 max-h-56 overflow-y-auto ${
+                        darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
                       }`}
                     >
-                      {l.emoji ? `${l.emoji} ` : ''}
-                      {l.displayName}
-                    </button>
-                  ))}
+                      {lists.map((l) => (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => {
+                            onBulkMoveToList(selectedTaskIds, l.id);
+                            setBulkMoveOpen(false);
+                            onClearSelection();
+                          }}
+                          className={`w-full text-left px-3 py-1.5 truncate cursor-pointer ${
+                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          {l.emoji ? `${l.emoji} ` : ''}
+                          {l.displayName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onBulkDelete(selectedTaskIds);
-                onClearSelection();
-              }}
-              className="px-2 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer"
-            >
-              删除
-            </button>
+                <button
+                  type="button"
+                  onClick={() => onBulkDelete(selectedTaskIds)}
+                  className="px-2 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer"
+                >
+                  删除
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onClearSelection}
@@ -1230,6 +1276,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               ? 'search'
               : activeView.type === 'trash'
               ? 'trash'
+              : activeView.type === 'agent'
+              ? 'agent'
               : `${activeView.type}:${activeView.id}`
           }
           className="space-y-4 animate-view-enter"
@@ -1247,92 +1295,102 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             </div>
           ) : (
             <div className="space-y-2">
-              {[...trash]
-                .sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt))
-                .map((item) => {
-                  const deletedMs = Date.parse(item.deletedAt);
-                  const remainDays =
-                    retentionDays > 0 && !Number.isNaN(deletedMs)
-                      ? Math.max(
-                          0,
-                          Math.ceil(
-                            (deletedMs + retentionDays * 24 * 60 * 60 * 1000 - Date.now()) /
-                              (24 * 60 * 60 * 1000)
-                          )
+              {sortedTrash.map((item) => {
+                const deletedMs = Date.parse(item.deletedAt);
+                const remainDays =
+                  retentionDays > 0 && !Number.isNaN(deletedMs)
+                    ? Math.max(
+                        0,
+                        Math.ceil(
+                          (deletedMs + retentionDays * 24 * 60 * 60 * 1000 - Date.now()) /
+                            (24 * 60 * 60 * 1000)
                         )
-                      : 0;
-                  const deletedStr = Number.isNaN(deletedMs)
-                    ? item.deletedAt
-                    : new Date(deletedMs).toLocaleString('zh-CN', {
-                        month: '2-digit',
-                        day: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
+                      )
+                    : 0;
+                const deletedStr = Number.isNaN(deletedMs)
+                  ? item.deletedAt
+                  : new Date(deletedMs).toLocaleString('zh-CN', {
+                      month: '2-digit',
+                      day: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                const isTrashSelected = selectedTaskIds.includes(item.id);
 
-                  return (
-                    <div
-                      key={item.id}
-                      className={`flex items-center justify-between gap-3 px-4 py-3 rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors ${
-                        darkMode
-                          ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
-                          : 'bg-white border-[#edebe9] text-[#323130]'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className={`text-[14px] font-medium truncate ${
-                            item.status === 'completed' ? 'line-through text-[#8a8886]' : ''
-                          }`}
-                        >
-                          {item.title}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px] text-[#8a8886]">
-                          <span>
-                            原列表：{item.originalListName || listMap.get(item.listId)?.displayName || '任务'}
-                          </span>
-                          <span>删除于 {deletedStr}</span>
-                          {retentionDays > 0 && (
-                            <span
-                              className={
-                                remainDays <= 2 ? 'text-[#d13438] font-medium' : undefined
-                              }
-                            >
-                              {remainDays === 0 ? '即将自动清理' : `${remainDays} 天后自动清理`}
-                            </span>
-                          )}
-                          {item.attachments.length > 0 && (
-                            <span className="inline-flex items-center gap-1">
-                              <Paperclip className="w-3 h-3" />
-                              {item.attachments.length} 个附件
-                            </span>
-                          )}
-                        </div>
+                return (
+                  <div
+                    key={item.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectTask(item.id, e, visibleTaskIds);
+                    }}
+                    className={`group flex items-center justify-between gap-3 px-4 py-3 rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors select-none cursor-pointer ${
+                      isTrashSelected
+                        ? darkMode
+                          ? 'bg-[#2564cf]/25 border-[#78a5f2] text-[#f3f2f1]'
+                          : 'bg-[#deecf9] border-[#2564cf] text-[#323130]'
+                        : darkMode
+                        ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130] text-[#f3f2f1]'
+                        : 'bg-white hover:bg-[#faf9f8] border-[#edebe9] text-[#323130]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`text-[14px] font-medium truncate ${
+                          item.status === 'completed' ? 'line-through text-[#8a8886]' : ''
+                        }`}
+                      >
+                        {item.title}
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRestoreFromTrash?.([item.id])}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 transition-colors cursor-pointer"
-                          title="还原任务及其附件"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>还原</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPermanentlyDeleteFromTrash?.([item.id])}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 transition-colors cursor-pointer"
-                          title="彻底删除任务及对应本地附件"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>彻底删除</span>
-                        </button>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px] text-[#8a8886]">
+                        <span>
+                          原列表：{item.originalListName || listMap.get(item.listId)?.displayName || '任务'}
+                        </span>
+                        <span>删除于 {deletedStr}</span>
+                        {retentionDays > 0 && (
+                          <span
+                            className={
+                              remainDays <= 2 ? 'text-[#d13438] font-medium' : undefined
+                            }
+                          >
+                            {remainDays === 0 ? '即将自动清理' : `${remainDays} 天后自动清理`}
+                          </span>
+                        )}
+                        {item.attachments.length > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Paperclip className="w-3 h-3" />
+                            {item.attachments.length} 个附件
+                          </span>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div
+                      className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onRestoreFromTrash?.([item.id])}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 transition-colors cursor-pointer"
+                        title="还原任务及其附件"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>还原</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPermanentlyDeleteFromTrash?.([item.id])}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 transition-colors cursor-pointer"
+                        title="彻底删除任务及对应本地附件"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>彻底删除</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )
         ) : activeView.type === 'smart' && activeView.id === 'planned' ? (
@@ -1560,7 +1618,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   setNewTitle(e.target.value);
                   setIgnoreSmartDate(false);
                 }}
-                placeholder="添加任务（支持“明天 开会”智能识别日期，Enter 创建）"
+                placeholder="添加任务"
+                title="输入任务标题，支持智能识别日期（如“明天 开会”），按 Enter 创建"
                 className={`flex-1 bg-transparent text-[14px] outline-none ${
                   darkMode
                     ? 'text-white placeholder:text-[#a19f9d]'

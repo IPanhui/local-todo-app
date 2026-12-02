@@ -111,6 +111,10 @@ export function createEmptyDatabase(): TodoDatabase {
       trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: '',
+      aiEnabled: true,
+      agentEngine: 'auto',
+      agentCliOrder: ['codex', 'codebuddy', 'claude', 'dsh', 'antigravity'],
+      agentConfirmMode: 'high-risk',
     },
     smartListPrefs: {
       myDay: { themeId: 'sky', showCompleted: true, sortBy: 'manual', sortDir: 'asc' },
@@ -127,10 +131,9 @@ export function createEmptyDatabase(): TodoDatabase {
 export function normalizeDb(raw: Partial<TodoDatabase>): TodoDatabase {
   const base = createEmptyDatabase();
   return {
-    ...base,
-    ...raw,
-    lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
+    version: typeof raw.version === 'number' ? raw.version : base.version,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
+    lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
     trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...(raw.settings || {}) },
@@ -138,6 +141,7 @@ export function normalizeDb(raw: Partial<TodoDatabase>): TodoDatabase {
       ...base.smartListPrefs,
       ...(raw.smartListPrefs || {}),
     },
+    lastUpdated: typeof raw.lastUpdated === 'string' ? raw.lastUpdated : base.lastUpdated,
   };
 }
 
@@ -269,6 +273,7 @@ export interface CreateTaskInput {
   body?: string;
   note?: string;
   steps?: string[];
+  attachments?: TaskAttachment[];
 }
 
 export function createTaskInDb(
@@ -316,7 +321,7 @@ export function createTaskInDb(
     body: bodyText,
     bodyLastModifiedDateTime: bodyText ? nowIso : null,
     checklistItems,
-    attachments: [],
+    attachments: Array.isArray(input.attachments) ? input.attachments : [],
     order: db.settings.addNewTasksOnTop ? minOrder - 1 : maxOrder + 1,
     createdDateTime: nowIso,
     completedDateTime: null,

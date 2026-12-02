@@ -211,6 +211,7 @@ export function useLocalTodoStore() {
       dueDate?: string | null;
       reminderDateTime?: string | null;
       recurrence?: RecurrencePattern | null;
+      attachments?: TaskAttachment[];
     }): TodoTask | null => {
       const trimmed = params.title.trim();
       if (!trimmed) return null;
@@ -235,7 +236,7 @@ export function useLocalTodoStore() {
           body: '',
           bodyLastModifiedDateTime: null,
           checklistItems: [],
-          attachments: [],
+          attachments: Array.isArray(params.attachments) ? params.attachments : [],
           order: prev.settings.addNewTasksOnTop ? minOrder - 1 : maxOrder + 1,
           createdDateTime: nowIso,
           completedDateTime: null,
@@ -724,6 +725,57 @@ export function useLocalTodoStore() {
     }));
   }, []);
 
+  const reorderGroup = useCallback((groupId: string, direction: 'up' | 'down') => {
+    setDb((prev) => {
+      const idx = prev.groups.findIndex((g) => g.id === groupId);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.groups.length) return prev;
+      const next = [...prev.groups];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return {
+        ...prev,
+        groups: next.map((g, i) => ({ ...g, order: i })),
+      };
+    });
+  }, []);
+
+  const deleteGroupWithLists = useCallback(
+    (groupId: string) => {
+      setDb((prev) => {
+        const targetGroup = prev.groups.find((g) => g.id === groupId);
+        if (!targetGroup) return prev;
+        const removedLists = prev.lists.filter((l) => l.groupId === groupId && !l.isDefault);
+        const removedListMap = new Map(removedLists.map((l) => [l.id, l.displayName]));
+        showUndo(`已删除任务组“${targetGroup.displayName}”`, prev);
+        const retentionDays =
+          typeof prev.settings.trashRetentionDays === 'number'
+            ? prev.settings.trashRetentionDays
+            : 30;
+        const nowIso = new Date().toISOString();
+        const removedTasks = prev.tasks.filter((t) => removedListMap.has(t.listId));
+        const currentTrash = Array.isArray(prev.trash) ? prev.trash : [];
+        const trashedToAdd: TrashedTask[] =
+          retentionDays > 0
+            ? removedTasks.map((t) => ({
+                ...t,
+                deletedAt: nowIso,
+                originalListName: removedListMap.get(t.listId) || targetGroup.displayName,
+              }))
+            : [];
+        return {
+          ...prev,
+          groups: prev.groups.filter((g) => g.id !== groupId),
+          lists: prev.lists.filter((l) => !removedListMap.has(l.id)),
+          tasks: prev.tasks.filter((t) => !removedListMap.has(t.listId)),
+          trash: [...trashedToAdd, ...currentTrash],
+        };
+      });
+    },
+    [showUndo]
+  );
+
   const reorderLists = useCallback((draggedListId: string, targetListId: string) => {
     if (draggedListId === targetListId) return;
     setDb((prev) => {
@@ -934,6 +986,23 @@ export function useLocalTodoStore() {
     saveStatus,
     dbPath,
     undoEntry,
+    refreshFromServer: async () => {
+      try {
+        const res = await fetch('/api/db');
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.dbPath) setDbPath(json.dbPath);
+        if (json.exists && json.data) {
+          const normalized = normalizeDatabase(json.data);
+          skipNextSaveRef.current = true;
+          setDb(normalized);
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+          setSaveStatus('saved');
+        }
+      } catch {
+        // ignore
+      }
+    },
     performUndo,
     dismissUndo,
     addTask,
@@ -972,6 +1041,8 @@ export function useLocalTodoStore() {
     createGroup,
     updateGroup,
     deleteGroup,
+    reorderGroup,
+    deleteGroupWithLists,
     updateSmartListPrefs,
     updateSettings,
     importDatabase,

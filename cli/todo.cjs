@@ -209,7 +209,11 @@ function createEmptyDatabase() {
       compactMode: false,
       trashRetentionDays: 30,
       apiEnabled: true,
-      apiKey: ""
+      apiKey: "",
+      aiEnabled: true,
+      agentEngine: "auto",
+      agentCliOrder: ["codex", "codebuddy", "claude", "dsh", "antigravity"],
+      agentConfirmMode: "high-risk"
     },
     smartListPrefs: {
       myDay: { themeId: "sky", showCompleted: true, sortBy: "manual", sortDir: "asc" },
@@ -225,17 +229,17 @@ function createEmptyDatabase() {
 function normalizeDb(raw) {
   const base = createEmptyDatabase();
   return {
-    ...base,
-    ...raw,
-    lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
+    version: typeof raw.version === "number" ? raw.version : base.version,
     groups: Array.isArray(raw.groups) ? raw.groups : base.groups,
+    lists: Array.isArray(raw.lists) && raw.lists.length > 0 ? raw.lists : base.lists,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : base.tasks,
     trash: Array.isArray(raw.trash) ? raw.trash : [],
     settings: { ...base.settings, ...raw.settings || {} },
     smartListPrefs: {
       ...base.smartListPrefs,
       ...raw.smartListPrefs || {}
-    }
+    },
+    lastUpdated: typeof raw.lastUpdated === "string" ? raw.lastUpdated : base.lastUpdated
   };
 }
 function loadDb(dbFile) {
@@ -359,7 +363,7 @@ function createTaskInDb(db, input) {
     body: bodyText,
     bodyLastModifiedDateTime: bodyText ? nowIso : null,
     checklistItems,
-    attachments: [],
+    attachments: Array.isArray(input.attachments) ? input.attachments : [],
     order: db.settings.addNewTasksOnTop ? minOrder - 1 : maxOrder + 1,
     createdDateTime: nowIso,
     completedDateTime: null

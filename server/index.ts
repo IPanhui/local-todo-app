@@ -28,6 +28,14 @@ import {
   uid,
   updateTaskInDb,
 } from './todo-store.js';
+import {
+  confirmPendingAgentActions,
+  handleAgentChatTurn,
+  loadAgentHistory,
+  saveAgentHistory,
+  scanLocalAgentClis,
+  type AgentServerContext,
+} from './agent-service.js';
 
 const currentDir =
   typeof __dirname !== 'undefined'
@@ -304,6 +312,18 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.post('/api/window/show', (_req, res) => {
+  const showFn = (globalThis as unknown as { __TODO_SHOW_WINDOW__?: () => Promise<boolean> | boolean })
+    .__TODO_SHOW_WINDOW__;
+  if (typeof showFn === 'function') {
+    Promise.resolve(showFn())
+      .then((shown) => res.json({ ok: true, hasElectronWindow: true, shown: Boolean(shown) }))
+      .catch((err) => res.status(500).json({ ok: false, error: (err as Error).message }));
+    return;
+  }
+  res.json({ ok: true, hasElectronWindow: false, shown: false });
+});
+
 // --- Custom Storage Directory Management ---
 app.get('/api/storage', (_req, res) => {
   let attachmentCount = 0;
@@ -470,8 +490,14 @@ app.get('/api/db', (_req, res) => {
 app.put('/api/db', (req, res) => {
   try {
     const payload = req.body;
-    if (!payload || typeof payload !== 'object') {
-      res.status(400).json({ error: '无效的数据格式' });
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload) ||
+      !Array.isArray(payload.lists) ||
+      !Array.isArray(payload.tasks)
+    ) {
+      res.status(400).json({ error: '无效的数据格式：缺少 lists 或 tasks 数组' });
       return;
     }
     const clientId = req.header('X-Client-Id') || undefined;
@@ -1141,6 +1167,162 @@ app.get('/api/wallpapers/:filename', (req, res) => {
     return;
   }
   res.sendFile(target);
+});
+
+// --- Local AI Agent & CLI Bridge API ---
+const agentContext: AgentServerContext = {
+  getStoragePaths: () => storagePaths,
+  readCurrentDb,
+  persistAndBroadcast,
+  reconcileTrashAndAttachments,
+  deleteAttachmentsFromDisk,
+  resolveSafePathInDir,
+  getTrashAttachmentsDir,
+};
+
+app.get('/api/agent/scan-clis', async (_req, res) => {
+  try {
+    const db = readCurrentDb();
+    const clis = await scanLocalAgentClis(db.settings?.agentCliOrder);
+    res.json({ clis, scannedAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ error: `扫描本机 CLI 失败: ${(err as Error).message}` });
+  }
+});
+
+app.get('/api/agent/history', (_req, res) => {
+  try {
+    const conversations = loadAgentHistory(storagePaths.todoDir);
+    res.json({ conversations });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.delete('/api/agent/history/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const history = loadAgentHistory(storagePaths.todoDir);
+    const next = id === 'all' ? [] : history.filter((c) => c.id !== id);
+    saveAgentHistory(storagePaths.todoDir, next);
+    res.json({ ok: true, conversations: next });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/agent/history/batch-delete', (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    const removeSet = new Set(ids);
+    const history = loadAgentHistory(storagePaths.todoDir);
+    const next = history.filter((c) => !removeSet.has(c.id));
+    saveAgentHistory(storagePaths.todoDir, next);
+    res.json({ ok: true, conversations: next });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/agent/chat', async (req, res) => {
+  try {
+    const result = await handleAgentChatTurn(
+      agentContext,
+      {
+        conversationId:
+          typeof req.body?.conversationId === 'string' ? req.body.conversationId : undefined,
+        message: String(req.body?.message || ''),
+        focusedTaskId:
+          typeof req.body?.focusedTaskId === 'string' ? req.body.focusedTaskId : null,
+        includeAttachments: req.body?.includeAttachments !== false,
+        attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : undefined,
+      },
+      () => {}
+    );
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/agent/chat/stream', async (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (event: string, data: unknown) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const result = await handleAgentChatTurn(
+      agentContext,
+      {
+        conversationId:
+          typeof req.body?.conversationId === 'string' ? req.body.conversationId : undefined,
+        message: String(req.body?.message || ''),
+        focusedTaskId:
+          typeof req.body?.focusedTaskId === 'string' ? req.body.focusedTaskId : null,
+        includeAttachments: req.body?.includeAttachments !== false,
+        attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : undefined,
+      },
+      (stage) => sendEvent('progress', { stage })
+    );
+    sendEvent('done', result);
+  } catch (err) {
+    sendEvent('error', { error: (err as Error).message });
+  } finally {
+    res.end();
+  }
+});
+
+app.post('/api/agent/test-api', async (req, res) => {
+  try {
+    const baseUrl = String(req.body?.baseUrl || '').trim();
+    const apiKey = String(req.body?.apiKey || '').trim();
+    const model = String(req.body?.model || '').trim() || 'gpt-4o-mini';
+    if (!baseUrl) {
+      res.status(400).json({ ok: false, error: '请填写 API Base URL' });
+      return;
+    }
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const chatRes = await fetch(`${cleanBase}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: '回复：连接成功' }],
+        max_tokens: 16,
+        temperature: 0,
+      }),
+    });
+    if (!chatRes.ok) {
+      const errText = await chatRes.text();
+      res.status(400).json({ ok: false, error: `HTTP ${chatRes.status}: ${errText.slice(0, 180)}` });
+      return;
+    }
+    res.json({ ok: true, message: `连接成功（模型：${model}）` });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: `连接失败：${(err as Error).message}` });
+  }
+});
+
+app.post('/api/agent/actions/confirm', (req, res) => {
+  try {
+    const result = confirmPendingAgentActions(agentContext, {
+      conversationId: String(req.body?.conversationId || ''),
+      messageId: String(req.body?.messageId || ''),
+      actionIds: Array.isArray(req.body?.actionIds) ? req.body.actionIds.map(String) : undefined,
+      decision: req.body?.decision === 'cancel' ? 'cancel' : 'confirm',
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 });
 
 // Serve built frontend in production / standalone mode

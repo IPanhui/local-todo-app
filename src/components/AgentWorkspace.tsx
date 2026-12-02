@@ -1,0 +1,1360 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bot,
+  Check,
+  CheckCheck,
+  ClipboardCopy,
+  CornerDownLeft,
+  FileText,
+  ListTodo,
+  Loader2,
+  MessageSquare,
+  MessageSquarePlus,
+  Paperclip,
+  RotateCcw,
+  Send,
+  Settings,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  AgentChatMessage,
+  AgentConversation,
+  AgentEngineType,
+  AppSettings,
+  DetectedCliInfo,
+  TaskAttachment,
+  TodoTask,
+} from '../types/todo';
+import { computeNextSelection, formatFileSize } from '../utils/helpers';
+import { normalizeCliOrder, stripMarkdownToPlainText } from '../utils/text';
+import { AgentActionCards } from './AgentActionCards';
+
+interface AgentWorkspaceProps {
+  darkMode: boolean;
+  accentColor: string;
+  settings: AppSettings;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  detectedClis: DetectedCliInfo[];
+  tasks: TodoTask[];
+  focusedTaskId: string | null;
+  onChangeFocusedTaskId: (taskId: string | null) => void;
+  conversations: AgentConversation[];
+  activeConversation: AgentConversation | null;
+  onSelectConversation: (id: string | null) => void;
+  onDeleteConversation: (id: string) => void;
+  onDeleteConversations?: (ids: string[]) => void;
+  sending: boolean;
+  progressStage: string;
+  error: string | null;
+  onSendMessage: (opts: {
+    message: string;
+    conversationId?: string | null;
+    focusedTaskId?: string | null;
+    includeAttachments?: boolean;
+    attachments?: TaskAttachment[];
+  }) => Promise<unknown>;
+  onStopSending: () => void;
+  onConfirmActions: (
+    conversationId: string,
+    messageId: string,
+    decision: 'confirm' | 'cancel',
+    actionIds?: string[]
+  ) => void;
+  onOpenAgentSettings: () => void;
+  onCreateTaskFromText?: (title: string, attachments?: TaskAttachment[]) => void;
+  onNotify?: (message: string) => void;
+  onPreviewAttachment?: (attachment: TaskAttachment) => void;
+}
+
+type AgentContextMenuState =
+  | { kind: 'message'; x: number; y: number; msgIndex: number; msg: AgentChatMessage }
+  | { kind: 'conversation'; x: number; y: number; conv: AgentConversation }
+  | { kind: 'workspace'; x: number; y: number }
+  | null;
+
+const STARTER_CARDS = [
+  {
+    title: '总结我的一天与逾期项',
+    desc: '梳理今日重点与已逾期任务，给出优先行动顺序',
+    prompt: '帮我总结一下「我的一天」和目前已逾期的任务，按轻重缓急给出今日行动建议。',
+  },
+  {
+    title: '整理未排期任务',
+    desc: '查看没有截止日期的待办，并给出合理排期建议',
+    prompt: '查看所有未设置截止日期的未完成任务，给出排期建议并问我是否批量调整。',
+  },
+  {
+    title: '自然语言创建带步骤任务',
+    desc: '一句话创建任务、设截止日期与重点，并自动拆解步骤',
+    prompt: '创建一个明天到期的任务「准备周例会汇报」，标记为重要、加入我的一天，并拆解 3 个执行步骤。',
+  },
+  {
+    title: '全局待办统计与清理建议',
+    desc: '统计各清单未完成数量，识别可归档或合并的任务',
+    prompt: '统计目前各个清单的未完成任务数量、重要事项和回收站情况，给出整理建议。',
+  },
+];
+
+export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
+  darkMode,
+  accentColor,
+  settings,
+  onUpdateSettings,
+  detectedClis,
+  tasks,
+  focusedTaskId,
+  onChangeFocusedTaskId,
+  conversations,
+  activeConversation,
+  onSelectConversation,
+  onDeleteConversation,
+  onDeleteConversations,
+  sending,
+  progressStage,
+  error,
+  onSendMessage,
+  onStopSending,
+  onConfirmActions,
+  onOpenAgentSettings,
+  onCreateTaskFromText,
+  onNotify,
+  onPreviewAttachment,
+}) => {
+  const [input, setInput] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState<TaskAttachment[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [selectedConvIds, setSelectedConvIds] = useState<string[]>([]);
+  const [contextMenu, setContextMenu] = useState<AgentContextMenuState>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileDragDepthRef = useRef(0);
+  const convAnchorIdRef = useRef<string | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    const idSet = new Set(conversations.map((c) => c.id));
+    setSelectedConvIds((prev) => prev.filter((id) => idSet.has(id)));
+  }, [conversations]);
+
+  const handleBulkDeleteConversations = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (onDeleteConversations) {
+      await onDeleteConversations(ids);
+    } else {
+      for (const id of ids) {
+        await onDeleteConversation(id);
+      }
+    }
+    setSelectedConvIds([]);
+    convAnchorIdRef.current = null;
+  };
+
+  useEffect(() => {
+    if (selectedConvIds.length === 0) return;
+    const handleKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSelectedConvIds([]);
+      } else if (e.key === 'Delete') {
+        e.preventDefault();
+        handleBulkDeleteConversations(selectedConvIds);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [selectedConvIds]);
+
+  const activeTasks = useMemo(
+    () => tasks.filter((t) => t.status !== 'completed'),
+    [tasks]
+  );
+
+  const focusedTask = useMemo(
+    () => (focusedTaskId ? tasks.find((t) => t.id === focusedTaskId) || null : null),
+    [focusedTaskId, tasks]
+  );
+
+  useEffect(() => {
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+  }, [activeConversation?.id]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [activeConversation?.messages.length, sending, progressStage]);
+
+  const orderedDetectedClis = useMemo(() => {
+    const order = normalizeCliOrder(settings.agentCliOrder);
+    return [...detectedClis].sort((a, b) => {
+      const ia = order.indexOf(a.engineType);
+      const ib = order.indexOf(b.engineType);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+  }, [detectedClis, settings.agentCliOrder]);
+
+  const resolvedEngineType = useMemo<AgentEngineType>(() => {
+    const engine = settings.agentEngine || 'auto';
+    if (engine !== 'auto') return engine;
+    const firstReady = orderedDetectedClis.find((c) => c.available);
+    return firstReady?.engineType || 'codex';
+  }, [orderedDetectedClis, settings.agentEngine]);
+
+  const activeCliInfo = useMemo(
+    () =>
+      orderedDetectedClis.find(
+        (c) =>
+          c.engineType === resolvedEngineType &&
+          (!settings.agentCliPath || c.executable === settings.agentCliPath)
+      ) || orderedDetectedClis.find((c) => c.engineType === resolvedEngineType),
+    [orderedDetectedClis, resolvedEngineType, settings.agentCliPath]
+  );
+
+  const availableModels = activeCliInfo?.models || [];
+
+  const isImageAttachment = (att: TaskAttachment) =>
+    att.mimeType?.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|bmp)$/i.test(att.name || att.storedName || '');
+
+  const showTempNotice = (msg: string) => {
+    setUploadNotice(msg);
+    window.setTimeout(() => {
+      setUploadNotice((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  };
+
+  const handleFileUpload = (files: FileList | File[] | null) => {
+    const fileList = files ? Array.from(files) : [];
+    if (fileList.length === 0) return;
+
+    const runBatch = async () => {
+      setUploadingFiles(true);
+      setUploadNotice(null);
+      try {
+        const formData = new FormData();
+        formData.append('taskTitle', 'AI助手');
+        formData.append('existingAttachments', '[]');
+        for (const file of fileList) {
+          formData.append('files', file);
+        }
+        const res = await fetch('/api/attachments', {
+          method: 'POST',
+          body: formData,
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as TaskAttachment & {
+          added?: TaskAttachment[];
+        };
+        const added =
+          Array.isArray(data.added) && data.added.length > 0 ? data.added : [data];
+        setPendingAttachments((prev) => [...prev, ...added.filter((a) => a && a.name)]);
+        window.setTimeout(() => inputRef.current?.focus(), 20);
+      } catch {
+        showTempNotice('附件上传失败，请重试');
+        onNotify?.('附件上传失败，请重试');
+      } finally {
+        setUploadingFiles(false);
+      }
+    };
+
+    uploadQueueRef.current = uploadQueueRef.current.then(runBatch, runBatch);
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types || []).includes('Files');
+
+  const handleWorkspaceDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current += 1;
+    setIsFileDragOver(true);
+  };
+
+  const handleWorkspaceDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isFileDragOver) setIsFileDragOver(true);
+  };
+
+  const handleWorkspaceDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+    if (fileDragDepthRef.current === 0) {
+      setIsFileDragOver(false);
+    }
+  };
+
+  const handleWorkspaceDrop = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current = 0;
+    setIsFileDragOver(false);
+
+    const droppedFiles: File[] = [];
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      for (const item of Array.from(e.dataTransfer.items)) {
+        if (item.kind !== 'file') continue;
+        const entry = item.webkitGetAsEntry?.();
+        if (entry?.isDirectory) continue;
+        const file = item.getAsFile();
+        if (file) droppedFiles.push(file);
+      }
+    } else if (e.dataTransfer.files) {
+      droppedFiles.push(...Array.from(e.dataTransfer.files));
+    }
+
+    if (droppedFiles.length === 0) {
+      showTempNotice('暂不支持直接拖入文件夹，请拖拽具体文件');
+      return;
+    }
+
+    handleFileUpload(droppedFiles);
+  };
+
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedFiles: File[] = [];
+    if (e.clipboardData?.files?.length) {
+      pastedFiles.push(...Array.from(e.clipboardData.files));
+    } else if (e.clipboardData?.items?.length) {
+      for (const item of Array.from(e.clipboardData.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) pastedFiles.push(f);
+        }
+      }
+    }
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      handleFileUpload(pastedFiles);
+    }
+  };
+
+  const handleSend = async (customText?: string, customAttachments?: TaskAttachment[]) => {
+    const text = (customText ?? input).trim();
+    const attachmentsToSend = customAttachments ?? (!customText ? pendingAttachments : []);
+    if ((!text && attachmentsToSend.length === 0) || sending || uploadingFiles) return;
+    if (!customText) {
+      setInput('');
+      setPendingAttachments([]);
+    }
+    await onSendMessage({
+      message: text,
+      conversationId: activeConversation?.id || null,
+      focusedTaskId: focusedTask?.id || null,
+      includeAttachments: true,
+      attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined,
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!contextMenu || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const pad = 8;
+    const left = Math.max(pad, Math.min(contextMenu.x, window.innerWidth - rect.width - pad));
+    const top = Math.max(pad, Math.min(contextMenu.y, window.innerHeight - rect.height - pad));
+    setMenuPos({ left, top });
+  }, [contextMenu]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setContextMenu(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    const handleResize = () => setContextMenu(null);
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [contextMenu]);
+
+  const copyText = (text: string, toastMsg: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    onNotify?.(toastMsg);
+  };
+
+  const getResendPromptForMessage = (msgIndex: number, msg: AgentChatMessage): string | null => {
+    if (msg.role === 'user') return msg.content.trim() || null;
+    const msgs = activeConversation?.messages || [];
+    for (let i = msgIndex - 1; i >= 0; i -= 1) {
+      if (msgs[i].role === 'user' && msgs[i].content.trim()) {
+        return msgs[i].content.trim();
+      }
+    }
+    return null;
+  };
+
+  const getAttachmentsForMessage = (
+    msgIndex: number,
+    msg: AgentChatMessage
+  ): TaskAttachment[] => {
+    if (msg.attachments && msg.attachments.length > 0) return msg.attachments;
+    const msgs = activeConversation?.messages || [];
+    for (let i = msgIndex - 1; i >= 0; i -= 1) {
+      const candidate = msgs[i];
+      if (candidate.role === 'user') {
+        return candidate.attachments && candidate.attachments.length > 0
+          ? candidate.attachments
+          : [];
+      }
+    }
+    return [];
+  };
+
+  const createTaskTitleFromContent = (content: string): string => {
+    const cleaned = content
+      .replace(/```[\s\S]*?```/g, ' ')
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-*#>\d.\s]+/, '').trim())
+      .find(Boolean);
+    return (cleaned || content.trim()).slice(0, 80);
+  };
+
+  const exportConversationAsMarkdown = (conv: AgentConversation): string => {
+    const header = `${conv.title}\n`;
+    const body = conv.messages
+      .map(
+        (m) =>
+          `${m.role === 'user' ? '我' : m.engineLabel || 'AI 助手'}：\n${
+            m.role === 'assistant' ? stripMarkdownToPlainText(m.content) : m.content
+          }`
+      )
+      .join('\n\n----------------\n\n');
+    return `${header}\n${body}`.trim();
+  };
+
+  return (
+    <main
+      onDragEnter={handleWorkspaceDragEnter}
+      onDragOver={handleWorkspaceDragOver}
+      onDragLeave={handleWorkspaceDragLeave}
+      onDrop={handleWorkspaceDrop}
+      className={`relative flex-1 min-w-0 h-full flex flex-col overflow-hidden ${
+        darkMode ? 'bg-[#1b1a19] text-[#f3f2f1]' : 'bg-[#faf9f8] text-[#323130]'
+      }`}
+    >
+      {isFileDragOver && (
+        <div className="absolute inset-0 z-40 pointer-events-none flex items-center justify-center bg-[#2564cf]/12 backdrop-blur-[2px] border-2 border-dashed border-[#2564cf] m-3 rounded-2xl">
+          <div
+            className={`px-6 py-4 rounded-2xl border shadow-xl flex items-center gap-3 ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+                : 'bg-white border-[#edebe9] text-[#323130]'
+            }`}
+          >
+            <Upload className="w-6 h-6 text-[#2564cf] animate-bounce shrink-0" />
+            <div>
+              <div className="text-[14px] font-semibold">松开即可添加附件到 AI 助手</div>
+              <div className="text-[12px] text-[#8a8886]">
+                支持拖拽文档（PDF / Word / Excel / Markdown / 代码）与图片
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Top Header */}
+      <div
+        className={`px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+          darkMode ? 'bg-[#201f1e] border-[#323130]' : 'bg-white border-[#edebe9]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white shadow-xs shrink-0"
+            style={{ backgroundColor: accentColor }}
+          >
+            <Bot className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[17px] font-semibold leading-tight tracking-tight">AI 助手</h1>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            value={settings.agentEngine || 'auto'}
+            onChange={(e) => {
+              const nextEngine = e.target.value as AgentEngineType;
+              const cli = detectedClis.find((c) => c.engineType === nextEngine);
+              onUpdateSettings({
+                agentEngine: nextEngine,
+                agentCliPath: cli?.executable || settings.agentCliPath,
+                agentModel: '',
+              });
+            }}
+            title="切换驱动方式（本地 CLI 或 API Key）"
+            className={`px-2.5 py-1.5 rounded-md border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39] text-[#e1dfdd] hover:border-[#605e5c]'
+                : 'bg-[#faf9f8] border-[#e1dfdd] text-[#323130] hover:border-[#c8c6c4]'
+            }`}
+          >
+            <option value="auto">
+              自动 CLI（{activeCliInfo?.name || '优先本地 CLI'}）
+            </option>
+            {orderedDetectedClis.map((cli) => (
+              <option key={cli.id} value={cli.engineType}>
+                {cli.name}
+              </option>
+            ))}
+            <option value="openai-api">API Key 接口</option>
+          </select>
+
+          {settings.agentEngine !== 'openai-api' && availableModels.length > 0 && (
+            <select
+              value={settings.agentModel || ''}
+              onChange={(e) => onUpdateSettings({ agentModel: e.target.value })}
+              title="选择当前 CLI 使用的模型"
+              className={`max-w-[180px] px-2.5 py-1.5 rounded-md border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
+                darkMode
+                  ? 'bg-[#252423] border-[#3b3a39] text-[#78a5f2]'
+                  : 'bg-[#faf9f8] border-[#e1dfdd] text-[#2564cf]'
+              }`}
+            >
+              <option value="">默认 ({availableModels[0]})</option>
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenAgentSettings}
+            title="AI 助手与 API Key 设置"
+            className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39] hover:bg-[#323130]'
+                : 'bg-[#faf9f8] border-[#e1dfdd] hover:bg-[#f3f2f1]'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Body: Left History Column + Main Chat Column */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Conversation History Sidebar */}
+        <aside
+          className={`hidden md:flex w-[228px] shrink-0 border-r flex-col ${
+            darkMode ? 'bg-[#201f1e]/80 border-[#323130]' : 'bg-[#f5f5f4]/80 border-[#edebe9]'
+          }`}
+        >
+          <div className="p-2.5 border-b border-[#edebe9] dark:border-[#323130]">
+            <button
+              type="button"
+              onClick={() => onSelectConversation(null)}
+              className="w-full py-1.5 px-3 rounded-md text-[12.5px] font-medium text-white flex items-center justify-center gap-1.5 hover:opacity-92 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
+              style={{ backgroundColor: accentColor }}
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>新对话</span>
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+            <div className="flex items-center justify-between gap-1 px-2 py-1 text-[11px] font-semibold text-[#8a8886]">
+              <span>
+                {selectedConvIds.length > 0
+                  ? `已选 ${selectedConvIds.length} / ${conversations.length}`
+                  : `历史会话（${conversations.length}）`}
+              </span>
+              {conversations.length > 0 && (
+                <div className="flex items-center gap-2">
+                  {selectedConvIds.length > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedConvIds(
+                            selectedConvIds.length === conversations.length
+                              ? []
+                              : conversations.map((c) => c.id)
+                          )
+                        }
+                        className="text-[#2564cf] dark:text-[#78a5f2] hover:underline cursor-pointer"
+                      >
+                        {selectedConvIds.length === conversations.length ? '取消' : '全选'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBulkDeleteConversations(selectedConvIds)}
+                        className="text-[#d13438] hover:underline cursor-pointer"
+                      >
+                        删除
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteConversation('all')}
+                      className="hover:text-[#d13438] cursor-pointer"
+                    >
+                      清空
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {conversations.length === 0 ? (
+              <div className="text-[12px] text-[#8a8886] text-center py-8 px-3">
+                暂无对话记录，在右侧输入问题即可开始
+              </div>
+            ) : (
+              conversations.map((conv) => {
+                const isActive = conv.id === activeConversation?.id;
+                const isConvSelected = selectedConvIds.includes(conv.id);
+                const hasPending = conv.messages.some((m) =>
+                  m.actions?.some((a) => a.status === 'pending')
+                );
+                const convOrderIds = conversations.map((c) => c.id);
+                const handleConvClick = (e: React.MouseEvent, forceToggle = false) => {
+                  const { mode, nextSelectedIds, nextAnchorId } = computeNextSelection({
+                    clickedId: conv.id,
+                    orderedIds: convOrderIds,
+                    currentSelectedIds: selectedConvIds,
+                    anchorId: convAnchorIdRef.current || activeConversation?.id || null,
+                    shiftKey: e.shiftKey,
+                    ctrlOrMetaKey: forceToggle || e.ctrlKey || e.metaKey,
+                  });
+                  convAnchorIdRef.current = nextAnchorId;
+                  if (mode === 'range' || mode === 'toggle') {
+                    setSelectedConvIds(nextSelectedIds);
+                    return;
+                  }
+                  setSelectedConvIds([]);
+                  onSelectConversation(conv.id);
+                };
+                return (
+                  <div
+                    key={conv.id}
+                    onClick={(e) => handleConvClick(e, false)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setContextMenu({
+                        kind: 'conversation',
+                        x: e.clientX,
+                        y: e.clientY,
+                        conv,
+                      });
+                    }}
+                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg cursor-pointer select-none transition-colors border ${
+                      isConvSelected
+                        ? darkMode
+                          ? 'bg-[#2564cf]/25 border-[#78a5f2] text-white'
+                          : 'bg-[#deecf9] border-[#2564cf] text-[#323130]'
+                        : isActive
+                        ? darkMode
+                          ? 'bg-[#323130] border-transparent text-white'
+                          : 'bg-[#eff6fc] border-transparent text-[#2564cf]'
+                        : darkMode
+                        ? 'hover:bg-[#292827] border-transparent text-[#e1dfdd]'
+                        : 'hover:bg-[#f3f2f1] border-transparent text-[#323130]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-medium truncate flex items-center gap-1.5">
+                        <span className="truncate">{conv.title}</span>
+                        {hasPending && (
+                          <span className="w-2 h-2 rounded-full bg-[#d13438] shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#8a8886] truncate">
+                        {conv.messages.length} 条 ·{' '}
+                        {new Date(conv.updatedAt).toLocaleString('zh-CN', {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteConversation(conv.id);
+                      }}
+                      title="删除会话"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Main Chat Area */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Mobile top actions bar */}
+          <div className="md:hidden px-4 py-2 border-b border-[#edebe9] dark:border-[#323130] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectConversation(null)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[12px] text-white cursor-pointer"
+              style={{ backgroundColor: accentColor }}
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>新对话</span>
+            </button>
+            {conversations.length > 0 && (
+              <select
+                value={activeConversation?.id || ''}
+                onChange={(e) => onSelectConversation(e.target.value || null)}
+                className={`max-w-[60%] px-2 py-1 rounded border text-[12px] ${
+                  darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-white border-[#c8c6c4]'
+                }`}
+              >
+                <option value="">新对话</option>
+                {conversations.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {/* Messages Scroll Area */}
+          <div
+            ref={scrollRef}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu({ kind: 'workspace', x: e.clientX, y: e.clientY });
+            }}
+            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-5"
+          >
+            <div className="max-w-[760px] mx-auto space-y-4">
+              {(!activeConversation || activeConversation.messages.length === 0) && !sending ? (
+                <div className="py-5 space-y-5">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 mt-0.5 shadow-xs"
+                      style={{ backgroundColor: accentColor }}
+                    >
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div
+                      className={`px-4 py-3 rounded-xl border text-[13.5px] leading-[1.65] ${
+                        darkMode
+                          ? 'bg-[#252423] border-[#323130]'
+                          : 'bg-white border-[#edebe9] shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
+                      }`}
+                    >
+                      你好！我是 Microsoft To Do 的 AI 任务助手。你可以直接提问、整理待办、拆解步骤，或拖拽文件让我帮你分析并创建任务。
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {STARTER_CARDS.map((card) => (
+                      <button
+                        key={card.title}
+                        type="button"
+                        onClick={() => handleSend(card.prompt)}
+                        className={`text-left px-4 py-3.5 rounded-lg border transition-all duration-150 cursor-pointer hover:-translate-y-[1px] ${
+                          darkMode
+                            ? 'bg-[#252423] border-[#323130] hover:border-[#605e5c] hover:bg-[#292827]'
+                            : 'bg-white border-[#edebe9] hover:border-[#c8c6c4] hover:shadow-[0_2px_8px_rgba(0,0,0,0.05)]'
+                        }`}
+                      >
+                        <div className="text-[13px] font-semibold">{card.title}</div>
+                        <div className="text-[12px] text-[#8a8886] mt-1 leading-relaxed">
+                          {card.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                activeConversation?.messages.map((msg, msgIndex) => (
+                  <div
+                    key={msg.id}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setContextMenu({
+                        kind: 'message',
+                        x: e.clientX,
+                        y: e.clientY,
+                        msgIndex,
+                        msg,
+                      });
+                    }}
+                    className={`flex flex-col ${
+                      msg.role === 'user' ? 'items-end' : 'items-start'
+                    }`}
+                  >
+                    {msg.role === 'user' ? (
+                      <div className="max-w-[80%] space-y-1.5">
+                        {msg.taskTitleContext && (
+                          <div className="text-[11px] text-[#8a8886] text-right">
+                            关联任务：{msg.taskTitleContext}
+                          </div>
+                        )}
+                        {msg.attachments && msg.attachments.length > 0 && (
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {msg.attachments.map((att) => (
+                              <button
+                                key={att.id}
+                                type="button"
+                                onClick={() => {
+                                  if (onPreviewAttachment) {
+                                    onPreviewAttachment(att);
+                                  } else if (att.url) {
+                                    window.open(att.url, '_blank');
+                                  }
+                                }}
+                                title={`点击预览 ${att.name}`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] cursor-pointer transition-colors ${
+                                  darkMode
+                                    ? 'bg-[#252423] border-[#3b3a39] text-[#e1dfdd] hover:bg-[#323130]'
+                                    : 'bg-white border-[#edebe9] text-[#323130] hover:bg-[#f3f2f1]'
+                                }`}
+                              >
+                                {isImageAttachment(att) && att.url ? (
+                                  <img
+                                    src={att.url}
+                                    alt={att.name}
+                                    className="w-4 h-4 rounded object-cover shrink-0"
+                                  />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5 text-[#2564cf] shrink-0" />
+                                )}
+                                <span className="max-w-[160px] truncate font-medium">
+                                  {att.name}
+                                </span>
+                                <span className="text-[10.5px] text-[#8a8886]">
+                                  {formatFileSize(att.size)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div
+                          className="px-4 py-2.5 rounded-xl rounded-tr-[4px] text-[13.5px] text-white leading-[1.6] whitespace-pre-wrap break-words shadow-[0_1px_4px_rgba(37,100,207,0.16)]"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {msg.content}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="max-w-[90%] w-full space-y-1">
+                        <div
+                          className={`px-4 py-3 rounded-xl rounded-tl-[4px] border text-[13.5px] leading-[1.68] whitespace-pre-wrap break-words ${
+                            darkMode
+                              ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
+                              : 'bg-white border-[#edebe9] text-[#323130] shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
+                          }`}
+                        >
+                          {stripMarkdownToPlainText(msg.content)}
+                          <AgentActionCards
+                            actions={msg.actions}
+                            conversationId={activeConversation.id}
+                            messageId={msg.id}
+                            darkMode={darkMode}
+                            onConfirm={onConfirmActions}
+                          />
+                        </div>
+                        {msg.engineLabel && (
+                          <div className="text-[11px] text-[#8a8886] px-1">
+                            {msg.engineLabel}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+
+              {sending && (
+                <div className="flex items-center gap-2 text-[13px] text-[#8a8886] px-2 py-2">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#2564cf]" />
+                  <span>{progressStage || '正在思考与调用工具…'}</span>
+                </div>
+              )}
+
+              {error && (
+                <div className="text-[13px] px-4 py-2.5 rounded-xl bg-red-500/12 border border-red-500/25 text-red-600 dark:text-red-400">
+                  {error}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Composer */}
+          <div
+            className={`px-4 sm:px-8 py-3.5 border-t shrink-0 ${
+              darkMode ? 'bg-[#201f1e] border-[#323130]' : 'bg-[#faf9f8] border-[#edebe9]'
+            }`}
+          >
+            <div
+              className={`max-w-[760px] mx-auto rounded-xl border px-3.5 py-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-colors ${
+                darkMode
+                  ? 'bg-[#1b1a19] border-[#3b3a39] focus-within:border-[#78a5f2]'
+                  : 'bg-white border-[#e1dfdd] focus-within:border-[#2564cf]'
+              }`}
+            >
+              {(pendingAttachments.length > 0 || uploadNotice) && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-1.5 border-b border-[#edebe9] dark:border-[#323130]">
+                  {pendingAttachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-md border text-[11.5px] ${
+                        darkMode
+                          ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-[#faf9f8] border-[#e1dfdd] text-[#323130]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onPreviewAttachment) {
+                            onPreviewAttachment(att);
+                          } else if (att.url) {
+                            window.open(att.url, '_blank');
+                          }
+                        }}
+                        title={`点击预览 ${att.name}`}
+                        className="inline-flex items-center gap-1.5 cursor-pointer hover:underline"
+                      >
+                        {isImageAttachment(att) && att.url ? (
+                          <img
+                            src={att.url}
+                            alt={att.name}
+                            className="w-4 h-4 rounded object-cover shrink-0"
+                          />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5 text-[#2564cf] shrink-0" />
+                        )}
+                        <span className="max-w-[160px] truncate font-medium">
+                          {att.name}
+                        </span>
+                        <span className="text-[10.5px] text-[#8a8886]">
+                          {formatFileSize(att.size)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingAttachments((prev) =>
+                            prev.filter((item) => item.id !== att.id)
+                          )
+                        }
+                        title="移除该附件"
+                        className="p-0.5 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {uploadNotice && (
+                    <span className="text-[11.5px] text-[#d13438] px-1">
+                      {uploadNotice}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onPaste={handleComposerPaste}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder="输入指令，或拖拽 / 粘贴文件添加附件…"
+                className="w-full max-h-[140px] resize-none bg-transparent text-[13.5px] outline-none leading-relaxed placeholder:text-[#8a8886]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-[#f3f2f1] dark:border-[#292827]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      handleFileUpload(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingFiles}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="添加附件（支持多选、拖拽或粘贴）"
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] transition-colors cursor-pointer disabled:opacity-50 ${
+                      darkMode
+                        ? 'text-[#d2d0ce] hover:bg-[#323130]'
+                        : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                    }`}
+                  >
+                    {uploadingFiles ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2564cf]" />
+                    ) : (
+                      <Paperclip className="w-3.5 h-3.5" />
+                    )}
+                    <span>{uploadingFiles ? '上传中…' : '附件'}</span>
+                  </button>
+
+                  <select
+                    value={focusedTask?.id || ''}
+                    onChange={(e) => onChangeFocusedTaskId(e.target.value || null)}
+                    title="附带焦点任务上下文（可选）"
+                    className={`max-w-[200px] px-2 py-1 rounded-md text-[12px] outline-none cursor-pointer transition-colors ${
+                      focusedTask
+                        ? darkMode
+                          ? 'bg-[#2564cf]/20 text-[#78a5f2]'
+                          : 'bg-[#eff6fc] text-[#2564cf]'
+                        : darkMode
+                        ? 'bg-transparent text-[#8a8886] hover:bg-[#323130]'
+                        : 'bg-transparent text-[#605e5c] hover:bg-[#f3f2f1]'
+                    }`}
+                  >
+                    <option value="">关联任务（可选）</option>
+                    {activeTasks.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  {focusedTask && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeFocusedTaskId(null)}
+                      title="清除关联任务"
+                      className="p-0.5 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {sending ? (
+                  <button
+                    type="button"
+                    onClick={onStopSending}
+                    title="停止生成"
+                    className="px-3 py-1.5 rounded-lg bg-[#d13438] text-white text-[12.5px] font-medium hover:bg-[#b0262a] flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>停止</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSend()}
+                    disabled={(!input.trim() && pendingAttachments.length === 0) || uploadingFiles}
+                    title="发送指令 (Enter)"
+                    className="px-3.5 py-1.5 rounded-lg text-white text-[12.5px] font-medium disabled:opacity-40 cursor-pointer disabled:cursor-default transition-all active:scale-95 flex items-center gap-1.5 shrink-0"
+                    style={{ backgroundColor: accentColor }}
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>发送</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {contextMenu && (
+        <div
+          ref={menuRef}
+          style={{ left: menuPos.left, top: menuPos.top }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          className={`fixed z-50 w-[232px] py-1 rounded-[4px] border shadow-2xl select-none text-[13px] ${
+            darkMode
+              ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+              : 'bg-white border-[#e1dfdd] text-[#323130]'
+          }`}
+        >
+          {(() => {
+            const itemCls = `w-full px-3 py-1.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+              darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+            }`;
+            const dividerCls = `my-1 border-t ${
+              darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+            }`;
+
+            if (contextMenu.kind === 'message') {
+              const { msg, msgIndex } = contextMenu;
+              const displayContent =
+                msg.role === 'assistant' ? stripMarkdownToPlainText(msg.content) : msg.content;
+              const resendPrompt = getResendPromptForMessage(msgIndex, msg);
+              const msgAttachments = getAttachmentsForMessage(msgIndex, msg);
+              const pendingActions =
+                msg.actions?.filter((a) => a.status === 'pending') || [];
+
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copyText(displayContent, '已复制消息内容');
+                      setContextMenu(null);
+                    }}
+                    className={itemCls}
+                  >
+                    <ClipboardCopy className="w-4 h-4 text-[#8a8886] shrink-0" />
+                    <span>复制消息内容</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snippet = displayContent.trim().slice(0, 180);
+                      setInput((prev) =>
+                        prev.trim()
+                          ? `${prev.trim()}\n> ${snippet}\n`
+                          : `针对上述内容「${snippet}」，请进一步说明：`
+                      );
+                      setContextMenu(null);
+                      window.setTimeout(() => inputRef.current?.focus(), 20);
+                    }}
+                    className={itemCls}
+                  >
+                    <CornerDownLeft className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2] shrink-0" />
+                    <span>引用此内容继续追问</span>
+                  </button>
+                  {resendPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        handleSend(
+                          resendPrompt,
+                          msgAttachments.length > 0 ? msgAttachments : undefined
+                        );
+                      }}
+                      className={itemCls}
+                    >
+                      <RotateCcw className="w-4 h-4 text-[#107c41] shrink-0" />
+                      <span>
+                        {msg.role === 'user' ? '重新发送该指令' : '重新生成该回复'}
+                      </span>
+                    </button>
+                  )}
+                  {onCreateTaskFromText && msg.content.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const title = createTaskTitleFromContent(msg.content);
+                        if (title) {
+                          onCreateTaskFromText(
+                            title,
+                            msgAttachments.length > 0 ? msgAttachments : undefined
+                          );
+                        }
+                        setContextMenu(null);
+                      }}
+                      className={itemCls}
+                    >
+                      <ListTodo className="w-4 h-4 text-[#ca5010] shrink-0" />
+                      <span>
+                        {msgAttachments.length > 0
+                          ? `生成待办任务（含 ${msgAttachments.length} 个附件）`
+                          : '生成待办任务'}
+                      </span>
+                    </button>
+                  )}
+                  {pendingActions.length > 0 && activeConversation && (
+                    <>
+                      <div className={dividerCls} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onConfirmActions(
+                            activeConversation.id,
+                            msg.id,
+                            'confirm'
+                          );
+                          setContextMenu(null);
+                        }}
+                        className={itemCls}
+                      >
+                        <CheckCheck className="w-4 h-4 text-[#107c41] shrink-0" />
+                        <span>确认全部待定变更 ({pendingActions.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onConfirmActions(
+                            activeConversation.id,
+                            msg.id,
+                            'cancel'
+                          );
+                          setContextMenu(null);
+                        }}
+                        className={`${itemCls} !text-[#d13438]`}
+                      >
+                        <X className="w-4 h-4 shrink-0" />
+                        <span>取消全部待定变更</span>
+                      </button>
+                    </>
+                  )}
+                </>
+              );
+            }
+
+            if (contextMenu.kind === 'conversation') {
+              const { conv } = contextMenu;
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectConversation(conv.id);
+                      setContextMenu(null);
+                    }}
+                    className={itemCls}
+                  >
+                    <MessageSquare className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2] shrink-0" />
+                    <span>打开该会话</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copyText(
+                        exportConversationAsMarkdown(conv),
+                        '已复制对话 Markdown'
+                      );
+                      setContextMenu(null);
+                    }}
+                    className={itemCls}
+                  >
+                    <ClipboardCopy className="w-4 h-4 text-[#8a8886] shrink-0" />
+                    <span>复制对话为 Markdown</span>
+                  </button>
+                  <div className={dividerCls} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteConversation(conv.id);
+                      setContextMenu(null);
+                    }}
+                    className={`${itemCls} !text-[#d13438]`}
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>删除该会话</span>
+                  </button>
+                </>
+              );
+            }
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    handleSend(STARTER_CARDS[0].prompt);
+                  }}
+                  className={itemCls}
+                >
+                  <Sparkles className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2] shrink-0" />
+                  <span>总结我的一天与逾期项</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    handleSend(STARTER_CARDS[1].prompt);
+                  }}
+                  className={itemCls}
+                >
+                  <ListTodo className="w-4 h-4 text-[#107c41] shrink-0" />
+                  <span>整理未排期任务</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    handleSend(STARTER_CARDS[3].prompt);
+                  }}
+                  className={itemCls}
+                >
+                  <Check className="w-4 h-4 text-[#ca5010] shrink-0" />
+                  <span>待办统计与清理建议</span>
+                </button>
+                <div className={dividerCls} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectConversation(null);
+                    setContextMenu(null);
+                    window.setTimeout(() => inputRef.current?.focus(), 20);
+                  }}
+                  className={itemCls}
+                >
+                  <MessageSquarePlus className="w-4 h-4 text-[#8a8886] shrink-0" />
+                  <span>开启新对话</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    onOpenAgentSettings();
+                  }}
+                  className={itemCls}
+                >
+                  <Settings className="w-4 h-4 text-[#8a8886] shrink-0" />
+                  <span>切换 CLI / 模型设置</span>
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
+    </main>
+  );
+};

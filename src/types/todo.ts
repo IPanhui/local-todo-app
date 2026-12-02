@@ -99,6 +99,67 @@ export interface ListGroup {
 
 export type SortField = 'manual' | 'importance' | 'dueDate' | 'myDay' | 'title' | 'createdDateTime';
 
+export type AgentEngineType =
+  | 'auto'
+  | 'codex'
+  | 'claude'
+  | 'antigravity'
+  | 'codebuddy'
+  | 'dsh'
+  | 'openai-api'
+  | 'custom-cli'
+  | 'doubao'
+  | 'ollama'
+  | 'gemini'
+  | 'trae';
+
+export type AgentConfirmMode = 'high-risk' | 'always' | 'never';
+
+export interface DetectedCliInfo {
+  id: string;
+  name: string;
+  engineType: AgentEngineType;
+  executable: string;
+  version?: string;
+  available: boolean;
+  supportsNativeTools?: boolean;
+  category?: 'chat-agent' | 'ecosystem';
+  models?: string[];
+  detail?: string;
+}
+
+export interface AgentProposedAction {
+  id: string;
+  type: string;
+  summary: string;
+  highRisk: boolean;
+  params: Record<string, unknown>;
+  status?: 'pending' | 'executed' | 'rejected' | 'failed';
+  resultText?: string;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  engineLabel?: string;
+  taskIdContext?: string | null;
+  taskTitleContext?: string | null;
+  attachments?: TaskAttachment[];
+  actions?: AgentProposedAction[];
+  error?: string;
+}
+
+export interface AgentConversation {
+  id: string;
+  title: string;
+  taskId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: AgentChatMessage[];
+}
+
 export interface AppSettings {
   darkMode: boolean;
   completionSound: boolean;
@@ -114,6 +175,15 @@ export interface AppSettings {
   trashRetentionDays: number;
   apiEnabled: boolean;
   apiKey: string;
+  aiEnabled?: boolean;
+  agentEngine?: AgentEngineType;
+  agentCliOrder?: AgentEngineType[];
+  agentCliPath?: string;
+  agentModel?: string;
+  agentApiBaseUrl?: string;
+  agentApiKey?: string;
+  agentConfirmMode?: AgentConfirmMode;
+  agentSystemPrompt?: string;
 }
 
 export interface TodoDatabase {

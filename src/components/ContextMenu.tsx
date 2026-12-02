@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   Bell,
+  Bot,
   Calendar,
   CalendarDays,
   CalendarX2,
@@ -17,8 +18,11 @@ import {
   Edit3,
   ExternalLink,
   FolderInput,
+  FolderMinus,
+  FolderPlus,
   Repeat,
   Smile,
+  Sparkles,
   Star,
   Sun,
   Tag,
@@ -42,6 +46,7 @@ import { CATEGORY_STYLES } from '../utils/themes';
 export type ContextMenuState =
   | { kind: 'task'; x: number; y: number; task: TodoTask }
   | { kind: 'list'; x: number; y: number; list: TodoList }
+  | { kind: 'group'; x: number; y: number; group: ListGroup }
   | { kind: 'step'; x: number; y: number; task: TodoTask; step: ChecklistItem }
   | null;
 
@@ -53,6 +58,7 @@ type SubMenuId =
   | 'move'
   | 'copyTo'
   | 'moveGroup'
+  | 'ai'
   | null;
 
 interface ContextMenuProps {
@@ -74,6 +80,10 @@ interface ContextMenuProps {
   onDuplicateTask: (taskId: string) => void;
   onOpenTaskList: (listId: string, taskId: string) => void;
   onCopyTaskText: (task: TodoTask) => void;
+  onAiTaskAction?: (
+    task: TodoTask,
+    action: 'steps' | 'summarize' | 'schedule' | 'chat'
+  ) => void;
   onDeleteTask: (taskId: string) => void;
   // List actions
   onRenameList: (list: TodoList) => void;
@@ -81,6 +91,13 @@ interface ContextMenuProps {
   onDuplicateList: (listId: string) => void;
   onMoveListToGroup: (listId: string, groupId: string | null) => void;
   onDeleteList: (listId: string) => void;
+  // Group actions
+  onRenameGroup?: (group: ListGroup) => void;
+  onCreateListInGroup?: (groupId: string) => void;
+  onToggleGroupExpand?: (groupId: string) => void;
+  onMoveGroup?: (groupId: string, direction: 'up' | 'down') => void;
+  onUngroupLists?: (groupId: string) => void;
+  onDeleteGroupWithLists?: (groupId: string) => void;
   // Step (subtask) actions
   onToggleStep?: (taskId: string, stepId: string) => void;
   onPromoteStep?: (taskId: string, stepId: string) => void;
@@ -108,12 +125,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDuplicateTask,
   onOpenTaskList,
   onCopyTaskText,
+  onAiTaskAction,
   onDeleteTask,
   onRenameList,
   onPickListEmoji,
   onDuplicateList,
   onMoveListToGroup,
   onDeleteList,
+  onRenameGroup,
+  onCreateListInGroup,
+  onToggleGroupExpand,
+  onMoveGroup,
+  onUngroupLists,
+  onDeleteGroupWithLists,
   onToggleStep,
   onPromoteStep,
   onMoveStep,
@@ -138,6 +162,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           ? menu.task.id
           : menu.kind === 'step'
           ? `${menu.task.id}:${menu.step.id}`
+          : menu.kind === 'group'
+          ? menu.group.id
           : menu.list.id
       }:${menu.x}:${menu.y}`
     : '';
@@ -660,6 +686,73 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <span>复制任务内容</span>
         </button>
 
+        {/* 11.5 AI Assistant Submenu */}
+        {onAiTaskAction && (
+          <div className="relative" onMouseEnter={() => setOpenSub('ai')}>
+            <button
+              type="button"
+              onClick={() => setOpenSub(openSub === 'ai' ? null : 'ai')}
+              className={subTriggerCls}
+            >
+              <span className="flex items-center gap-2.5">
+                <Bot className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2]" />
+                <span>AI 助手处理...</span>
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+            </button>
+
+            {openSub === 'ai' && (
+              <div className={subPanelCls}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAiTaskAction(task, 'steps');
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <Sparkles className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2] shrink-0" />
+                  <span>AI 拆解执行步骤</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAiTaskAction(task, 'summarize');
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <ClipboardCopy className="w-4 h-4 text-[#107c41] shrink-0" />
+                  <span>AI 解读备注与附件</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAiTaskAction(task, 'schedule');
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <Calendar className="w-4 h-4 text-[#ca5010] shrink-0" />
+                  <span>AI 优化排期与提醒</span>
+                </button>
+                <div className={dividerCls} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAiTaskAction(task, 'chat');
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <Bot className="w-4 h-4 text-[#8a8886] shrink-0" />
+                  <span>在 AI 助手中对话</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className={dividerCls} />
 
         {/* 12. Delete */}
@@ -786,6 +879,125 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         >
           <Trash2 className="w-4 h-4" />
           <span>删除步骤</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (menu.kind === 'group') {
+    const { group } = menu;
+    const groupIdx = groups.findIndex((g) => g.id === group.id);
+    const canMoveUp = groupIdx > 0;
+    const canMoveDown = groupIdx !== -1 && groupIdx < groups.length - 1;
+    const groupListCount = lists.filter((l) => l.groupId === group.id).length;
+
+    return (
+      <div
+        ref={menuRef}
+        className={panelCls}
+        style={{ left: pos.left, top: pos.top }}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            onRenameGroup?.(group);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <Edit3 className="w-4 h-4 text-[#8a8886]" />
+          <span>重命名任务组</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onCreateListInGroup?.(group.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <FolderPlus className="w-4 h-4 text-[#2564cf] dark:text-[#78a5f2]" />
+          <span>在组内新建列表</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onToggleGroupExpand?.(group.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <ChevronRight
+            className={`w-4 h-4 text-[#8a8886] transition-transform ${
+              group.isExpanded ? 'rotate-90' : ''
+            }`}
+          />
+          <span>{group.isExpanded ? '收起任务组' : '展开任务组'}</span>
+        </button>
+
+        {(canMoveUp || canMoveDown) && <div className={dividerCls} />}
+
+        {canMoveUp && (
+          <button
+            type="button"
+            onClick={() => {
+              onMoveGroup?.(group.id, 'up');
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <ArrowUp className="w-4 h-4 text-[#8a8886]" />
+            <span>上移任务组</span>
+          </button>
+        )}
+
+        {canMoveDown && (
+          <button
+            type="button"
+            onClick={() => {
+              onMoveGroup?.(group.id, 'down');
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <ArrowDown className="w-4 h-4 text-[#8a8886]" />
+            <span>下移任务组</span>
+          </button>
+        )}
+
+        <div className={dividerCls} />
+
+        <button
+          type="button"
+          onClick={() => {
+            onUngroupLists?.(group.id);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <FolderMinus className="w-4 h-4 text-[#8a8886]" />
+          <span>解散分组（保留组内列表）</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onDeleteGroupWithLists?.(group.id);
+            onClose();
+          }}
+          className={`${itemCls} !text-[#d13438]`}
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>
+            {groupListCount > 0 ? `删除组及全部列表 (${groupListCount})` : '删除任务组'}
+          </span>
         </button>
       </div>
     );

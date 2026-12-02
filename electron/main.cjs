@@ -6,12 +6,33 @@ const {
   globalShortcut,
   ipcMain,
   nativeImage,
+  screen,
   shell,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
+
+const LOG_DIR = path.join(os.homedir(), '.microsoft-todo-local');
+const LOG_FILE = path.join(LOG_DIR, 'app-debug.log');
+
+function logDebug(msg) {
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`, 'utf8');
+  } catch {
+    // ignore log failure
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  logDebug(`uncaughtException: ${err && err.stack ? err.stack : err}`);
+});
+
+process.on('unhandledRejection', (err) => {
+  logDebug(`unhandledRejection: ${err && err.stack ? err.stack : err}`);
+});
 
 function checkHealth(port) {
   return new Promise((resolve) => {
@@ -51,8 +72,8 @@ function readInitialSettings() {
       const db = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
       return (db && db.settings) || {};
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    logDebug(`readInitialSettings error: ${err}`);
   }
   return {};
 }
@@ -71,33 +92,165 @@ function getTitleBarOverlayColors(isDark) {
 async function ensureServer() {
   const alreadyUp = await checkHealth(3456);
   if (alreadyUp) {
+    logDebug('ensureServer: port 3456 already healthy');
     return 'http://127.0.0.1:3456';
   }
 
   process.env.TODO_DIST_DIR = path.join(__dirname, '..', 'dist');
   process.env.PORT = '3456';
 
-  require('./server.cjs');
+  try {
+    require('./server.cjs');
+    logDebug('ensureServer: required ./server.cjs');
+  } catch (err) {
+    logDebug(`ensureServer require error: ${err && err.stack ? err.stack : err}`);
+  }
 
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     if (await checkHealth(3456)) {
+      logDebug(`ensureServer: server healthy after ${i + 1} poll(s)`);
       return 'http://127.0.0.1:3456';
     }
     await new Promise((r) => setTimeout(r, 150));
   }
+  logDebug('ensureServer: timed out polling health');
   return 'http://127.0.0.1:3456';
 }
 
 let mainWindow = null;
 let tray = null;
+let serverUrl = 'http://127.0.0.1:3456';
 let isQuitting = false;
 let shownTrayHint = false;
 
-function showMainWindow(focusNewTask = false) {
-  if (!mainWindow) return;
+function ensureWindowOnVisibleDisplay(win) {
+  try {
+    const bounds = win.getBounds();
+    const displays = screen.getAllDisplays();
+    const visibleOnAny = displays.some((d) => {
+      const wa = d.workArea;
+      return (
+        bounds.x + bounds.width > wa.x + 50 &&
+        bounds.x < wa.x + wa.width - 50 &&
+        bounds.y + bounds.height > wa.y + 50 &&
+        bounds.y < wa.y + wa.height - 50
+      );
+    });
+    if (!visibleOnAny) {
+      win.center();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function createMainWindow() {
+  const initSettings = readInitialSettings();
+  const initialDark = Boolean(initSettings.darkMode);
+
+  mainWindow = new BrowserWindow({
+    width: 1320,
+    height: 840,
+    minWidth: 920,
+    minHeight: 620,
+    title: 'Microsoft To Do (本地版)',
+    icon: path.join(__dirname, 'icon.ico'),
+    show: true,
+    center: true,
+    backgroundColor: initialDark ? '#1b1a19' : '#faf9f8',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlayColors(initialDark),
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
+  });
+
+  logDebug(`BrowserWindow created bounds=${JSON.stringify(mainWindow.getBounds())}`);
+
+  mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    if (targetUrl.startsWith('http://127.0.0.1') || targetUrl.startsWith('http://localhost')) {
+      return { action: 'allow' };
+    }
+    shell.openExternal(targetUrl);
+    return { action: 'deny' };
+  });
+
+  // Prevent Electron window from navigating away if a file is dropped outside the dropzone
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!targetUrl.startsWith('http://127.0.0.1') && !targetUrl.startsWith('http://localhost')) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_ev, code, desc, validatedURL) => {
+    logDebug(`did-fail-load: code=${code} desc=${desc} url=${validatedURL}`);
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    logDebug('did-finish-load');
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_ev, details) => {
+    logDebug(`render-process-gone: ${JSON.stringify(details)}`);
+  });
+
+  mainWindow.on('close', (e) => {
+    logDebug(`window close event: isQuitting=${isQuitting}, minimizeToTray=${shouldMinimizeToTray()}`);
+    if (!isQuitting && shouldMinimizeToTray() && tray) {
+      e.preventDefault();
+      mainWindow.hide();
+      if (!shownTrayHint) {
+        shownTrayHint = true;
+        try {
+          tray.displayBalloon({
+            title: 'Microsoft To Do (本地版)',
+            content: '已最小化到系统托盘，提醒与本地 API 仍在后台运行。',
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    logDebug('window closed');
+    mainWindow = null;
+  });
+
+  try {
+    await mainWindow.loadURL(serverUrl);
+  } catch (err) {
+    logDebug(`loadURL error: ${err && err.stack ? err.stack : err}`);
+  }
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    ensureWindowOnVisibleDisplay(mainWindow);
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+async function showMainWindow(focusNewTask = false) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    await createMainWindow();
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
   if (mainWindow.isMinimized()) mainWindow.restore();
+  ensureWindowOnVisibleDisplay(mainWindow);
   mainWindow.show();
-  mainWindow.focus();
+  mainWindow.moveTop();
+  try {
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.focus();
+    mainWindow.setAlwaysOnTop(false);
+  } catch {
+    mainWindow.focus();
+  }
+  logDebug(`showMainWindow visible=${mainWindow.isVisible()} bounds=${JSON.stringify(mainWindow.getBounds())}`);
   if (focusNewTask) {
     mainWindow.webContents
       .executeJavaScript(
@@ -106,13 +259,62 @@ function showMainWindow(focusNewTask = false) {
       )
       .catch(() => {});
   }
+  return true;
+}
+
+globalThis.__TODO_SHOW_WINDOW__ = () => showMainWindow(false);
+
+function wakeExistingInstanceViaHttp(port = 3456) {
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: '/api/window/show',
+        method: 'POST',
+        headers: { 'Content-Length': 0 },
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => {
+          body += c;
+        });
+        res.on('end', () => {
+          try {
+            const data = JSON.parse(body);
+            resolve(Boolean(data && data.ok && data.hasElectronWindow));
+          } catch {
+            resolve(false);
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve(false));
+    req.setTimeout(1500, () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.end();
+  });
 }
 
 function createTray() {
   const iconPng = path.join(__dirname, 'icon.png');
   const iconIco = path.join(__dirname, 'icon.ico');
-  const img = nativeImage.createFromPath(fs.existsSync(iconPng) ? iconPng : iconIco);
-  tray = new Tray(img.resize({ width: 16, height: 16 }));
+  const candidate = process.platform === 'win32' && fs.existsSync(iconIco) ? iconIco : iconPng;
+  let img = nativeImage.createFromPath(candidate);
+  if (img.isEmpty() && fs.existsSync(candidate)) {
+    try {
+      img = nativeImage.createFromBuffer(fs.readFileSync(candidate));
+    } catch {
+      // ignore
+    }
+  }
+  if (img.isEmpty()) {
+    logDebug('createTray: icon image is empty, skipping tray creation');
+    return;
+  }
+  tray = new Tray(img);
   tray.setToolTip('Microsoft To Do (本地版) · API & 提醒运行中');
 
   const contextMenu = Menu.buildFromTemplate([
@@ -137,43 +339,35 @@ function createTray() {
   tray.setContextMenu(contextMenu);
   tray.on('click', () => showMainWindow(false));
   tray.on('double-click', () => showMainWindow(false));
+  logDebug('createTray: success');
 }
 
 const gotLock = app.requestSingleInstanceLock();
+logDebug(`boot pid=${process.pid} gotLock=${gotLock} argv=${JSON.stringify(process.argv)}`);
+
 if (!gotLock) {
-  app.quit();
+  wakeExistingInstanceViaHttp(3456).then((woken) => {
+    logDebug(`second-instance http wake result=${woken}`);
+    app.quit();
+  });
 } else {
   app.on('second-instance', () => {
+    logDebug('second-instance triggered');
     showMainWindow(false);
   });
 
   app.whenReady().then(async () => {
+    try {
+      fs.writeFileSync(LOG_FILE, `[${new Date().toISOString()}] whenReady pid=${process.pid}\n`, 'utf8');
+    } catch {
+      // ignore
+    }
     Menu.setApplicationMenu(null);
 
-    const url = await ensureServer();
-    const initSettings = readInitialSettings();
-    const initialDark = Boolean(initSettings.darkMode);
-
-    mainWindow = new BrowserWindow({
-      width: 1320,
-      height: 840,
-      minWidth: 920,
-      minHeight: 620,
-      title: 'Microsoft To Do (本地版)',
-      icon: path.join(__dirname, 'icon.ico'),
-      backgroundColor: initialDark ? '#1b1a19' : '#faf9f8',
-      titleBarStyle: 'hidden',
-      titleBarOverlay: getTitleBarOverlayColors(initialDark),
-      autoHideMenuBar: true,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        preload: path.join(__dirname, 'preload.cjs'),
-      },
-    });
+    serverUrl = await ensureServer();
 
     ipcMain.on('sync-dark-mode', (_ev, isDark) => {
-      if (mainWindow && typeof mainWindow.setTitleBarOverlay === 'function') {
+      if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setTitleBarOverlay === 'function') {
         try {
           mainWindow.setTitleBarOverlay(getTitleBarOverlayColors(Boolean(isDark)));
         } catch {
@@ -182,41 +376,12 @@ if (!gotLock) {
       }
     });
 
-    mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-      if (targetUrl.startsWith('http://127.0.0.1') || targetUrl.startsWith('http://localhost')) {
-        return { action: 'allow' };
-      }
-      shell.openExternal(targetUrl);
-      return { action: 'deny' };
-    });
-
-    // Prevent Electron window from navigating away if a file is dropped outside the dropzone
-    mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-      if (!targetUrl.startsWith('http://127.0.0.1') && !targetUrl.startsWith('http://localhost')) {
-        event.preventDefault();
-      }
-    });
-
-    mainWindow.on('close', (e) => {
-      if (!isQuitting && shouldMinimizeToTray()) {
-        e.preventDefault();
-        mainWindow.hide();
-        if (tray && !shownTrayHint) {
-          shownTrayHint = true;
-          tray.displayBalloon({
-            title: 'Microsoft To Do (本地版)',
-            content: '已最小化到系统托盘，提醒与本地 API 仍在后台运行。',
-          });
-        }
-      }
-    });
-
-    mainWindow.on('closed', () => {
-      mainWindow = null;
-    });
-
-    await mainWindow.loadURL(url);
-    createTray();
+    await createMainWindow();
+    try {
+      createTray();
+    } catch (err) {
+      logDebug(`createTray error: ${err && err.stack ? err.stack : err}`);
+    }
 
     try {
       globalShortcut.register('CommandOrControl+Alt+T', () => {
@@ -225,6 +390,10 @@ if (!gotLock) {
     } catch {
       // ignore shortcut registration failure
     }
+  });
+
+  app.on('activate', () => {
+    showMainWindow(false);
   });
 
   app.on('before-quit', () => {
@@ -236,7 +405,8 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin' && isQuitting) {
+    logDebug(`window-all-closed: isQuitting=${isQuitting}, hasTray=${Boolean(tray)}`);
+    if (process.platform !== 'darwin' && (isQuitting || !tray)) {
       app.quit();
     }
   });

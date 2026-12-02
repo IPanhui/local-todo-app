@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
   Calendar,
   CalendarDays,
   CheckCircle2,
@@ -20,6 +21,7 @@ import { getTodayStr } from '../utils/helpers';
 export type ActiveView =
   | { type: 'smart'; id: SmartListId }
   | { type: 'list'; id: string }
+  | { type: 'agent' }
   | { type: 'trash' }
   | { type: 'search' };
 
@@ -32,12 +34,14 @@ interface SidebarProps {
   groups: ListGroup[];
   tasks: TodoTask[];
   trashCount?: number;
+  pendingAgentCount?: number;
   settings: AppSettings;
   onCreateList: (name: string, groupId?: string | null) => void;
   onCreateGroup: (name: string) => void;
   onToggleGroup: (groupId: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
   onDeleteGroup: (groupId: string) => void;
+  onGroupContextMenu?: (e: React.MouseEvent, group: ListGroup) => void;
   onRenameList?: (listId: string, name: string) => void;
   onListContextMenu: (e: React.MouseEvent, list: TodoList) => void;
   onDropTaskOnList: (taskId: string, listId: string) => void;
@@ -55,12 +59,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   groups,
   tasks,
   trashCount = 0,
+  pendingAgentCount = 0,
   settings,
   onCreateList,
   onCreateGroup,
   onToggleGroup,
   onRenameGroup,
   onDeleteGroup,
+  onGroupContextMenu,
   onRenameList,
   onListContextMenu,
   onDropTaskOnList,
@@ -362,6 +368,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
 
+          {/* AI Assistant Page */}
+          {(settings.aiEnabled ?? true) && (
+            <div
+              onClick={() => onSelectView({ type: 'agent' })}
+              className={navItemBase(activeView.type === 'agent', false)}
+            >
+              {activeView.type === 'agent' && (
+                <span
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r animate-pill-in"
+                  style={{ backgroundColor: darkMode ? '#78a5f2' : '#2564cf' }}
+                />
+              )}
+              <div className="flex items-center gap-3 min-w-0">
+                <Bot className="w-[18px] h-[18px] text-[#2564cf] dark:text-[#78a5f2] shrink-0" />
+                <span className="truncate">AI 助手</span>
+              </div>
+              {pendingAgentCount > 0 && (
+                <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-[#d13438] text-white font-semibold ml-2 shrink-0">
+                  {pendingAgentCount}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Recycle Bin */}
           <div
             onClick={() => onSelectView({ type: 'trash' })}
@@ -453,6 +483,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     setEditingGroupId(group.id);
                     setEditingGroupName(group.displayName);
                   }}
+                  onContextMenu={(e) => {
+                    if (onGroupContextMenu) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onGroupContextMenu(e, group);
+                    }
+                  }}
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <Folder className="w-[17px] h-[17px] text-[#605e5c] dark:text-[#a19f9d] shrink-0" />
@@ -489,16 +526,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-1">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteGroup(group.id);
-                      }}
-                      title="解散列表组（组内列表保留）"
-                      className="opacity-0 group-hover:opacity-100 text-[11px] px-1.5 py-0.5 rounded hover:bg-black/10 text-[#a19f9d] hover:text-[#d13438]"
-                    >
-                      解散
-                    </button>
+                    {!onGroupContextMenu && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteGroup(group.id);
+                        }}
+                        title="解散列表组（组内列表保留）"
+                        className="opacity-0 group-hover:opacity-100 text-[11px] px-1.5 py-0.5 rounded hover:bg-black/10 text-[#a19f9d] hover:text-[#d13438]"
+                      >
+                        解散
+                      </button>
+                    )}
                     <ChevronRight
                       className={`w-4 h-4 text-[#8a8886] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         group.isExpanded ? 'rotate-90' : ''
