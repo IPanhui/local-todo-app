@@ -50,6 +50,7 @@ import {
   getTodayStr,
   getTomorrowStr,
   parseSmartDateFromTitle,
+  toLocalDateStr,
 } from '../utils/helpers';
 import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
@@ -316,7 +317,14 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       case 'important':
         return tasks.filter((t) => t.importance === 'high');
       case 'planned':
-        return tasks.filter((t) => Boolean(t.dueDate));
+        return tasks.filter((t) => {
+          if (!t.dueDate) return false;
+          if (t.status === 'completed') {
+            const completedDay = toLocalDateStr(t.completedDateTime) || t.dueDate;
+            return Boolean(completedDay && completedDay >= today);
+          }
+          return true;
+        });
       case 'calendar':
         return tasks;
       case 'all':
