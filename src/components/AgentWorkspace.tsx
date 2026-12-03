@@ -793,7 +793,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
 
           {/* Messages Scroll Area */}
           <div
-            className="flex-1 min-h-0 flex flex-col"
+            className="flex-1 min-h-0 relative"
             onContextMenu={(e) => {
               e.preventDefault();
               setContextMenu({ kind: 'workspace', x: e.clientX, y: e.clientY });
@@ -801,6 +801,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
           >
             <Virtuoso
               ref={virtuosoRef}
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
               data={activeConversation?.messages ?? []}
               followOutput={(isAtBottom) => (isAtBottom ? 'smooth' : false)}
               atBottomThreshold={80}
@@ -982,7 +983,6 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                     </div>
                   ) : null,
               }}
-              className="flex-1 min-h-0"
             />
           </div>
 

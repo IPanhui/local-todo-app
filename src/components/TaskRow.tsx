@@ -36,6 +36,8 @@ interface TaskRowProps {
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
+  /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
+  animateEnter?: boolean;
 }
 
 export const TaskRow: React.FC<TaskRowProps> = ({
@@ -56,6 +58,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onDragStart,
   onDragOver,
   onDrop,
+  animateEnter = true,
 }) => {
   const isCompleted = task.status === 'completed';
   const isImportant = task.importance === 'high';
@@ -117,7 +120,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onContextMenu={onContextMenu}
       className={`task-row group flex items-start gap-3 px-4 select-none ${
         compactMode ? 'py-2' : 'py-2.5'
-      } rounded-[4px] mb-1.5 cursor-pointer animate-task-enter transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[0.5px] active:translate-y-0 active:scale-[0.996] border ${
+      } rounded-[4px] mb-1.5 cursor-pointer ${
+        animateEnter ? 'animate-task-enter' : ''
+      } transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[0.5px] active:translate-y-0 active:scale-[0.996] border ${
         isMultiSelected
           ? darkMode
             ? 'bg-[#2564cf]/25 border-[#78a5f2] shadow-[0_2px_8px_rgba(37,100,207,0.22)]'

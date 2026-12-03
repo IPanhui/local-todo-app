@@ -173,6 +173,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const [completedExpanded, setCompletedExpanded] = useState(true);
+  const [printMode, setPrintMode] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [renameText, setRenameText] = useState('');
@@ -186,6 +187,20 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     setShowOptionsMenu(false);
     setShowSortMenu(false);
   }, [activeView]);
+
+  // Build the hidden print-only view only while printing; otherwise the
+  // thousands of completed rows would sit in the DOM and make the page heavy.
+  useEffect(() => {
+    if (!printMode) return;
+    const id = window.setTimeout(() => {
+      try {
+        window.print();
+      } finally {
+        window.setTimeout(() => setPrintMode(false), 300);
+      }
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, [printMode]);
 
   const darkMode = settings.darkMode;
   const today = getTodayStr();
@@ -385,8 +400,18 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     return copy;
   };
 
-  const incomplete = sortTasks(filteredTasks.filter((t) => t.status !== 'completed'));
-  const completed = sortTasks(filteredTasks.filter((t) => t.status === 'completed'));
+  // Memoized so `visibleTaskIds` (and the onVisibleOrderChange effect) stay stable
+  // between re-renders instead of creating fresh arrays every render.
+  const incomplete = useMemo(
+    () => sortTasks(filteredTasks.filter((t) => t.status !== 'completed')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, today]
+  );
+  const completed = useMemo(
+    () => sortTasks(filteredTasks.filter((t) => t.status === 'completed')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, today]
+  );
 
   // Planned view grouping: keep completed tasks under their original dueDate section when showCompleted is on
   const plannedSections = useMemo(() => {
@@ -611,7 +636,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     showToast(`已复制 ${todayCompleted.length} 条今日已完成任务（Markdown 格式）`);
   };
 
-  const renderTaskRow = (task: TodoTask) => (
+  const buildTaskRow = (task: TodoTask, animateEnter: boolean) => (
     <TaskRow
       key={task.id}
       task={task}
@@ -623,6 +648,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       darkMode={darkMode}
       compactMode={settings.compactMode}
       accentColor={accentColor}
+      animateEnter={animateEnter}
       onSelect={(e) => onSelectTask(task.id, e, visibleTaskIds)}
       onToggleComplete={() => onToggleComplete(task.id)}
       onToggleImportant={() => onToggleImportant(task.id)}
@@ -641,6 +667,9 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       }}
     />
   );
+  const renderTaskRow = (task: TodoTask) => buildTaskRow(task, true);
+  // Virtualized lists disable the per-row enter animation so fast scrolling stays jank-free.
+  const renderTaskRowNoAnim = (task: TodoTask) => buildTaskRow(task, false);
 
   const renderPrintTask = (task: TodoTask) => {
     const isCompleted = task.status === 'completed';
@@ -1120,7 +1149,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         type="button"
                         onClick={() => {
                           setShowOptionsMenu(false);
-                          window.setTimeout(() => window.print(), 80);
+                          setPrintMode(true);
                         }}
                         className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
                           darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
@@ -1363,27 +1392,23 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       {activeView.type === 'smart' && activeView.id === 'completed' ? (
         // The completed view can accumulate thousands of rows; render it with a
         // true virtual list so only visible rows exist in the DOM.
-        <div className="flex-1 min-h-0">
-          <Virtuoso
-            style={{ height: '100%' }}
-            data={completed}
-            computeItemKey={(_, task) => task.id}
-            defaultItemHeight={64}
-            itemContent={(_, task) => (
-              <div className="px-6 py-1.5">{renderTaskRow(task)}</div>
-            )}
-            overscan={600}
-            increaseViewportBy={{ top: 600, bottom: 600 }}
-            components={{
-              Header: () =>
-                completed.length === 0 ? (
-                  <div className="text-center py-16 text-[14px] text-[#8a8886]">
-                    还没有已完成的任务。
-                  </div>
-                ) : null,
-            }}
-          />
-        </div>
+        completed.length === 0 ? (
+          <div className="flex-1 flex items-center justify-center text-center py-16 text-[14px] text-[#8a8886]">
+            还没有已完成的任务。
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 relative">
+            <Virtuoso
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+              data={completed}
+              computeItemKey={(_, task) => task.id}
+              defaultItemHeight={64}
+              itemContent={(_, task) => (
+                <div className="px-6 py-1.5">{renderTaskRowNoAnim(task)}</div>
+              )}
+            />
+          </div>
+        )
       ) : (
       <div className="flex-1 overflow-y-auto px-6 py-3">
         <div
@@ -1965,7 +1990,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       )}
       </div>
 
-      {/* Dedicated Microsoft To Do Print-Only List View */}
+      {/* Dedicated Microsoft To Do Print-Only List View (only built while printing) */}
+      {printMode && (
       <div className="hidden print:block bg-white text-[#1b1a19]">
         <div
           className="pb-3 mb-4 border-b-2 flex items-end justify-between"
@@ -2058,6 +2084,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
         )}
       </div>
+      )}
     </main>
   );
 };

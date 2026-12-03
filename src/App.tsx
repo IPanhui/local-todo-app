@@ -20,13 +20,11 @@ import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
-import { useSmoothWheelScroll } from './hooks/useSmoothWheelScroll';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
 
 export function App() {
-  useSmoothWheelScroll();
   const store = useLocalTodoStore();
   const { db } = store;
 

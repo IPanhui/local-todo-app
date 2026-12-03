@@ -34,14 +34,6 @@
   background: rgba(136, 136, 136, 0.55);
 }
 
-/* Browser-native rendering skip for very long lists.
-   Off-screen task rows are laid out lazily and only painted when scrolled
-   into view, which removes most of the scroll jank with thousands of tasks. */
-.task-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 60px;
-}
-
 @keyframes slideInRight {
   from {
     opacity: 0;
