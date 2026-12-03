@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
@@ -23,6 +24,7 @@ import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
+import { shareJsonBackup } from './platform/mobileApi';
 
 const LAST_VIEW_KEY = 'local-todo-app:last-view';
 
@@ -66,7 +68,18 @@ export function App() {
     }
   }, [store.ready, db.lists, activeView]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile]);
   const [miniMode, setMiniMode] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -397,8 +410,8 @@ export function App() {
     if (!(view.type === 'smart' && view.id === 'myDay')) {
       setSuggestionsOpen(false);
     }
-    // In the mini window the sidebar is an overlay drawer — close it after picking a list.
-    if (miniMode) setSidebarOpen(false);
+    // In the mini window / on phones the sidebar is an overlay drawer — close it after picking a list.
+    if (miniMode || isMobile) setSidebarOpen(false);
   };
 
   const handleToggleMiniMode = () => {
@@ -581,12 +594,21 @@ export function App() {
   };
 
   const handleExportBackup = () => {
-    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const json = JSON.stringify(db, null, 2);
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const filename = `microsoft-todo-local-backup-${dateTag}.json`;
+    // Android/iOS: a blob download does nothing in the WebView, use the share sheet.
+    if (Capacitor.isNativePlatform()) {
+      shareJsonBackup(filename, json).catch(() => {
+        showAppToast('导出失败：无法写入文件');
+      });
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const dateTag = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `microsoft-todo-local-backup-${dateTag}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -684,12 +706,12 @@ export function App() {
       <div className="flex-1 flex min-h-0 relative print:block print:h-auto print:overflow-visible">
         <div
           className={
-            miniMode
+            isMobile || miniMode
               ? `absolute inset-0 z-50 flex ${sidebarOpen ? '' : 'pointer-events-none'}`
               : 'print:hidden flex'
           }
         >
-          {miniMode && sidebarOpen && (
+          {(miniMode || isMobile) && sidebarOpen && (
             <div className="absolute inset-0 bg-black/40" onClick={() => setSidebarOpen(false)} />
           )}
           <Sidebar

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Microsoft To Do 本地版</string>
+    <string name="title_activity_main">Microsoft To Do 本地版</string>
+    <string name="package_name">com.local.microsofttodo</string>
+    <string name="custom_url_scheme">com.local.microsofttodo</string>
+</resources>

@@ -25,6 +25,16 @@ import {
 
 const LOCAL_STORAGE_KEY = 'ms_todo_local_db_v1';
 
+// localStorage is only a cache; on mobile the WebView quota may be exceeded by
+// a large imported database, so never let a cache write break the save flow.
+function cacheSet(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota / unavailable storage
+  }
+}
+
 export type SaveStatus = 'loading' | 'saved' | 'saving' | 'offline-browser';
 
 export interface UndoEntry {
@@ -80,7 +90,7 @@ export function useLocalTodoStore() {
             const normalized = normalizeDatabase(json.data);
             skipNextSaveRef.current = true;
             setDb(normalized);
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+            cacheSet(LOCAL_STORAGE_KEY, normalized);
             setSaveStatus('saved');
           }
         } catch {
@@ -110,7 +120,7 @@ export function useLocalTodoStore() {
           const normalized = normalizeDatabase(json.data);
           skipNextSaveRef.current = true;
           setDb(normalized);
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+          cacheSet(LOCAL_STORAGE_KEY, normalized);
           setSaveStatus('saved');
         } else {
           // Check if localStorage has data to migrate
@@ -152,7 +162,7 @@ export function useLocalTodoStore() {
     }
 
     const updated = { ...db, lastUpdated: new Date().toISOString() };
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+    cacheSet(LOCAL_STORAGE_KEY, updated);
     setSaveStatus((prev) => (prev === 'offline-browser' ? 'offline-browser' : 'saving'));
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -996,7 +1006,7 @@ export function useLocalTodoStore() {
           const normalized = normalizeDatabase(json.data);
           skipNextSaveRef.current = true;
           setDb(normalized);
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+          cacheSet(LOCAL_STORAGE_KEY, normalized);
           setSaveStatus('saved');
         }
       } catch {
