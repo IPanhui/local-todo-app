@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   FolderOpen,
   GripVertical,
@@ -14,12 +15,15 @@ import {
   KeyRound,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Settings,
   ShieldAlert,
   Sparkles,
   Terminal,
   Webhook,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   AgentConfirmMode,
@@ -1415,35 +1419,101 @@ interface AttachmentPreviewModalProps {
   onClose: () => void;
 }
 
+interface ExcelSheetPreview {
+  name: string;
+  rows: string[][];
+  totalRows: number;
+  truncated?: boolean;
+}
+
 export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
   attachment,
   darkMode,
   onClose,
 }) => {
   const [textContent, setTextContent] = useState<string | null>(null);
+  const [excelSheets, setExcelSheets] = useState<ExcelSheetPreview[] | null>(null);
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
+  const [wordHtml, setWordHtml] = useState<string | null>(null);
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [imgZoom, setImgZoom] = useState(1);
+  const [imgRotate, setImgRotate] = useState(0);
 
-  const isImage = attachment?.mimeType.startsWith('image/');
-  const isPdf = attachment?.mimeType === 'application/pdf' || attachment?.name.toLowerCase().endsWith('.pdf');
-  const isText =
+  const lowerName = attachment?.name.toLowerCase() || '';
+  const isImage = Boolean(
     attachment &&
-    (attachment.mimeType.startsWith('text/') ||
-      /\.(txt|md|json|csv|log|js|ts|tsx|py|yaml|yml|xml|html|css)$/i.test(attachment.name));
+      (attachment.mimeType?.startsWith('image/') ||
+        /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(lowerName))
+  );
+  const isPdf = Boolean(
+    attachment && (attachment.mimeType === 'application/pdf' || lowerName.endsWith('.pdf'))
+  );
+  const isExcel = Boolean(
+    attachment && /\.(xlsx|xls|xlsm|xlsb|ods|csv)$/i.test(lowerName)
+  );
+  const isWord = Boolean(attachment && /\.(docx|doc)$/i.test(lowerName));
+  const isText = Boolean(
+    attachment &&
+      !isExcel &&
+      !isWord &&
+      (attachment.mimeType?.startsWith('text/') ||
+        /\.(txt|md|markdown|json|log|js|ts|tsx|jsx|py|yaml|yml|xml|html|css|sql|ini|conf|sh|bat|ps1)$/i.test(
+          lowerName
+        ))
+  );
 
   useEffect(() => {
     setTextContent(null);
-    if (!attachment || !isText || !attachment.storedName) return;
-    setLoading(true);
-    fetch(`/api/attachments-text?path=${encodeURIComponent(attachment.storedName)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (typeof d.content === 'string') setTextContent(d.content);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [attachment, isText]);
+    setExcelSheets(null);
+    setActiveSheetIdx(0);
+    setWordHtml(null);
+    setPreviewNotice(null);
+    setImgZoom(1);
+    setImgRotate(0);
+    if (!attachment || !attachment.storedName) return;
+
+    if (isText) {
+      setLoading(true);
+      fetch(`/api/attachments-text?path=${encodeURIComponent(attachment.storedName)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (typeof d.content === 'string') setTextContent(d.content);
+          else if (d.error) setPreviewNotice(d.error);
+        })
+        .catch(() => setPreviewNotice('读取文本文件失败'))
+        .finally(() => setLoading(false));
+      return;
+    }
+
+    if (isExcel || isWord) {
+      setLoading(true);
+      fetch(`/api/attachments-preview?path=${encodeURIComponent(attachment.storedName)}`)
+        .then(async (r) => {
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+          return d;
+        })
+        .then((d) => {
+          if (d.kind === 'excel' && Array.isArray(d.sheets)) {
+            setExcelSheets(d.sheets);
+          } else if (d.kind === 'word' && typeof d.html === 'string') {
+            setWordHtml(d.html);
+          } else {
+            setPreviewNotice(d.message || '该文件暂不支持直接预览');
+          }
+        })
+        .catch((err) => {
+          setPreviewNotice(err instanceof Error ? err.message : '解析文件预览失败');
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [attachment, isText, isExcel, isWord]);
 
   if (!attachment) return null;
+
+  const activeSheet = excelSheets?.[activeSheetIdx] || null;
+  const wideModal = isExcel || isWord || isPdf || isImage;
 
   return (
     <div
@@ -1452,24 +1522,75 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[760px] max-h-[86vh] rounded-[6px] shadow-2xl border flex flex-col overflow-hidden animate-modal-panel ${
+        className={`w-full ${
+          wideModal ? 'max-w-[960px]' : 'max-w-[760px]'
+        } max-h-[88vh] rounded-[8px] shadow-2xl border flex flex-col overflow-hidden animate-modal-panel ${
           darkMode
             ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
             : 'bg-white border-[#edebe9] text-[#323130]'
         }`}
       >
         <div
-          className={`px-4 py-3 border-b flex items-center justify-between ${
+          className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
             darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
           }`}
         >
-          <div>
-            <div className="font-semibold text-[14px]">{attachment.name}</div>
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-[14px] truncate flex items-center gap-2">
+              {isExcel && <FileSpreadsheet className="w-4 h-4 text-[#107c41] shrink-0" />}
+              {isWord && <FileText className="w-4 h-4 text-[#2564cf] shrink-0" />}
+              <span className="truncate">{attachment.name}</span>
+            </div>
             <div className="text-[11px] text-[#8a8886]">
               {attachment.mimeType} · {formatFileSize(attachment.size)}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isImage && (
+              <div
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[11.5px] mr-1 ${
+                  darkMode ? 'bg-[#1b1a19] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#e1dfdd]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setImgZoom((z) => Math.max(0.25, Number((z - 0.25).toFixed(2))))}
+                  title="缩小"
+                  className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImgZoom(1);
+                    setImgRotate(0);
+                  }}
+                  title="重置缩放与旋转"
+                  className="px-1.5 py-0.5 rounded hover:bg-black/10 cursor-pointer min-w-[44px] text-center"
+                >
+                  {Math.round(imgZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImgZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                  title="放大"
+                  className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImgRotate((r) => (r + 90) % 360)}
+                  title="顺时针旋转 90°"
+                  className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             <a
               href={attachment.url}
               download={attachment.name}
@@ -1488,34 +1609,143 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto p-4 flex items-center justify-center min-h-[260px]">
-          {isImage ? (
-            <img
-              src={attachment.url}
-              alt={attachment.name}
-              className="max-w-full max-h-[68vh] object-contain rounded"
-            />
+        <div
+          className={`flex-1 min-h-[300px] overflow-auto ${
+            isExcel ? 'flex flex-col p-0' : 'p-4 flex items-center justify-center'
+          } ${darkMode ? 'bg-[#1b1a19]/60' : 'bg-[#faf9f8]'}`}
+        >
+          {loading ? (
+            <div className="m-auto text-[13px] text-[#8a8886]">正在解析文件内容...</div>
+          ) : isImage ? (
+            <div className="w-full h-[70vh] overflow-auto flex items-center justify-center">
+              <img
+                src={attachment.url}
+                alt={attachment.name}
+                style={{
+                  transform: `scale(${imgZoom}) rotate(${imgRotate}deg)`,
+                  transition: 'transform 160ms ease-out',
+                }}
+                className="max-w-full max-h-[68vh] object-contain rounded shadow-sm select-none"
+              />
+            </div>
           ) : isPdf ? (
             <iframe
               src={attachment.url}
               title={attachment.name}
-              className="w-full h-[68vh] rounded border-0"
+              className="w-full h-[72vh] rounded border-0 bg-white"
             />
-          ) : isText ? (
-            loading ? (
-              <div className="text-[13px] text-[#8a8886]">正在读取本地文件内容...</div>
-            ) : (
-              <pre
-                className={`w-full h-full max-h-[68vh] overflow-auto p-3 rounded text-[12px] whitespace-pre-wrap break-words font-mono ${
-                  darkMode ? 'bg-[#1b1a19]' : 'bg-[#faf9f8]'
+          ) : isExcel && excelSheets ? (
+            <div className="flex-1 min-h-0 flex flex-col">
+              {/* Sheet Tabs */}
+              <div
+                className={`px-3 py-1.5 border-b flex items-center justify-between gap-2 shrink-0 ${
+                  darkMode ? 'bg-[#201f1e] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
                 }`}
               >
-                {textContent ?? '无法在线预览此文本文件，请点击右上角下载查看。'}
-              </pre>
-            )
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  {excelSheets.map((sh, idx) => (
+                    <button
+                      key={sh.name}
+                      type="button"
+                      onClick={() => setActiveSheetIdx(idx)}
+                      className={`px-2.5 py-1 rounded text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                        idx === activeSheetIdx
+                          ? 'bg-[#107c41] text-white'
+                          : darkMode
+                          ? 'text-[#d2d0ce] hover:bg-[#323130]'
+                          : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                      }`}
+                    >
+                      {sh.name}
+                    </button>
+                  ))}
+                </div>
+                {activeSheet && (
+                  <span className="text-[11px] text-[#8a8886] shrink-0">
+                    {activeSheet.truncated
+                      ? `共 ${activeSheet.totalRows} 行（预览前 ${activeSheet.rows.length} 行）`
+                      : `共 ${activeSheet.totalRows} 行`}
+                  </span>
+                )}
+              </div>
+
+              {/* Spreadsheet Grid */}
+              <div className="flex-1 min-h-0 overflow-auto p-3">
+                {!activeSheet || activeSheet.rows.length === 0 ? (
+                  <div className="text-center py-14 text-[13px] text-[#8a8886]">该工作表为空</div>
+                ) : (
+                  <table
+                    className={`border-collapse text-[12px] min-w-full ${
+                      darkMode ? 'bg-[#252423] text-[#f3f2f1]' : 'bg-white text-[#323130]'
+                    }`}
+                  >
+                    <tbody>
+                      {activeSheet.rows.map((row, rIdx) => (
+                        <tr
+                          key={rIdx}
+                          className={
+                            rIdx === 0
+                              ? darkMode
+                                ? 'bg-[#2f2e2d] font-semibold sticky top-0 z-10'
+                                : 'bg-[#f3f2f1] font-semibold sticky top-0 z-10'
+                              : rIdx % 2 === 1
+                              ? darkMode
+                                ? 'bg-[#252423]'
+                                : 'bg-white'
+                              : darkMode
+                              ? 'bg-[#201f1e]'
+                              : 'bg-[#faf9f8]'
+                          }
+                        >
+                          <td
+                            className={`px-2 py-1 border text-center text-[11px] text-[#8a8886] select-none w-10 ${
+                              darkMode ? 'border-[#3b3a39]' : 'border-[#e1dfdd]'
+                            }`}
+                          >
+                            {rIdx + 1}
+                          </td>
+                          {row.map((cell, cIdx) => (
+                            <td
+                              key={cIdx}
+                              title={cell}
+                              className={`px-2.5 py-1.5 border max-w-[260px] truncate whitespace-nowrap ${
+                                darkMode ? 'border-[#3b3a39]' : 'border-[#e1dfdd]'
+                              }`}
+                            >
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          ) : isWord && wordHtml !== null ? (
+            <div className="w-full h-[72vh] overflow-auto">
+              <div
+                className={`max-w-[780px] mx-auto px-8 py-6 rounded-md border shadow-xs text-[14px] leading-[1.7] [&_h1]:text-[20px] [&_h1]:font-bold [&_h1]:mt-4 [&_h1]:mb-2 [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1.5 [&_p]:mb-2.5 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-2.5 [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-2.5 [&_li]:mb-1 [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:font-semibold [&_td]:border [&_td]:px-2.5 [&_td]:py-1.5 [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:my-2 [&_img]:max-w-full [&_img]:rounded ${
+                  darkMode
+                    ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1] [&_th]:border-[#484644] [&_td]:border-[#484644] [&_th]:bg-[#323130]'
+                    : 'bg-white border-[#e1dfdd] text-[#201f1e] [&_th]:border-[#d2d0ce] [&_td]:border-[#d2d0ce] [&_th]:bg-[#f3f2f1]'
+                }`}
+                dangerouslySetInnerHTML={{
+                  __html: wordHtml || '<p class="text-[#8a8886]">（文档内容为空）</p>',
+                }}
+              />
+            </div>
+          ) : isText ? (
+            <pre
+              className={`w-full h-full max-h-[72vh] overflow-auto p-4 rounded border text-[12.5px] whitespace-pre-wrap break-words font-mono ${
+                darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-white border-[#e1dfdd]'
+              }`}
+            >
+              {textContent ?? previewNotice ?? '无法在线预览此文本文件，请点击右上角下载查看。'}
+            </pre>
           ) : (
-            <div className="text-center space-y-2 text-[13px] text-[#8a8886]">
-              <div>该文件类型暂不支持直接内嵌预览</div>
+            <div className="text-center space-y-2.5 text-[13px] text-[#8a8886] px-4">
+              <div>{previewNotice || '该文件类型暂不支持直接内嵌预览'}</div>
               <a
                 href={attachment.url}
                 download={attachment.name}

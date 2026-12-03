@@ -486,19 +486,54 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
       )}
       {/* Top Header */}
       <div
-        className={`px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+        className={`px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
           darkMode ? 'bg-[#201f1e] border-[#323130]' : 'bg-white border-[#edebe9]'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white shadow-xs shrink-0"
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
             style={{ backgroundColor: accentColor }}
           >
-            <Bot className="w-4 h-4" />
+            <Bot className="w-[18px] h-[18px]" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-[17px] font-semibold leading-tight tracking-tight">AI 助手</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-[16px] font-semibold leading-tight tracking-tight">AI 助手</h1>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  settings.agentEngine === 'openai-api'
+                    ? settings.agentApiKey?.trim()
+                      ? 'bg-[#107c41]/12 text-[#107c41] dark:text-[#6ccb5f]'
+                      : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    : activeCliInfo?.available
+                    ? 'bg-[#107c41]/12 text-[#107c41] dark:text-[#6ccb5f]'
+                    : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    settings.agentEngine === 'openai-api'
+                      ? settings.agentApiKey?.trim()
+                        ? 'bg-[#107c41] dark:bg-[#6ccb5f]'
+                        : 'bg-amber-500'
+                      : activeCliInfo?.available
+                      ? 'bg-[#107c41] dark:bg-[#6ccb5f]'
+                      : 'bg-amber-500'
+                  }`}
+                />
+                {settings.agentEngine === 'openai-api'
+                  ? settings.agentApiKey?.trim()
+                    ? 'API 已配置'
+                    : '未填 Key'
+                  : activeCliInfo?.available
+                  ? '已就绪'
+                  : '未就绪'}
+              </span>
+            </div>
+            <div className="text-[11.5px] text-[#8a8886] truncate mt-0.5">
+              智能规划日程、拆解任务步骤与解析本地文档附件
+            </div>
           </div>
         </div>
 
@@ -515,7 +550,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
               });
             }}
             title="切换驱动方式（本地 CLI 或 API Key）"
-            className={`px-2.5 py-1.5 rounded-md border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
+            className={`px-2.5 py-1.5 rounded-lg border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
               darkMode
                 ? 'bg-[#252423] border-[#3b3a39] text-[#e1dfdd] hover:border-[#605e5c]'
                 : 'bg-[#faf9f8] border-[#e1dfdd] text-[#323130] hover:border-[#c8c6c4]'
@@ -537,7 +572,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
               value={settings.agentModel || ''}
               onChange={(e) => onUpdateSettings({ agentModel: e.target.value })}
               title="选择当前 CLI 使用的模型"
-              className={`max-w-[180px] px-2.5 py-1.5 rounded-md border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
+              className={`max-w-[180px] px-2.5 py-1.5 rounded-lg border text-[12px] font-medium outline-none cursor-pointer transition-colors ${
                 darkMode
                   ? 'bg-[#252423] border-[#3b3a39] text-[#78a5f2]'
                   : 'bg-[#faf9f8] border-[#e1dfdd] text-[#2564cf]'
@@ -556,7 +591,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
             type="button"
             onClick={onOpenAgentSettings}
             title="AI 助手与 API Key 设置"
-            className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
               darkMode
                 ? 'bg-[#252423] border-[#3b3a39] hover:bg-[#323130]'
                 : 'bg-[#faf9f8] border-[#e1dfdd] hover:bg-[#f3f2f1]'
@@ -571,15 +606,15 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
       <div className="flex-1 min-h-0 flex">
         {/* Conversation History Sidebar */}
         <aside
-          className={`hidden md:flex w-[228px] shrink-0 border-r flex-col ${
-            darkMode ? 'bg-[#201f1e]/80 border-[#323130]' : 'bg-[#f5f5f4]/80 border-[#edebe9]'
+          className={`hidden md:flex w-[244px] shrink-0 border-r flex-col ${
+            darkMode ? 'bg-[#201f1e]/85 border-[#323130]' : 'bg-[#f6f6f5] border-[#edebe9]'
           }`}
         >
-          <div className="p-2.5 border-b border-[#edebe9] dark:border-[#323130]">
+          <div className="p-3 border-b border-[#edebe9] dark:border-[#323130]">
             <button
               type="button"
               onClick={() => onSelectConversation(null)}
-              className="w-full py-1.5 px-3 rounded-md text-[12.5px] font-medium text-white flex items-center justify-center gap-1.5 hover:opacity-92 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
+              className="w-full py-2 px-3 rounded-lg text-[12.5px] font-medium text-white flex items-center justify-center gap-1.5 hover:opacity-92 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
               style={{ backgroundColor: accentColor }}
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -762,42 +797,50 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
               e.preventDefault();
               setContextMenu({ kind: 'workspace', x: e.clientX, y: e.clientY });
             }}
-            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-5"
+            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 scroll-smooth"
           >
-            <div className="max-w-[760px] mx-auto space-y-4">
+            <div className="max-w-[820px] mx-auto space-y-5">
               {(!activeConversation || activeConversation.messages.length === 0) && !sending ? (
-                <div className="py-5 space-y-5">
+                <div className="py-6 space-y-6">
                   <div className="flex items-start gap-3">
                     <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 mt-0.5 shadow-xs"
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm"
                       style={{ backgroundColor: accentColor }}
                     >
-                      <Sparkles className="w-4 h-4" />
+                      <Sparkles className="w-[18px] h-[18px]" />
                     </div>
                     <div
-                      className={`px-4 py-3 rounded-xl border text-[13.5px] leading-[1.65] ${
+                      className={`px-4 py-3.5 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] ${
                         darkMode
                           ? 'bg-[#252423] border-[#323130]'
-                          : 'bg-white border-[#edebe9] shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
+                          : 'bg-white border-[#edebe9] shadow-[0_2px_8px_rgba(0,0,0,0.04)]'
                       }`}
                     >
-                      你好！我是 Microsoft To Do 的 AI 任务助手。你可以直接提问、整理待办、拆解步骤，或拖拽文件让我帮你分析并创建任务。
+                      <div className="font-medium mb-1">
+                        你好！我是 Microsoft To Do 的 AI 任务助手
+                      </div>
+                      <div className="text-[13px] text-[#605e5c] dark:text-[#a19f9d]">
+                        你可以直接用自然语言创建与拆解任务、总结每日重点，或拖拽 PDF / Word / Excel / 图片让我分析后自动归档为任务附件。
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {STARTER_CARDS.map((card) => (
                       <button
                         key={card.title}
                         type="button"
                         onClick={() => handleSend(card.prompt)}
-                        className={`text-left px-4 py-3.5 rounded-lg border transition-all duration-150 cursor-pointer hover:-translate-y-[1px] ${
+                        className={`group text-left px-4 py-3.5 rounded-xl border transition-all duration-150 cursor-pointer hover:-translate-y-[1px] ${
                           darkMode
-                            ? 'bg-[#252423] border-[#323130] hover:border-[#605e5c] hover:bg-[#292827]'
-                            : 'bg-white border-[#edebe9] hover:border-[#c8c6c4] hover:shadow-[0_2px_8px_rgba(0,0,0,0.05)]'
+                            ? 'bg-[#252423] border-[#323130] hover:border-[#78a5f2]/60 hover:bg-[#292827]'
+                            : 'bg-white border-[#edebe9] hover:border-[#2564cf]/50 hover:shadow-[0_4px_12px_rgba(37,100,207,0.08)]'
                         }`}
                       >
-                        <div className="text-[13px] font-semibold">{card.title}</div>
+                        <div className="text-[13px] font-semibold flex items-center justify-between gap-2">
+                          <span>{card.title}</span>
+                          <CornerDownLeft className="w-3.5 h-3.5 opacity-0 group-hover:opacity-70 text-[#2564cf] dark:text-[#78a5f2] transition-opacity shrink-0" />
+                        </div>
                         <div className="text-[12px] text-[#8a8886] mt-1 leading-relaxed">
                           {card.desc}
                         </div>
@@ -825,7 +868,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                     }`}
                   >
                     {msg.role === 'user' ? (
-                      <div className="max-w-[80%] space-y-1.5">
+                      <div className="max-w-[82%] space-y-1.5">
                         {msg.taskTitleContext && (
                           <div className="text-[11px] text-[#8a8886] text-right">
                             关联任务：{msg.taskTitleContext}
@@ -871,35 +914,43 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                           </div>
                         )}
                         <div
-                          className="px-4 py-2.5 rounded-xl rounded-tr-[4px] text-[13.5px] text-white leading-[1.6] whitespace-pre-wrap break-words shadow-[0_1px_4px_rgba(37,100,207,0.16)]"
+                          className="px-4 py-2.5 rounded-2xl rounded-tr-[4px] text-[13.5px] text-white leading-[1.6] whitespace-pre-wrap break-words shadow-[0_2px_8px_rgba(37,100,207,0.18)]"
                           style={{ backgroundColor: accentColor }}
                         >
                           {msg.content}
                         </div>
                       </div>
                     ) : (
-                      <div className="max-w-[90%] w-full space-y-1">
+                      <div className="max-w-[92%] w-full flex items-start gap-2.5">
                         <div
-                          className={`px-4 py-3 rounded-xl rounded-tl-[4px] border text-[13.5px] leading-[1.68] whitespace-pre-wrap break-words ${
-                            darkMode
-                              ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
-                              : 'bg-white border-[#edebe9] text-[#323130] shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
-                          }`}
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0 mt-0.5 shadow-xs"
+                          style={{ backgroundColor: accentColor }}
                         >
-                          {stripMarkdownToPlainText(msg.content)}
-                          <AgentActionCards
-                            actions={msg.actions}
-                            conversationId={activeConversation.id}
-                            messageId={msg.id}
-                            darkMode={darkMode}
-                            onConfirm={onConfirmActions}
-                          />
+                          <Sparkles className="w-3.5 h-3.5" />
                         </div>
-                        {msg.engineLabel && (
-                          <div className="text-[11px] text-[#8a8886] px-1">
-                            {msg.engineLabel}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div
+                            className={`px-4 py-3 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] whitespace-pre-wrap break-words ${
+                              darkMode
+                                ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
+                                : 'bg-white border-[#edebe9] text-[#323130] shadow-[0_1px_4px_rgba(0,0,0,0.04)]'
+                            }`}
+                          >
+                            {stripMarkdownToPlainText(msg.content)}
+                            <AgentActionCards
+                              actions={msg.actions}
+                              conversationId={activeConversation.id}
+                              messageId={msg.id}
+                              darkMode={darkMode}
+                              onConfirm={onConfirmActions}
+                            />
                           </div>
-                        )}
+                          {msg.engineLabel && (
+                            <div className="text-[11px] text-[#8a8886] px-1">
+                              {msg.engineLabel}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -928,7 +979,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
             }`}
           >
             <div
-              className={`max-w-[760px] mx-auto rounded-xl border px-3.5 py-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-colors ${
+              className={`max-w-[820px] mx-auto rounded-2xl border px-4 py-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-colors ${
                 darkMode
                   ? 'bg-[#1b1a19] border-[#3b3a39] focus-within:border-[#78a5f2]'
                   : 'bg-white border-[#e1dfdd] focus-within:border-[#2564cf]'
@@ -1075,29 +1126,34 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                   )}
                 </div>
 
-                {sending ? (
-                  <button
-                    type="button"
-                    onClick={onStopSending}
-                    title="停止生成"
-                    className="px-3 py-1.5 rounded-lg bg-[#d13438] text-white text-[12.5px] font-medium hover:bg-[#b0262a] flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                    <span>停止</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleSend()}
-                    disabled={(!input.trim() && pendingAttachments.length === 0) || uploadingFiles}
-                    title="发送指令 (Enter)"
-                    className="px-3.5 py-1.5 rounded-lg text-white text-[12.5px] font-medium disabled:opacity-40 cursor-pointer disabled:cursor-default transition-all active:scale-95 flex items-center gap-1.5 shrink-0"
-                    style={{ backgroundColor: accentColor }}
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>发送</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="hidden sm:inline text-[11px] text-[#8a8886]">
+                    Enter 发送 · Shift+Enter 换行
+                  </span>
+                  {sending ? (
+                    <button
+                      type="button"
+                      onClick={onStopSending}
+                      title="停止生成"
+                      className="px-3 py-1.5 rounded-lg bg-[#d13438] text-white text-[12.5px] font-medium hover:bg-[#b0262a] flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>停止</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSend()}
+                      disabled={(!input.trim() && pendingAttachments.length === 0) || uploadingFiles}
+                      title="发送指令 (Enter)"
+                      className="px-3.5 py-1.5 rounded-lg text-white text-[12.5px] font-medium disabled:opacity-40 cursor-pointer disabled:cursor-default transition-all active:scale-95 flex items-center gap-1.5 shrink-0"
+                      style={{ backgroundColor: accentColor }}
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>发送</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

@@ -88,6 +88,15 @@ interface MainWorkspaceProps {
     reminderDateTime?: string | null;
     recurrence?: RecurrencePattern | null;
   }) => void;
+  onCreateTaskFromFiles?: (
+    files: File[],
+    params: {
+      listId: string;
+      myDay?: boolean;
+      important?: boolean;
+      dueDate?: string | null;
+    }
+  ) => void | Promise<void>;
   onToggleComplete: (taskId: string) => void;
   onToggleImportant: (taskId: string) => void;
   onTaskContextMenu: (e: React.MouseEvent, task: TodoTask) => void;
@@ -136,6 +145,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onBulkDelete,
   onTagClick,
   onAddTask,
+  onCreateTaskFromFiles,
   onToggleComplete,
   onToggleImportant,
   onTaskContextMenu,
@@ -166,7 +176,9 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [renameText, setRenameText] = useState('');
   const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const wallpaperInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileDragDepthRef = React.useRef(0);
 
   useEffect(() => {
     setRenamingTitle(false);
@@ -719,6 +731,13 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   };
 
   const hasCustomBg = Boolean(activePrefs.customBgUrl);
+  const canDropFilesToCreateTask = Boolean(
+    onCreateTaskFromFiles && activeView.type !== 'trash'
+  );
+  const isExternalFileDrag = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types || []).includes('Files') &&
+    !Array.from(e.dataTransfer?.types || []).includes('text/task-id') &&
+    !Array.from(e.dataTransfer?.types || []).includes('text/list-id');
 
   return (
     <main
@@ -734,6 +753,44 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               background: darkMode ? theme.pageBgDark : theme.pageBg,
             }
       }
+      onDragEnter={(e) => {
+        if (!canDropFilesToCreateTask || !isExternalFileDrag(e)) return;
+        e.preventDefault();
+        fileDragDepthRef.current += 1;
+        setIsFileDragOver(true);
+      }}
+      onDragOver={(e) => {
+        if (!canDropFilesToCreateTask || !isExternalFileDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!isFileDragOver) setIsFileDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!canDropFilesToCreateTask || !isExternalFileDrag(e)) return;
+        fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+        if (fileDragDepthRef.current === 0) {
+          setIsFileDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (!canDropFilesToCreateTask || !e.dataTransfer?.files?.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        fileDragDepthRef.current = 0;
+        setIsFileDragOver(false);
+        const files = Array.from(e.dataTransfer.files);
+        const targetListId = currentList
+          ? currentList.id
+          : defaultList?.id || 'list_default_tasks';
+        onCreateTaskFromFiles?.(files, {
+          listId: targetListId,
+          myDay: activeView.type === 'smart' && activeView.id === 'myDay',
+          important: activeView.type === 'smart' && activeView.id === 'important',
+          dueDate:
+            activeView.type === 'smart' && activeView.id === 'planned' ? today : draftDueDate,
+        });
+      }}
       onClick={() => {
         setShowSortMenu(false);
         setShowOptionsMenu(false);
@@ -741,6 +798,27 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         setBulkMoveOpen(false);
       }}
     >
+      {isFileDragOver && canDropFilesToCreateTask && (
+        <div className="absolute inset-3 z-40 rounded-xl border-2 border-dashed border-[#2564cf] bg-[#eff6fc]/92 dark:bg-[#1b1a19]/92 backdrop-blur-[2px] flex items-center justify-center pointer-events-none animate-fade-scale">
+          <div
+            className={`px-6 py-4 rounded-xl border shadow-xl flex items-center gap-3 ${
+              darkMode
+                ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+                : 'bg-white border-[#edebe9] text-[#323130]'
+            }`}
+          >
+            <Paperclip className="w-6 h-6 text-[#2564cf] shrink-0" />
+            <div>
+              <div className="text-[14px] font-semibold">
+                松开鼠标即可根据文件新建任务并添加附件
+              </div>
+              <div className="text-[12px] text-[#8a8886]">
+                将自动以文件名作为任务标题，并把文件保存至当前任务的本地附件中
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <div
         className={`flex-1 min-h-0 flex flex-col print:hidden ${
           hasCustomBg ? (darkMode ? 'bg-black/55' : 'bg-white/55 backdrop-blur-[1px]') : ''

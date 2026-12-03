@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import mammoth from 'mammoth';
+import * as XLSX from 'xlsx';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1079,6 +1081,84 @@ app.get('/api/attachments-text', (req, res) => {
   }
   const content = fs.readFileSync(target, 'utf8');
   res.json({ content });
+});
+
+app.get('/api/attachments-preview', async (req, res) => {
+  const rel = typeof req.query.path === 'string' ? req.query.path : '';
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !fs.existsSync(target)) {
+    res.status(404).json({ error: '附件不存在' });
+    return;
+  }
+
+  try {
+    const stat = fs.statSync(target);
+    if (stat.size > 15 * 1024 * 1024) {
+      res.status(400).json({ error: '文件超过 15MB，请点击右上角下载后查看' });
+      return;
+    }
+
+    const ext = path.extname(target).toLowerCase();
+    if (['.xlsx', '.xls', '.xlsm', '.xlsb', '.ods', '.csv'].includes(ext)) {
+      const workbook =
+        ext === '.csv'
+          ? XLSX.read(fs.readFileSync(target, 'utf8'), { type: 'string' })
+          : XLSX.read(fs.readFileSync(target), { type: 'buffer', cellDates: true });
+
+      const MAX_ROWS = 500;
+      const MAX_COLS = 40;
+      const sheets = workbook.SheetNames.slice(0, 20).map((name) => {
+        const sheet = workbook.Sheets[name];
+        const rawRows = XLSX.utils.sheet_to_json(sheet, {
+          header: 1,
+          raw: false,
+          defval: '',
+        }) as unknown[][];
+        const slicedRows = rawRows.slice(0, MAX_ROWS).map((row) =>
+          (Array.isArray(row) ? row : []).slice(0, MAX_COLS).map((cell) => {
+            if (cell === null || cell === undefined) return '';
+            if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+              return cell.toLocaleDateString('zh-CN');
+            }
+            return String(cell);
+          })
+        );
+        const colCount = slicedRows.reduce((m, r) => Math.max(m, r.length), 0);
+        const normalizedRows = slicedRows.map((r) => {
+          if (r.length >= colCount) return r;
+          return [...r, ...Array.from({ length: colCount - r.length }, () => '')];
+        });
+        return {
+          name,
+          rows: normalizedRows,
+          totalRows: rawRows.length,
+          truncated: rawRows.length > MAX_ROWS,
+        };
+      });
+
+      res.json({ kind: 'excel', sheets });
+      return;
+    }
+
+    if (ext === '.docx') {
+      const result = await mammoth.convertToHtml({ buffer: fs.readFileSync(target) });
+      const safeHtml = (result.value || '').replace(/<script[\s\S]*?<\/script>/gi, '');
+      res.json({ kind: 'word', html: safeHtml });
+      return;
+    }
+
+    if (ext === '.doc') {
+      res.json({
+        kind: 'unsupported',
+        message: '旧版 .doc 二进制格式暂不支持直接内嵌预览，请点击右上角下载或在 Word / WPS 中另存为 .docx 后预览。',
+      });
+      return;
+    }
+
+    res.json({ kind: 'unsupported', message: '该文件类型暂不支持结构化预览，请下载后查看。' });
+  } catch (err) {
+    res.status(500).json({ error: `解析附件预览失败: ${(err as Error).message}` });
+  }
 });
 
 app.delete('/api/attachments-file', (req, res) => {

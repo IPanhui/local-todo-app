@@ -188,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'completed',
       label: '已完成',
       icon: <CheckCircle2 className="w-[18px] h-[18px] text-[#107c41]" />,
-      count: counts.completed,
+      count: 0,
       visible: settings.showCompletedSmartList,
     },
   ];

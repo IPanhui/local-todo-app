@@ -26,6 +26,8 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var import_express = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_multer = __toESM(require("multer"), 1);
+var import_mammoth = __toESM(require("mammoth"), 1);
+var XLSX = __toESM(require("xlsx"), 1);
 var import_node_child_process2 = require("node:child_process");
 var import_node_fs4 = __toESM(require("node:fs"), 1);
 var import_node_os3 = __toESM(require("node:os"), 1);
@@ -3433,6 +3435,73 @@ app.get("/api/attachments-text", (req, res) => {
   }
   const content = import_node_fs4.default.readFileSync(target, "utf8");
   res.json({ content });
+});
+app.get("/api/attachments-preview", async (req, res) => {
+  const rel = typeof req.query.path === "string" ? req.query.path : "";
+  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
+  if (!target || !import_node_fs4.default.existsSync(target)) {
+    res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
+    return;
+  }
+  try {
+    const stat = import_node_fs4.default.statSync(target);
+    if (stat.size > 15 * 1024 * 1024) {
+      res.status(400).json({ error: "\u6587\u4EF6\u8D85\u8FC7 15MB\uFF0C\u8BF7\u70B9\u51FB\u53F3\u4E0A\u89D2\u4E0B\u8F7D\u540E\u67E5\u770B" });
+      return;
+    }
+    const ext = import_node_path4.default.extname(target).toLowerCase();
+    if ([".xlsx", ".xls", ".xlsm", ".xlsb", ".ods", ".csv"].includes(ext)) {
+      const workbook = ext === ".csv" ? XLSX.read(import_node_fs4.default.readFileSync(target, "utf8"), { type: "string" }) : XLSX.read(import_node_fs4.default.readFileSync(target), { type: "buffer", cellDates: true });
+      const MAX_ROWS = 500;
+      const MAX_COLS = 40;
+      const sheets = workbook.SheetNames.slice(0, 20).map((name) => {
+        const sheet = workbook.Sheets[name];
+        const rawRows = XLSX.utils.sheet_to_json(sheet, {
+          header: 1,
+          raw: false,
+          defval: ""
+        });
+        const slicedRows = rawRows.slice(0, MAX_ROWS).map(
+          (row) => (Array.isArray(row) ? row : []).slice(0, MAX_COLS).map((cell) => {
+            if (cell === null || cell === void 0) return "";
+            if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+              return cell.toLocaleDateString("zh-CN");
+            }
+            return String(cell);
+          })
+        );
+        const colCount = slicedRows.reduce((m, r) => Math.max(m, r.length), 0);
+        const normalizedRows = slicedRows.map((r) => {
+          if (r.length >= colCount) return r;
+          return [...r, ...Array.from({ length: colCount - r.length }, () => "")];
+        });
+        return {
+          name,
+          rows: normalizedRows,
+          totalRows: rawRows.length,
+          truncated: rawRows.length > MAX_ROWS
+        };
+      });
+      res.json({ kind: "excel", sheets });
+      return;
+    }
+    if (ext === ".docx") {
+      const result = await import_mammoth.default.convertToHtml({ buffer: import_node_fs4.default.readFileSync(target) });
+      const safeHtml = (result.value || "").replace(/<script[\s\S]*?<\/script>/gi, "");
+      res.json({ kind: "word", html: safeHtml });
+      return;
+    }
+    if (ext === ".doc") {
+      res.json({
+        kind: "unsupported",
+        message: "\u65E7\u7248 .doc \u4E8C\u8FDB\u5236\u683C\u5F0F\u6682\u4E0D\u652F\u6301\u76F4\u63A5\u5185\u5D4C\u9884\u89C8\uFF0C\u8BF7\u70B9\u51FB\u53F3\u4E0A\u89D2\u4E0B\u8F7D\u6216\u5728 Word / WPS \u4E2D\u53E6\u5B58\u4E3A .docx \u540E\u9884\u89C8\u3002"
+      });
+      return;
+    }
+    res.json({ kind: "unsupported", message: "\u8BE5\u6587\u4EF6\u7C7B\u578B\u6682\u4E0D\u652F\u6301\u7ED3\u6784\u5316\u9884\u89C8\uFF0C\u8BF7\u4E0B\u8F7D\u540E\u67E5\u770B\u3002" });
+  } catch (err) {
+    res.status(500).json({ error: `\u89E3\u6790\u9644\u4EF6\u9884\u89C8\u5931\u8D25: ${err.message}` });
+  }
 });
 app.delete("/api/attachments-file", (req, res) => {
   const rel = typeof req.query.path === "string" ? req.query.path : "";

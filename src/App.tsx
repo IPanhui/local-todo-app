@@ -20,11 +20,13 @@ import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
+import { useSmoothWheelScroll } from './hooks/useSmoothWheelScroll';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
 
 export function App() {
+  useSmoothWheelScroll();
   const store = useLocalTodoStore();
   const { db } = store;
 
@@ -139,6 +141,11 @@ export function App() {
             step: liveStep,
           };
         })()
+      : contextMenu?.kind === 'group'
+      ? {
+          ...contextMenu,
+          group: db.groups.find((g) => g.id === contextMenu.group.id) || contextMenu.group,
+        }
       : null;
 
   // Handle search navigation
@@ -170,8 +177,9 @@ export function App() {
 
     const onWindowDragOver = (e: DragEvent) => {
       if (hasFiles(e)) {
+        const allowDrop = e.defaultPrevented;
         e.preventDefault();
-        if (e.dataTransfer) {
+        if (e.dataTransfer && !allowDrop) {
           e.dataTransfer.dropEffect = 'none';
         }
       }
@@ -341,6 +349,7 @@ export function App() {
     setSelectedTaskIds([]);
     selectionAnchorIdRef.current = null;
     if (view.type !== 'search') {
+      setSelectedTaskId(null);
       setSearchQuery('');
       setPreviousView(view);
     }
@@ -729,6 +738,49 @@ export function App() {
             onBulkDelete={handleBulkDeleteWithConfirm}
             onTagClick={(tag) => handleSearchChange(tag)}
             onAddTask={(params) => store.addTask(params)}
+            onCreateTaskFromFiles={async (files, params) => {
+              if (!files.length) return;
+              const stripExt = (name: string) => {
+                const idx = name.lastIndexOf('.');
+                return idx > 0 ? name.slice(0, idx) : name;
+              };
+              const baseTitle = stripExt(files[0].name).trim() || '新文件任务';
+              const taskTitle =
+                files.length === 1 ? baseTitle : `${baseTitle} 等 ${files.length} 个文件`;
+
+              try {
+                const fd = new FormData();
+                fd.append('taskTitle', taskTitle);
+                for (const file of files) {
+                  fd.append('files', file);
+                }
+                const res = await fetch('/api/attachments', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok) {
+                  throw new Error(data.error || `HTTP ${res.status}`);
+                }
+                const added = Array.isArray(data.added)
+                  ? data.added
+                  : data.id
+                  ? [data]
+                  : [];
+                store.addTask({
+                  title: taskTitle,
+                  listId: params.listId,
+                  myDay: params.myDay,
+                  important: params.important,
+                  dueDate: params.dueDate,
+                  attachments: added,
+                });
+                showAppToast(
+                  `已根据拖入文件创建任务「${taskTitle}」（含 ${added.length} 个附件）`
+                );
+              } catch (err) {
+                showAppToast(
+                  `拖拽创建任务失败：${err instanceof Error ? err.message : '上传附件出错'}`
+                );
+              }
+            }}
             onToggleComplete={(id) => store.toggleTaskComplete(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onTaskContextMenu={(e, task) => {
