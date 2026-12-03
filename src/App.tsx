@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
@@ -662,6 +663,26 @@ export function App() {
   const activeAccent = db.settings.darkMode
     ? LIST_THEMES[activeThemeId]?.accentDark || '#78a5f2'
     : LIST_THEMES[activeThemeId]?.accent || '#2564cf';
+
+  // Android hardware back button: close overlays before letting the app exit.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removeListener: (() => void) | undefined;
+    CapApp.addListener('backButton', () => {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (selectedTaskId) {
+        setSelectedTaskId(null);
+      } else if (sidebarOpen) {
+        setSidebarOpen(false);
+      } else {
+        CapApp.exitApp();
+      }
+    }).then((handle) => {
+      removeListener = () => handle.remove();
+    });
+    return () => removeListener?.();
+  }, [settingsOpen, selectedTaskId, sidebarOpen]);
 
   // 启动时先显示加载态，避免闪现种子默认数据（“欢迎使用…”等）再被真实数据替换。
   if (!store.ready) {
