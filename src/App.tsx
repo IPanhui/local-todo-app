@@ -1,6 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Capacitor } from '@capacitor/core';
-import { App as CapApp } from '@capacitor/app';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
@@ -25,7 +23,6 @@ import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
-import { shareJsonBackup } from './platform/mobileApi';
 
 const LAST_VIEW_KEY = 'local-todo-app:last-view';
 
@@ -69,18 +66,7 @@ export function App() {
     }
   }, [store.ready, db.lists, activeView]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
-
-  useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  useEffect(() => {
-    if (isMobile) setSidebarOpen(false);
-  }, [isMobile]);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -411,8 +397,8 @@ export function App() {
     if (!(view.type === 'smart' && view.id === 'myDay')) {
       setSuggestionsOpen(false);
     }
-    // In the mini window / on phones the sidebar is an overlay drawer — close it after picking a list.
-    if (miniMode || isMobile) setSidebarOpen(false);
+    // In the mini window the sidebar is an overlay drawer — close it after picking a list.
+    if (miniMode) setSidebarOpen(false);
   };
 
   const handleToggleMiniMode = () => {
@@ -595,21 +581,12 @@ export function App() {
   };
 
   const handleExportBackup = () => {
-    const json = JSON.stringify(db, null, 2);
-    const dateTag = new Date().toISOString().slice(0, 10);
-    const filename = `microsoft-todo-local-backup-${dateTag}.json`;
-    // Android/iOS: a blob download does nothing in the WebView, use the share sheet.
-    if (Capacitor.isNativePlatform()) {
-      shareJsonBackup(filename, json).catch(() => {
-        showAppToast('导出失败：无法写入文件');
-      });
-      return;
-    }
-    const blob = new Blob([json], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    const dateTag = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = filename;
+    a.download = `microsoft-todo-local-backup-${dateTag}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -665,25 +642,6 @@ export function App() {
     : LIST_THEMES[activeThemeId]?.accent || '#2564cf';
 
   // Android hardware back button: close overlays before letting the app exit.
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    let removeListener: (() => void) | undefined;
-    CapApp.addListener('backButton', () => {
-      if (settingsOpen) {
-        setSettingsOpen(false);
-      } else if (selectedTaskId) {
-        setSelectedTaskId(null);
-      } else if (sidebarOpen) {
-        setSidebarOpen(false);
-      } else {
-        CapApp.exitApp();
-      }
-    }).then((handle) => {
-      removeListener = () => handle.remove();
-    });
-    return () => removeListener?.();
-  }, [settingsOpen, selectedTaskId, sidebarOpen]);
-
   // 启动时先显示加载态，避免闪现种子默认数据（“欢迎使用…”等）再被真实数据替换。
   if (!store.ready) {
     const dark = db.settings.darkMode;
@@ -727,12 +685,12 @@ export function App() {
       <div className="flex-1 flex min-h-0 relative print:block print:h-auto print:overflow-visible">
         <div
           className={
-            isMobile || miniMode
+            miniMode
               ? `absolute inset-0 z-50 flex ${sidebarOpen ? '' : 'pointer-events-none'}`
               : 'print:hidden flex'
           }
         >
-          {(miniMode || isMobile) && sidebarOpen && (
+          {miniMode && sidebarOpen && (
             <div className="absolute inset-0 bg-black/40" onClick={() => setSidebarOpen(false)} />
           )}
           <Sidebar
