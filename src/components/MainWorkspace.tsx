@@ -122,6 +122,15 @@ const SORT_LABELS: Record<SortField, string> = {
   createdDateTime: '创建日期',
 };
 
+// Flattened row model: every visible list (trash / planned / all / a list /
+// my-day / important / completed ...) is projected into a flat row array and
+// rendered by a single Virtuoso, so ANY list stays virtualized even with
+// thousands of tasks — including lists created in the future.
+type FlatRow =
+  | { kind: 'task'; key: string; task: TodoTask }
+  | { kind: 'trash'; key: string; item: TrashedTask }
+  | { kind: 'custom'; key: string; node: React.ReactNode };
+
 export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   activeView,
   searchQuery,
@@ -760,6 +769,292 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     );
   };
 
+  // ---- Shared renderers + flattened rows for the virtualized list ----
+  const renderSectionHeader = (
+    title: React.ReactNode,
+    count: number,
+    collapsed: boolean,
+    onToggle: () => void,
+    overdue = false
+  ) => (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={`flex items-center gap-2 mb-2 px-1 py-1 rounded text-[14px] font-semibold cursor-pointer transition-colors ${
+        overdue ? 'text-[#d13438]' : darkMode ? 'text-[#e1dfdd]' : 'text-[#323130]'
+      }`}
+    >
+      <ChevronRight
+        className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          collapsed ? '' : 'rotate-90'
+        }`}
+      />
+      <span>{title}</span>
+      <span className="text-[12px] font-normal text-[#8a8886]">{count}</span>
+    </button>
+  );
+
+  const renderCompletedHeader = () => (
+    <button
+      type="button"
+      onClick={() => setCompletedExpanded((v) => !v)}
+      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
+        darkMode
+          ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
+          : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
+      }`}
+    >
+      <ChevronRight
+        className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          completedExpanded ? 'rotate-90' : ''
+        }`}
+      />
+      <span>已完成</span>
+      <span className="text-[#8a8886] font-normal">{completed.length}</span>
+    </button>
+  );
+
+  const renderTrashItem = (item: TrashedTask) => {
+    const deletedMs = Date.parse(item.deletedAt);
+    const remainDays =
+      retentionDays > 0 && !Number.isNaN(deletedMs)
+        ? Math.max(
+            0,
+            Math.ceil(
+              (deletedMs + retentionDays * 24 * 60 * 60 * 1000 - Date.now()) /
+                (24 * 60 * 60 * 1000)
+            )
+          )
+        : 0;
+    const deletedStr = Number.isNaN(deletedMs)
+      ? item.deletedAt
+      : new Date(deletedMs).toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+    const isTrashSelected = selectedTaskIds.includes(item.id);
+    return (
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectTask(item.id, e, visibleTaskIds);
+        }}
+        className={`group flex items-center justify-between gap-3 px-4 py-3 rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors select-none cursor-pointer ${
+          isTrashSelected
+            ? darkMode
+              ? 'bg-[#2564cf]/25 border-[#78a5f2] text-[#f3f2f1]'
+              : 'bg-[#deecf9] border-[#2564cf] text-[#323130]'
+            : darkMode
+            ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130] text-[#f3f2f1]'
+            : 'bg-white hover:bg-[#faf9f8] border-[#edebe9] text-[#323130]'
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div
+            className={`text-[14px] font-medium truncate ${
+              item.status === 'completed' ? 'line-through text-[#8a8886]' : ''
+            }`}
+          >
+            {item.title}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px] text-[#8a8886]">
+            <span>
+              原列表：{item.originalListName || listMap.get(item.listId)?.displayName || '任务'}
+            </span>
+            <span>删除于 {deletedStr}</span>
+            {retentionDays > 0 && (
+              <span className={remainDays <= 2 ? 'text-[#d13438] font-medium' : undefined}>
+                {remainDays === 0 ? '即将自动清理' : `${remainDays} 天后自动清理`}
+              </span>
+            )}
+            {item.attachments.length > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <Paperclip className="w-3 h-3" />
+                {item.attachments.length} 个附件
+              </span>
+            )}
+          </div>
+        </div>
+        <div
+          className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => onRestoreFromTrash?.([item.id])}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 transition-colors cursor-pointer"
+            title="还原任务及其附件"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>还原</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onPermanentlyDeleteFromTrash?.([item.id])}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 transition-colors cursor-pointer"
+            title="彻底删除任务及对应本地附件"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>彻底删除</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const flatRows = useMemo<FlatRow[]>(() => {
+    const rows: FlatRow[] = [];
+    const pushTask = (t: TodoTask) => rows.push({ kind: 'task', key: `t:${t.id}`, task: t });
+    const pushCustom = (key: string, node: React.ReactNode) =>
+      rows.push({ kind: 'custom', key, node });
+
+    if (activeView.type === 'trash') {
+      if (sortedTrash.length === 0) {
+        pushCustom(
+          'trash-empty',
+          <div className="text-center py-20 space-y-2">
+            <div className="text-[15px] font-medium text-[#8a8886]">回收站是空的</div>
+            <div className="text-[13px] text-[#a19f9d]">
+              {retentionDays > 0
+                ? `删除的任务及对应附件会暂存于此，超过 ${retentionDays} 天后自动彻底清空。`
+                : '当前已设为立即彻底删除；可在设置中调整回收站保留期限。'}
+            </div>
+          </div>
+        );
+      } else {
+        sortedTrash.forEach((item) => rows.push({ kind: 'trash', key: `x:${item.id}`, item }));
+      }
+      return rows;
+    }
+
+    if (activeView.type === 'smart' && activeView.id === 'all') {
+      if (allListSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0)) {
+        pushCustom(
+          'all-empty',
+          <div className="text-center py-16 text-[14px] text-[#8a8886]">所有任务都已完成 🎉</div>
+        );
+      }
+      allListSections.forEach((sec) => {
+        const secKey = `all:${sec.list.id}`;
+        const isCollapsed = Boolean(collapsedSections[secKey]);
+        pushCustom(
+          secKey,
+          renderSectionHeader(
+            <>
+              {sec.list.emoji ? `${sec.list.emoji} ` : ''}
+              {sec.list.displayName}
+            </>,
+            sec.items.length,
+            isCollapsed,
+            () => toggleSection(secKey)
+          )
+        );
+        if (!isCollapsed) sec.items.forEach(pushTask);
+      });
+      if (activePrefs.showCompleted && completed.length > 0) {
+        pushCustom('completed-header', <div className="pt-2">{renderCompletedHeader()}</div>);
+        if (completedExpanded) completed.forEach(pushTask);
+      }
+      return rows;
+    }
+
+    if (activeView.type === 'smart' && activeView.id === 'planned') {
+      if (plannedSections.length === 0) {
+        pushCustom(
+          'planned-empty',
+          <div className="text-center py-16 text-[14px] text-[#8a8886]">
+            {activePrefs.showCompleted
+              ? '当前没有设置了截止日期的任务。'
+              : '当前没有设置了截止日期的未完成任务。'}
+          </div>
+        );
+      }
+      plannedSections.forEach((sec) => {
+        const isCollapsed = Boolean(collapsedSections[sec.key]);
+        pushCustom(
+          sec.key,
+          renderSectionHeader(
+            sec.title,
+            sec.items.length,
+            isCollapsed,
+            () => toggleSection(sec.key),
+            sec.isOverdue
+          )
+        );
+        if (!isCollapsed) sec.items.forEach(pushTask);
+      });
+      return rows;
+    }
+
+    if (activeView.type === 'smart' && activeView.id === 'completed') {
+      if (completed.length === 0) {
+        pushCustom(
+          'completed-empty',
+          <div className="text-center py-16 text-[14px] text-[#8a8886]">还没有已完成的任务。</div>
+        );
+      } else {
+        completed.forEach(pushTask);
+      }
+      return rows;
+    }
+
+    // Default: a specific list / 我的一天 / 重要 / 搜索
+    incomplete.forEach(pushTask);
+    if (incomplete.length === 0 && completed.length === 0) {
+      pushCustom(
+        'default-empty',
+        <div className="text-center py-16 space-y-2">
+          <div className="text-[15px] font-medium text-[#8a8886]">
+            {activeView.type === 'search'
+              ? '未找到匹配的任务'
+              : activeView.type === 'smart' && activeView.id === 'myDay'
+              ? '专注于今天最重要的事项'
+              : '这里暂时没有任务'}
+          </div>
+          <div className="text-[13px] text-[#a19f9d]">
+            {activeView.type === 'smart' && activeView.id === 'myDay'
+              ? '点击右上角“建议”可将待办事项快速加入今天，或直接在下方输入添加。'
+              : activeView.type === 'search'
+              ? '尝试换个关键词搜索任务标题、备注或步骤。'
+              : '在下方输入框中键入内容即可快速创建任务。'}
+          </div>
+        </div>
+      );
+    }
+    if (activePrefs.showCompleted && completed.length > 0) {
+      pushCustom('completed-header', <div className="pt-2">{renderCompletedHeader()}</div>);
+      if (completedExpanded) completed.forEach(pushTask);
+    }
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activeView,
+    sortedTrash,
+    plannedSections,
+    allListSections,
+    incomplete,
+    completed,
+    collapsedSections,
+    completedExpanded,
+    activePrefs.showCompleted,
+    retentionDays,
+    darkMode,
+    selectedTaskId,
+    selectedTaskIds,
+  ]);
+
+  const renderFlatRow = (row: FlatRow) => {
+    if (row.kind === 'task') {
+      return <div className="px-6 py-0.5">{renderTaskRowNoAnim(row.task)}</div>;
+    }
+    if (row.kind === 'trash') {
+      return <div className="px-6 py-1">{renderTrashItem(row.item)}</div>;
+    }
+    return <div className="px-6">{row.node}</div>;
+  };
+
   const hasCustomBg = Boolean(activePrefs.customBgUrl);
   const canDropFilesToCreateTask = Boolean(
     onCreateTaskFromFiles && activeView.type !== 'trash'
@@ -1211,43 +1506,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Sort Active Indicator Banner */}
-      {activeView.type !== 'search' && activePrefs.sortBy !== 'manual' && (
-        <div
-          className={`px-6 py-1.5 border-b flex items-center justify-between text-[12px] shrink-0 ${
-            darkMode
-              ? 'bg-[#252423] border-[#323130] text-[#a19f9d]'
-              : 'bg-white/80 border-[#edebe9] text-[#605e5c]'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <span>按“{SORT_LABELS[activePrefs.sortBy]}”排序</span>
-            <button
-              type="button"
-              onClick={() =>
-                setPrefs({ sortDir: activePrefs.sortDir === 'asc' ? 'desc' : 'asc' })
-              }
-              title="切换升序/降序"
-              className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
-            >
-              {activePrefs.sortDir === 'asc' ? (
-                <ArrowUp className="w-3.5 h-3.5" />
-              ) : (
-                <ArrowDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPrefs({ sortBy: 'manual' })}
-            className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
-            title="取消排序"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Multi-Select Bulk Action Bar */}
       {selectedTaskIds.length > 0 && (
         <div
@@ -1388,321 +1646,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Scrollable Task List Area */}
-      {activeView.type === 'smart' && activeView.id === 'completed' ? (
-        // The completed view can accumulate thousands of rows; render it with a
-        // true virtual list so only visible rows exist in the DOM.
-        completed.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-center py-16 text-[14px] text-[#8a8886]">
-            还没有已完成的任务。
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0 relative">
-            <Virtuoso
-              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-              data={completed}
-              computeItemKey={(_, task) => task.id}
-              defaultItemHeight={64}
-              itemContent={(_, task) => (
-                <div className="px-6 py-1.5">{renderTaskRowNoAnim(task)}</div>
-              )}
-            />
-          </div>
-        )
-      ) : (
-      <div className="flex-1 overflow-y-auto px-6 py-3">
-        <div
-          key={
-            activeView.type === 'search'
-              ? 'search'
-              : activeView.type === 'trash'
-              ? 'trash'
-              : activeView.type === 'agent'
-              ? 'agent'
-              : `${activeView.type}:${activeView.id}`
-          }
-          className="space-y-4 animate-view-enter"
-        >
-        {/* Recycle Bin View */}
-        {activeView.type === 'trash' ? (
-          trash.length === 0 ? (
-            <div className="text-center py-20 space-y-2">
-              <div className="text-[15px] font-medium text-[#8a8886]">回收站是空的</div>
-              <div className="text-[13px] text-[#a19f9d]">
-                {retentionDays > 0
-                  ? `删除的任务及对应附件会暂存于此，超过 ${retentionDays} 天后自动彻底清空。`
-                  : '当前已设为立即彻底删除；可在设置中调整回收站保留期限。'}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {sortedTrash.map((item) => {
-                const deletedMs = Date.parse(item.deletedAt);
-                const remainDays =
-                  retentionDays > 0 && !Number.isNaN(deletedMs)
-                    ? Math.max(
-                        0,
-                        Math.ceil(
-                          (deletedMs + retentionDays * 24 * 60 * 60 * 1000 - Date.now()) /
-                            (24 * 60 * 60 * 1000)
-                        )
-                      )
-                    : 0;
-                const deletedStr = Number.isNaN(deletedMs)
-                  ? item.deletedAt
-                  : new Date(deletedMs).toLocaleString('zh-CN', {
-                      month: '2-digit',
-                      day: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
-                const isTrashSelected = selectedTaskIds.includes(item.id);
-
-                return (
-                  <div
-                    key={item.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectTask(item.id, e, visibleTaskIds);
-                    }}
-                    className={`group flex items-center justify-between gap-3 px-4 py-3 rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors select-none cursor-pointer ${
-                      isTrashSelected
-                        ? darkMode
-                          ? 'bg-[#2564cf]/25 border-[#78a5f2] text-[#f3f2f1]'
-                          : 'bg-[#deecf9] border-[#2564cf] text-[#323130]'
-                        : darkMode
-                        ? 'bg-[#252423] hover:bg-[#2d2c2b] border-[#323130] text-[#f3f2f1]'
-                        : 'bg-white hover:bg-[#faf9f8] border-[#edebe9] text-[#323130]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`text-[14px] font-medium truncate ${
-                          item.status === 'completed' ? 'line-through text-[#8a8886]' : ''
-                        }`}
-                      >
-                        {item.title}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[12px] text-[#8a8886]">
-                        <span>
-                          原列表：{item.originalListName || listMap.get(item.listId)?.displayName || '任务'}
-                        </span>
-                        <span>删除于 {deletedStr}</span>
-                        {retentionDays > 0 && (
-                          <span
-                            className={
-                              remainDays <= 2 ? 'text-[#d13438] font-medium' : undefined
-                            }
-                          >
-                            {remainDays === 0 ? '即将自动清理' : `${remainDays} 天后自动清理`}
-                          </span>
-                        )}
-                        {item.attachments.length > 0 && (
-                          <span className="inline-flex items-center gap-1">
-                            <Paperclip className="w-3 h-3" />
-                            {item.attachments.length} 个附件
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onRestoreFromTrash?.([item.id])}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/20 transition-colors cursor-pointer"
-                        title="还原任务及其附件"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>还原</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onPermanentlyDeleteFromTrash?.([item.id])}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded text-[12px] font-medium bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 transition-colors cursor-pointer"
-                        title="彻底删除任务及对应本地附件"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>彻底删除</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )
-        ) : activeView.type === 'smart' && activeView.id === 'planned' ? (
-          <>
-            {plannedSections.length === 0 && (
-              <div className="text-center py-16 text-[14px] text-[#8a8886]">
-                {activePrefs.showCompleted
-                  ? '当前没有设置了截止日期的任务。'
-                  : '当前没有设置了截止日期的未完成任务。'}
-              </div>
-            )}
-            {plannedSections.map((sec) => {
-              const isCollapsed = collapsedSections[sec.key];
-              return (
-                <div key={sec.key}>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection(sec.key)}
-                    className={`flex items-center gap-2 mb-2 px-1 py-1 rounded text-[14px] font-semibold cursor-pointer transition-colors ${
-                      sec.isOverdue
-                        ? 'text-[#d13438]'
-                        : darkMode
-                        ? 'text-[#e1dfdd]'
-                        : 'text-[#323130]'
-                    }`}
-                  >
-                    <ChevronRight
-                      className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isCollapsed ? '' : 'rotate-90'
-                      }`}
-                    />
-                    <span>{sec.title}</span>
-                    <span className="text-[12px] font-normal text-[#8a8886]">
-                      {sec.items.length}
-                    </span>
-                  </button>
-                  <div className="collapsible-grid" data-open={isCollapsed ? 'false' : 'true'}>
-                    <div className="collapsible-inner">{sec.items.map(renderTaskRow)}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </>
-        ) : activeView.type === 'smart' && activeView.id === 'all' ? (
-          <>
-            {allListSections.length === 0 && !(activePrefs.showCompleted && completed.length > 0) && (
-              <div className="text-center py-16 text-[14px] text-[#8a8886]">
-                所有任务都已完成 🎉
-              </div>
-            )}
-            {allListSections.map((sec) => {
-              const secKey = `all:${sec.list.id}`;
-              const isCollapsed = collapsedSections[secKey];
-              return (
-                <div key={sec.list.id}>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection(secKey)}
-                    className={`flex items-center gap-2 mb-2 px-1 py-1 rounded text-[14px] font-semibold cursor-pointer transition-colors ${
-                      darkMode ? 'text-[#e1dfdd]' : 'text-[#323130]'
-                    }`}
-                  >
-                    <ChevronRight
-                      className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isCollapsed ? '' : 'rotate-90'
-                      }`}
-                    />
-                    <span>
-                      {sec.list.emoji ? `${sec.list.emoji} ` : ''}
-                      {sec.list.displayName}
-                    </span>
-                    <span className="text-[12px] font-normal text-[#8a8886]">
-                      {sec.items.length}
-                    </span>
-                  </button>
-                  <div className="collapsible-grid" data-open={isCollapsed ? 'false' : 'true'}>
-                    <div className="collapsible-inner">{sec.items.map(renderTaskRow)}</div>
-                  </div>
-                </div>
-              );
-            })}
-            {activePrefs.showCompleted && completed.length > 0 && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCompletedExpanded((v) => !v)}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
-                    darkMode
-                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
-                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
-                  }`}
-                >
-                  <ChevronRight
-                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      completedExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                  <span>已完成</span>
-                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
-                </button>
-                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
-                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
-                </div>
-              </div>
-            )}
-          </>
-        ) : activeView.type === 'smart' && activeView.id === 'completed' ? (
-          <div>
-            {completed.length === 0 ? (
-              <div className="text-center py-16 text-[14px] text-[#8a8886]">
-                还没有已完成的任务。
-              </div>
-            ) : (
-              completed.map(renderTaskRow)
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Incomplete Tasks */}
-            {incomplete.length > 0 && <div>{incomplete.map(renderTaskRow)}</div>}
-
-            {incomplete.length === 0 && completed.length === 0 && (
-              <div className="text-center py-16 space-y-2">
-                <div className="text-[15px] font-medium text-[#8a8886]">
-                  {activeView.type === 'search'
-                    ? '未找到匹配的任务'
-                    : activeView.type === 'smart' && activeView.id === 'myDay'
-                    ? '专注于今天最重要的事项'
-                    : '这里暂时没有任务'}
-                </div>
-                <div className="text-[13px] text-[#a19f9d]">
-                  {activeView.type === 'smart' && activeView.id === 'myDay'
-                    ? '点击右上角“建议”可将待办事项快速加入今天，或直接在下方输入添加。'
-                    : activeView.type === 'search'
-                    ? '尝试换个关键词搜索任务标题、备注或步骤。'
-                    : '在下方输入框中键入内容即可快速创建任务。'}
-                </div>
-              </div>
-            )}
-
-            {/* Collapsible Completed Section */}
-            {activePrefs.showCompleted && completed.length > 0 && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCompletedExpanded((v) => !v)}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-[4px] text-[13px] font-semibold mb-2 cursor-pointer transition-colors ${
-                    darkMode
-                      ? 'bg-[#252423] text-[#e1dfdd] hover:bg-[#323130]'
-                      : 'bg-white/85 text-[#323130] hover:bg-white shadow-xs'
-                  }`}
-                >
-                  <ChevronRight
-                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      completedExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                  <span>已完成</span>
-                  <span className="text-[#8a8886] font-normal">{completed.length}</span>
-                </button>
-
-                <div className="collapsible-grid" data-open={completedExpanded ? 'true' : 'false'}>
-                  <div className="collapsible-inner">{completed.map(renderTaskRow)}</div>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        </div>
+      {/* Scrollable Task List Area (single virtualized list for every view) */}
+      <div className="flex-1 min-h-0 relative">
+        <Virtuoso
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+          data={flatRows}
+          computeItemKey={(_, row) => row.key}
+          itemContent={(_, row) => renderFlatRow(row)}
+        />
       </div>
-      )}
 
       {/* Bottom Add Task Input Bar (Microsoft To Do desktop style) */}
       {canAddTask && (

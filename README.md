@@ -28,7 +28,8 @@
 
 | 版本 | 发布日期 | Windows 桌面程序包（含 `Microsoft To Do 本地版.exe`） | 源码快照 | 更新说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **v1.2.5**（最新推荐） | 2026-12-03 | [Todo-v1.2.5-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Todo-v1.2.5-win-x64.zip) | [Todo-v1.2.5-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Todo-v1.2.5-source.zip) | [Release v1.2.5](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.5) |
+| **v1.2.6**（最新推荐） | 2026-12-03 | [Todo-v1.2.6-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.6/Todo-v1.2.6-win-x64.zip) | [Todo-v1.2.6-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.6/Todo-v1.2.6-source.zip) | [Release v1.2.6](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.6) |
+| **v1.2.5** | 2026-12-03 | [Todo-v1.2.5-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Todo-v1.2.5-win-x64.zip) | [Todo-v1.2.5-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Todo-v1.2.5-source.zip) | [Release v1.2.5](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.5) |
 | **v1.2.3** | 2026-12-03 | [Todo-v1.2.3-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.3/Todo-v1.2.3-win-x64.zip) | [Todo-v1.2.3-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.3/Todo-v1.2.3-source.zip) | [Release v1.2.3](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.3) |
 | **v1.2.2** | 2026-12-02 | [Todo-v1.2.2-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.2/Todo-v1.2.2-win-x64.zip) | [Todo-v1.2.2-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.2/Todo-v1.2.2-source.zip) | [Release v1.2.2](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.2) |
 | **v1.2.1** | 2026-12-02 | [Todo-v1.2.1-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.1/Todo-v1.2.1-win-x64.zip) | [Todo-v1.2.1-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.1/Todo-v1.2.1-source.zip) | [Release v1.2.1](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.1) |
@@ -37,7 +38,7 @@
 | **v1.0** | 2026-12-01 | [Todo-v1.0-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-win-x64.zip) | [Todo-v1.0-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-source.zip) | [Release v1.0](https://github.com/IPanhui/local-todo-app/releases/tag/v1.0) |
 
 - **全部版本发布页**：https://github.com/IPanhui/local-todo-app/releases
-- **直接下载 `.exe` 本体（v1.2.5）**：[Microsoft-To-Do-Local-v1.2.5.exe](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Microsoft-To-Do-Local-v1.2.5.exe) ⚠️ `.exe` 本体需与完整解压包内的 `resources/`、`locales/` 等同级目录放在一起才能运行；**日常使用请优先下载上面的 `Todo-v1.2.5-win-x64.zip`**。
+- **直接下载 `.exe` 本体（v1.2.6）**：[Microsoft-To-Do-Local-v1.2.6.exe](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.6/Microsoft-To-Do-Local-v1.2.6.exe) ⚠️ `.exe` 本体需与完整解压包内的 `resources/`、`locales/` 等同级目录放在一起才能运行；**日常使用请优先下载上面的 `Todo-v1.2.6-win-x64.zip`**。
 - **解压后可执行文件路径**：`<解压目录>\Microsoft To Do 本地版.exe`
 - **本地从源码构建 `.exe` 后的输出路径**：`local-todo-app/release/win-unpacked/Microsoft To Do 本地版.exe`（由 `npm run pack:win` 生成，因体积较大未入库 Git，统一托管于上方 Releases）。
 
@@ -47,7 +48,7 @@
 
 ### 方式一：直接使用 Windows 绿色桌面版（推荐）
 
-1. 从上方表格下载对应版本的 **`Todo-v1.x-win-x64.zip`**（日常使用推荐最新 **`v1.2.5`**）。
+1. 从上方表格下载对应版本的 **`Todo-v1.x-win-x64.zip`**（日常使用推荐最新 **`v1.2.6`**）。
 2. 将压缩包**完整解压**到本地目录（例如 `D:\Apps\Microsoft-ToDo-Local`）。
 3. 双击运行解压目录内的 **`Microsoft To Do 本地版.exe`**：
    - 应用会自动拉起本地后端服务（默认端口 `3456`，地址 `http://127.0.0.1:3456`）。
@@ -177,6 +178,7 @@ node cli/todo.cjs list-create "学习计划" --emoji 📚
 
 完整变更记录请参阅 [CHANGELOG.md](./CHANGELOG.md)：
 
+- **v1.2.6**（`2026-12-03`）：所有任务列表（回收站 / 计划内 / 全部 / 普通列表 / 我的一天 / 重要 / 已完成）统一改为单一扁平化虚拟列表，超大数据量下滚动不再卡顿，后续新建的列表自动生效；移除列表顶部「按“…”排序」提示条。
 - **v1.2.5**（`2026-12-03`）：修复进入「已完成」页黑屏（React 无限更新循环）、修复「已完成」页卡顿（打印专用视图此前常驻渲染全部已完成任务，DOM 从约 5.4 万降到约 500）、移除全局平滑滚轮劫持恢复原生滚动、虚拟列表内任务行关闭入场动画。
 - **v1.2.4**（`2026-12-03`）：「已完成」与 AI 助手会话框改用虚拟列表（react-virtuoso）优化超长列表滚动（中间版本，其黑屏问题已在 v1.2.5 修复）。
 - **v1.2.3**（`2026-12-03`）：修复任务组右键菜单无法打开问题、隐藏「已完成」数字计数；新增 Excel / Word / 图片离线预览与拖拽文件创建任务；优化 AI 助手界面、进入待排期/日历默认关闭任务详情页，并加入全局平滑鼠标滚轮效果。
