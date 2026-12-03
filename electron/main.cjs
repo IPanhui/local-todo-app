@@ -376,6 +376,34 @@ if (!gotLock) {
       }
     });
 
+    // Mini / compact window toggle (shrinks the app to a small list-only window).
+    let preMiniBounds = null;
+    ipcMain.on('toggle-mini-window', (_ev, mini) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      try {
+        if (mini) {
+          if (!preMiniBounds) preMiniBounds = mainWindow.getBounds();
+          const wa = screen.getPrimaryDisplay().workAreaSize;
+          const w = 400;
+          const h = 620;
+          mainWindow.setMinimumSize(360, 480);
+          mainWindow.setBounds({
+            x: Math.max(0, wa.width - w - 24),
+            y: Math.max(0, 80),
+            width: w,
+            height: h,
+          });
+        } else {
+          const restore = preMiniBounds;
+          mainWindow.setMinimumSize(920, 620);
+          if (restore) mainWindow.setBounds(restore);
+          preMiniBounds = null;
+        }
+      } catch (err) {
+        logDebug(`toggle-mini-window error: ${err && err.message}`);
+      }
+    });
+
     await createMainWindow();
     try {
       createTray();

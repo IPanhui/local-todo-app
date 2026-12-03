@@ -57,6 +57,7 @@ interface CalendarViewProps {
   onUpdatePrefs: (
     patch: Partial<{ themeId: ListThemeId; showCompleted: boolean }>
   ) => void;
+  miniMode?: boolean;
 }
 
 type CalendarMode = 'month' | 'week';
@@ -130,6 +131,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onAddTask,
   onTaskContextMenu,
   onUpdatePrefs,
+  miniMode,
 }) => {
   const today = getTodayStr();
   const darkMode = settings.darkMode;
@@ -139,7 +141,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [mode, setMode] = useState<CalendarMode>('month');
   const [anchorDate, setAnchorDate] = useState<string>(today);
   const [filterListId, setFilterListId] = useState<string>('all');
-  const [showBacklog, setShowBacklog] = useState<boolean>(true);
+  const [showBacklog, setShowBacklog] = useState<boolean>(!miniMode);
+  // In the mini window the backlog panel cramps the calendar — keep it closed by default.
+  useEffect(() => {
+    if (miniMode) setShowBacklog(false);
+  }, [miniMode]);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [quickAddDate, setQuickAddDate] = useState<string | null>(null);
   const [quickAddText, setQuickAddText] = useState('');

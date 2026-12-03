@@ -16,6 +16,8 @@ import {
   Infinity as InfinityIcon,
   Lightbulb,
   List as ListIcon,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Palette,
   Paperclip,
@@ -111,6 +113,8 @@ interface MainWorkspaceProps {
   onPermanentlyDeleteFromTrash?: (taskIds: string[]) => void;
   onEmptyTrash?: () => void;
   onOpenSettings?: () => void;
+  miniMode: boolean;
+  onToggleMiniMode: () => void;
 }
 
 const SORT_LABELS: Record<SortField, string> = {
@@ -169,6 +173,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onPermanentlyDeleteFromTrash,
   onEmptyTrash,
   onOpenSettings,
+  miniMode,
+  onToggleMiniMode,
 }) => {
   const [newTitle, setNewTitle] = useState('');
   const [ignoreSmartDate, setIgnoreSmartDate] = useState(false);
@@ -176,7 +182,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [draftDueDate, setDraftDueDate] = useState<string | null>(null);
   const [draftReminder, setDraftReminder] = useState<string | null>(null);
   const [draftRepeat, setDraftRepeat] = useState<RecurrencePattern | null>(null);
-  const [draftPopover, setDraftPopover] = useState<'due' | 'reminder' | 'repeat' | null>(null);
+  const [draftListId, setDraftListId] = useState<string | null>(null);
+  const [draftPopover, setDraftPopover] = useState<
+    'due' | 'reminder' | 'repeat' | 'list' | null
+  >(null);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
 
   const [showSortMenu, setShowSortMenu] = useState(false);
@@ -195,6 +204,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     setRenamingTitle(false);
     setShowOptionsMenu(false);
     setShowSortMenu(false);
+    setDraftListId(null);
+    setDraftPopover(null);
   }, [activeView]);
 
   // Build the hidden print-only view only while printing; otherwise the
@@ -515,9 +526,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     e.preventDefault();
     if (!newTitle.trim()) return;
     const targetListId =
-      activeView.type === 'list' && currentList
+      draftListId ||
+      (activeView.type === 'list' && currentList
         ? currentList.id
-        : defaultList?.id || lists[0]?.id;
+        : defaultList?.id || lists[0]?.id);
 
     if (!targetListId) return;
 
@@ -1047,12 +1059,12 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
   const renderFlatRow = (row: FlatRow) => {
     if (row.kind === 'task') {
-      return <div className="px-6 py-0.5">{renderTaskRowNoAnim(row.task)}</div>;
+      return <div className="px-10 py-[1px]">{renderTaskRowNoAnim(row.task)}</div>;
     }
     if (row.kind === 'trash') {
-      return <div className="px-6 py-1">{renderTrashItem(row.item)}</div>;
+      return <div className="px-10 py-[1px]">{renderTrashItem(row.item)}</div>;
     }
-    return <div className="px-6">{row.node}</div>;
+    return <div className="px-10">{row.node}</div>;
   };
 
   const hasCustomBg = Boolean(activePrefs.customBgUrl);
@@ -1151,7 +1163,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       >
       {/* Dynamic List Header Banner (Microsoft To Do style) */}
       <div
-        className={`px-6 pt-5 pb-4 shrink-0 relative z-30 transition-[background,color] duration-300 ease-out ${
+        className={`px-10 pt-5 pb-4 shrink-0 relative z-30 transition-[background,color] duration-300 ease-out ${
           darkMode && !hasCustomBg ? 'border-b border-[#292827]' : ''
         }`}
         style={{
@@ -1277,53 +1289,16 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               </button>
             )}
 
-            {/* Sort Button */}
+            {/* Mini Window Button */}
             {activeView.type !== 'search' && activeView.type !== 'trash' && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSortMenu((v) => !v);
-                    setShowOptionsMenu(false);
-                  }}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
-                >
-                  <ArrowUpDown className="w-4 h-4" />
-                  <span className="hidden sm:inline">排序</span>
-                </button>
-
-                {showSortMenu && (
-                  <div
-                    className={`absolute right-0 mt-1.5 w-52 rounded-[4px] shadow-xl border py-1.5 z-40 animate-fade-scale ${
-                      darkMode
-                        ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-                        : 'bg-white border-[#edebe9] text-[#323130]'
-                    }`}
-                  >
-                    <div className="px-3.5 py-1 text-[11px] font-semibold text-[#8a8886]">
-                      排序方式
-                    </div>
-                    {(Object.keys(SORT_LABELS) as SortField[]).map((field) => (
-                      <button
-                        key={field}
-                        type="button"
-                        onClick={() => {
-                          setPrefs({ sortBy: field });
-                          setShowSortMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-3.5 py-2 text-[13px] cursor-pointer ${
-                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
-                        } ${activePrefs.sortBy === field ? 'font-semibold text-[#2564cf] dark:text-[#78a5f2]' : ''}`}
-                      >
-                        <span>{SORT_LABELS[field]}</span>
-                        {activePrefs.sortBy === field && (
-                          <span className="text-[11px]">✓</span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={onToggleMiniMode}
+                title={miniMode ? '退出小窗' : '小窗模式'}
+                className="p-1.5 rounded bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                {miniMode ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
+              </button>
             )}
 
             {/* List Options (...) Button */}
@@ -1349,6 +1324,47 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         : 'bg-white border-[#edebe9] text-[#323130]'
                     }`}
                   >
+                    {/* Sort Section */}
+                    <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        <span>排序方式</span>
+                      </div>
+                      <div className="space-y-0.5">
+                        {(Object.keys(SORT_LABELS) as SortField[]).map((field) => (
+                          <button
+                            key={field}
+                            type="button"
+                            onClick={() => setPrefs({ sortBy: field })}
+                            className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[13px] cursor-pointer ${
+                              darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                            } ${activePrefs.sortBy === field ? 'font-semibold text-[#2564cf] dark:text-[#78a5f2]' : ''}`}
+                          >
+                            <span>{SORT_LABELS[field]}</span>
+                            {activePrefs.sortBy === field && <span className="text-[11px]">✓</span>}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrefs({ sortDir: activePrefs.sortDir === 'asc' ? 'desc' : 'asc' })
+                        }
+                        className={`mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] cursor-pointer ${
+                          darkMode
+                            ? 'hover:bg-[#323130] text-[#a19f9d]'
+                            : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                        }`}
+                      >
+                        {activePrefs.sortDir === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        )}
+                        <span>{activePrefs.sortDir === 'asc' ? '升序' : '降序'}（点击切换）</span>
+                      </button>
+                    </div>
+
                     {/* Theme Picker */}
                     <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
@@ -1658,7 +1674,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
       {/* Bottom Add Task Input Bar (Microsoft To Do desktop style) */}
       {canAddTask && (
-        <div className="px-6 pt-2 pb-5 shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div className="px-10 pt-2 pb-5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <form
             onSubmit={handleAddSubmit}
             className={`rounded-[4px] border shadow-sm transition-colors ${
@@ -1667,7 +1683,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 : 'bg-white border-[#edebe9]'
             }`}
           >
-            <div className="flex items-center gap-3 px-4 py-3">
+            <div className="flex items-center gap-2 px-4 py-2">
               {inputFocused || newTitle ? (
                 <Plus className="w-[18px] h-[18px] shrink-0" style={{ color: accentColor }} />
               ) : (
@@ -1689,7 +1705,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 }}
                 placeholder="添加任务"
                 title="输入任务标题，支持智能识别日期（如“明天 开会”），按 Enter 创建"
-                className={`flex-1 bg-transparent text-[14px] outline-none ${
+                className={`flex-1 min-w-0 bg-transparent text-[14px] outline-none ${
                   darkMode
                     ? 'text-white placeholder:text-[#a19f9d]'
                     : 'text-[#323130] placeholder:text-[#2564cf]'
@@ -1703,64 +1719,182 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2] cursor-pointer shrink-0"
                 >
                   <Calendar className="w-3 h-3" />
-                  <span>
-                    {smartDateMatch.matchedText} ({smartDateMatch.dueDate})
-                  </span>
+                  <span>{smartDateMatch.matchedText}</span>
                   <X className="w-3 h-3" />
                 </span>
               )}
 
-              {newTitle.trim() && (
-                <button
-                  type="submit"
-                  className="px-3 py-1 rounded text-[12px] font-medium text-white cursor-pointer"
-                  style={{ backgroundColor: accentColor }}
-                >
-                  添加
-                </button>
-              )}
-            </div>
-
-            {/* Quick Action Toolbar inside Add-Task Box */}
-            <div
-              className={`collapsible-grid ${
-                draftPopover !== null ? '[&>.collapsible-inner]:overflow-visible' : ''
-              }`}
-              data-open={
-                inputFocused || newTitle || draftDueDate || draftReminder || draftRepeat || draftPopover !== null
-                  ? 'true'
-                  : 'false'
-              }
-            >
-              <div className="collapsible-inner">
+              {/* Quick actions — only shown while composing a task (Microsoft To Do style) */}
               <div
-                className={`px-4 py-2 border-t flex flex-wrap items-center gap-2 text-[12px] relative ${
-                  darkMode
-                    ? 'bg-[#201f1e] border-[#323130] text-[#a19f9d]'
-                    : 'bg-[#faf9f8] border-[#edebe9] text-[#605e5c]'
+                className={`flex items-center gap-0.5 shrink-0 ${
+                  inputFocused ||
+                  newTitle.trim() ||
+                  draftDueDate ||
+                  draftReminder ||
+                  draftRepeat ||
+                  draftListId
+                    ? ''
+                    : 'hidden'
                 }`}
               >
-                {/* Due Date Picker Trigger */}
+                {/* Task / list picker */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setDraftPopover(draftPopover === 'list' ? null : 'list')}
+                    title={
+                      draftListId
+                        ? `添加到：${lists.find((l) => l.id === draftListId)?.displayName || ''}`
+                        : '添加到列表'
+                    }
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded text-[12px] hover:bg-black/10 cursor-pointer ${
+                      draftListId
+                        ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]'
+                        : darkMode
+                        ? 'text-[#a19f9d]'
+                        : 'text-[#605e5c]'
+                    }`}
+                  >
+                    <ListIcon className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {draftListId
+                        ? lists.find((l) => l.id === draftListId)?.displayName || '任务'
+                        : '任务'}
+                    </span>
+                  </button>
+                  {draftPopover === 'list' && (
+                    <div
+                      className={`absolute right-0 bottom-9 z-40 w-48 max-h-56 overflow-y-auto rounded shadow-lg border py-1 animate-popover-up ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftListId(null);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-black/8 cursor-pointer"
+                      >
+                        当前列表
+                      </button>
+                      {lists.map((l) => (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => {
+                            setDraftListId(l.id);
+                            setDraftPopover(null);
+                          }}
+                          className="w-full flex items-center gap-1.5 text-left px-3 py-1.5 text-[13px] hover:bg-black/8 cursor-pointer"
+                        >
+                          <span>{l.emoji || '📋'}</span>
+                          <span className="truncate">{l.displayName}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Today */}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setDraftDueDate(today)}
+                  title="今天到期"
+                  className={`flex items-center gap-1 px-1.5 py-1 rounded text-[12px] hover:bg-black/10 cursor-pointer ${
+                    draftDueDate === today
+                      ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]'
+                      : darkMode
+                      ? 'text-[#a19f9d]'
+                      : 'text-[#605e5c]'
+                  }`}
+                >
+                  <Sun className="w-4 h-4" />
+                  <span className="hidden sm:inline">今天</span>
+                </button>
+
+                {/* Reminder */}
                 <div className="relative">
                   <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() =>
-                      setDraftPopover(draftPopover === 'due' ? null : 'due')
+                      setDraftPopover(draftPopover === 'reminder' ? null : 'reminder')
                     }
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
-                      draftDueDate ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
+                    title="提醒"
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded text-[12px] hover:bg-black/10 cursor-pointer ${
+                      draftReminder
+                        ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]'
+                        : darkMode
+                        ? 'text-[#a19f9d]'
+                        : 'text-[#605e5c]'
                     }`}
                   >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>
+                    <Bell className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {draftReminder ? draftReminder.replace('T', ' ') : '提醒'}
+                    </span>
+                  </button>
+                  {draftPopover === 'reminder' && (
+                    <div
+                      className={`absolute right-0 bottom-9 z-40 w-56 rounded shadow-lg border p-2 space-y-1.5 animate-popover-up ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#edebe9] text-[#323130]'
+                      }`}
+                    >
+                      <input
+                        type="datetime-local"
+                        value={draftReminder || ''}
+                        onChange={(e) => {
+                          setDraftReminder(e.target.value || null);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full px-2 py-1 rounded border text-[12px]"
+                      />
+                      {draftReminder && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftReminder(null);
+                            setDraftPopover(null);
+                          }}
+                          className="w-full text-left px-2 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                        >
+                          清除提醒
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Due date */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setDraftPopover(draftPopover === 'due' ? null : 'due')}
+                    title="截止日期"
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded text-[12px] hover:bg-black/10 cursor-pointer ${
+                      draftDueDate
+                        ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]'
+                        : darkMode
+                        ? 'text-[#a19f9d]'
+                        : 'text-[#605e5c]'
+                    }`}
+                  >
+                    <Calendar className="w-4 h-4" />
+                    <span className="hidden sm:inline">
                       {draftDueDate ? formatDueDateLabel(draftDueDate).label : '截止日期'}
                     </span>
                   </button>
-
                   {draftPopover === 'due' && (
                     <div
-                      className={`absolute left-0 bottom-8 z-40 w-48 rounded shadow-lg border p-1.5 space-y-1 animate-popover-up ${
+                      className={`absolute right-0 bottom-9 z-40 w-48 rounded shadow-lg border p-1.5 space-y-1 animate-popover-up ${
                         darkMode
                           ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                           : 'bg-white border-[#edebe9] text-[#323130]'
@@ -1821,74 +1955,29 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   )}
                 </div>
 
-                {/* Reminder Picker */}
+                {/* Repeat */}
                 <div className="relative">
                   <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() =>
-                      setDraftPopover(draftPopover === 'reminder' ? null : 'reminder')
-                    }
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
-                      draftReminder ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
+                    onClick={() => setDraftPopover(draftPopover === 'repeat' ? null : 'repeat')}
+                    title="重复"
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded text-[12px] hover:bg-black/10 cursor-pointer ${
+                      draftRepeat
+                        ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]'
+                        : darkMode
+                        ? 'text-[#a19f9d]'
+                        : 'text-[#605e5c]'
                     }`}
                   >
-                    <Bell className="w-3.5 h-3.5" />
-                    <span>{draftReminder ? draftReminder.replace('T', ' ') : '提醒'}</span>
+                    <Repeat className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {draftRepeat ? formatRecurrenceLabel(draftRepeat) : '重复'}
+                    </span>
                   </button>
-
-                  {draftPopover === 'reminder' && (
-                    <div
-                      className={`absolute left-0 bottom-8 z-40 w-56 rounded shadow-lg border p-2 space-y-1.5 animate-popover-up ${
-                        darkMode
-                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-                          : 'bg-white border-[#edebe9] text-[#323130]'
-                      }`}
-                    >
-                      <input
-                        type="datetime-local"
-                        value={draftReminder || ''}
-                        onChange={(e) => {
-                          setDraftReminder(e.target.value || null);
-                          setDraftPopover(null);
-                        }}
-                        className="w-full px-2 py-1 rounded border text-[12px]"
-                      />
-                      {draftReminder && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftReminder(null);
-                            setDraftPopover(null);
-                          }}
-                          className="w-full text-left px-2 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
-                        >
-                          清除提醒
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Repeat Picker */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() =>
-                      setDraftPopover(draftPopover === 'repeat' ? null : 'repeat')
-                    }
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-black/8 cursor-pointer ${
-                      draftRepeat ? 'font-medium text-[#2564cf] dark:text-[#78a5f2]' : ''
-                    }`}
-                  >
-                    <Repeat className="w-3.5 h-3.5" />
-                    <span>{draftRepeat ? formatRecurrenceLabel(draftRepeat) : '重复'}</span>
-                  </button>
-
                   {draftPopover === 'repeat' && (
                     <div
-                      className={`absolute left-0 bottom-8 z-40 w-40 rounded shadow-lg border p-1 space-y-0.5 animate-popover-up ${
+                      className={`absolute right-0 bottom-9 z-40 w-40 rounded shadow-lg border p-1 space-y-0.5 animate-popover-up ${
                         darkMode
                           ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                           : 'bg-white border-[#edebe9] text-[#323130]'
@@ -1929,7 +2018,16 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   )}
                 </div>
               </div>
-              </div>
+
+              {newTitle.trim() && (
+                <button
+                  type="submit"
+                  className="px-3 py-1 rounded text-[12px] font-medium text-white cursor-pointer shrink-0"
+                  style={{ backgroundColor: accentColor }}
+                >
+                  添加
+                </button>
+              )}
             </div>
           </form>
         </div>

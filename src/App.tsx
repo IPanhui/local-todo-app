@@ -32,6 +32,7 @@ export function App() {
   const [previousView, setPreviousView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [miniMode, setMiniMode] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
@@ -342,6 +343,13 @@ export function App() {
     api?.setDarkMode?.(db.settings.darkMode);
   }, [db.settings.darkMode]);
 
+  // Sync mini-window state to the Electron main process (resizes the window).
+  useEffect(() => {
+    const api = (window as unknown as { electronAPI?: { setMiniWindow?: (m: boolean) => void } })
+      .electronAPI;
+    api?.setMiniWindow?.(miniMode);
+  }, [miniMode]);
+
   const handleSelectView = (view: ActiveView) => {
     setActiveView(view);
     setSelectedTaskIds([]);
@@ -353,6 +361,24 @@ export function App() {
     }
     if (!(view.type === 'smart' && view.id === 'myDay')) {
       setSuggestionsOpen(false);
+    }
+    // In the mini window the sidebar is an overlay drawer — close it after picking a list.
+    if (miniMode) setSidebarOpen(false);
+  };
+
+  const handleToggleMiniMode = () => {
+    const next = !miniMode;
+    setMiniMode(next);
+    if (next) {
+      // Entering mini mode: default to the Planned list and keep the drawer closed.
+      setActiveView({ type: 'smart', id: 'planned' });
+      setSelectedTaskId(null);
+      setSelectedTaskIds([]);
+      setSuggestionsOpen(false);
+      setSidebarOpen(false);
+    } else {
+      // Restoring the normal window: bring the sidebar back by default.
+      setSidebarOpen(true);
     }
   };
 
@@ -580,6 +606,24 @@ export function App() {
     ? LIST_THEMES[activeThemeId]?.accentDark || '#78a5f2'
     : LIST_THEMES[activeThemeId]?.accent || '#2564cf';
 
+  // 启动时先显示加载态，避免闪现种子默认数据（“欢迎使用…”等）再被真实数据替换。
+  if (!store.ready) {
+    const dark = db.settings.darkMode;
+    return (
+      <div
+        className={`h-screen w-screen flex flex-col items-center justify-center gap-3 ${
+          dark ? 'bg-[#1b1a19] text-[#a19f9d]' : 'bg-[#faf9f8] text-[#605e5c]'
+        }`}
+      >
+        <div
+          className="w-6 h-6 rounded-full border-2 animate-spin"
+          style={{ borderColor: activeAccent, borderTopColor: 'transparent' }}
+        />
+        <div className="text-[13px]">正在加载数据…</div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`h-screen w-screen flex flex-col overflow-hidden print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-[#1b1a19] ${
@@ -603,7 +647,16 @@ export function App() {
       </div>
 
       <div className="flex-1 flex min-h-0 relative print:block print:h-auto print:overflow-visible">
-        <div className="print:hidden flex">
+        <div
+          className={
+            miniMode
+              ? `absolute inset-0 z-50 flex ${sidebarOpen ? '' : 'pointer-events-none'}`
+              : 'print:hidden flex'
+          }
+        >
+          {miniMode && sidebarOpen && (
+            <div className="absolute inset-0 bg-black/40" onClick={() => setSidebarOpen(false)} />
+          )}
           <Sidebar
             isOpen={sidebarOpen}
             darkMode={db.settings.darkMode}
@@ -704,6 +757,7 @@ export function App() {
               setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
             }}
             onUpdatePrefs={(patch) => store.updateSmartListPrefs('calendar', patch)}
+            miniMode={miniMode}
           />
         ) : (
           <MainWorkspace
@@ -717,6 +771,8 @@ export function App() {
             selectedTaskId={selectedTaskId}
             selectedTaskIds={selectedTaskIds}
             suggestionsOpen={suggestionsOpen}
+            miniMode={miniMode}
+            onToggleMiniMode={handleToggleMiniMode}
             addInputRef={addInputRef}
             onSelectTask={handleSelectTaskWithModifiers}
             onVisibleOrderChange={setVisibleOrderIds}
