@@ -5,6 +5,8 @@ interface ScrollAnimState {
   target: number;
   rafId: number | null;
   lastTs: number;
+  /** Cached scroll range so we don't force layout on every animation frame. */
+  maxScroll: number;
 }
 
 function isScrollableY(el: HTMLElement): boolean {
@@ -27,6 +29,11 @@ function findScrollContainer(startTarget: EventTarget | null): HTMLElement | nul
 /**
  * Adds inertial smooth mouse-wheel gliding across overflow-y scroll containers
  * while preserving native precision trackpad physics, zoom shortcuts, and <select> menus.
+ *
+ * Performance note: the previous implementation read `scrollHeight`/`clientHeight`
+ * on every requestAnimationFrame, which forced synchronous layout ("layout thrash")
+ * over very large lists (completed tasks, chat history) and caused visible jank.
+ * We now measure the scroll range once per wheel gesture and cache it.
  */
 export function useSmoothWheelScroll(): void {
   useEffect(() => {
@@ -44,6 +51,7 @@ export function useSmoothWheelScroll(): void {
       const container = findScrollContainer(e.target);
       if (!container) return;
 
+      // Measure once per gesture instead of every frame.
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
       if (maxScroll <= 0) return;
 
@@ -54,7 +62,6 @@ export function useSmoothWheelScroll(): void {
         deltaPx = e.deltaY * container.clientHeight * 0.85;
       }
 
-      // Check if we are already hard-clamped at boundary in scroll direction
       const curTop = container.scrollTop;
       const existing = animMap.get(container);
       const baseTarget =
@@ -72,11 +79,13 @@ export function useSmoothWheelScroll(): void {
         target: nextTarget,
         rafId: null,
         lastTs: performance.now(),
+        maxScroll,
       };
 
       if (state.rafId === null) {
         state.current = curTop;
         state.lastTs = performance.now();
+        state.maxScroll = maxScroll;
       }
       state.target = nextTarget;
       animMap.set(container, state);
@@ -86,8 +95,8 @@ export function useSmoothWheelScroll(): void {
           const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTs) / 1000));
           state.lastTs = now;
 
-          const curMax = Math.max(0, container.scrollHeight - container.clientHeight);
-          state.target = Math.max(0, Math.min(curMax, state.target));
+          // Clamp against the cached range; no layout reads in the hot loop.
+          state.target = Math.max(0, Math.min(state.maxScroll, state.target));
 
           const diff = state.target - state.current;
           if (Math.abs(diff) <= 0.6) {

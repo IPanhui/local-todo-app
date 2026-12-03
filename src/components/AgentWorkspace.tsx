@@ -32,6 +32,7 @@ import {
 import { computeNextSelection, formatFileSize } from '../utils/helpers';
 import { normalizeCliOrder, stripMarkdownToPlainText } from '../utils/text';
 import { AgentActionCards } from './AgentActionCards';
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
 interface AgentWorkspaceProps {
   darkMode: boolean;
@@ -132,7 +133,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   const [selectedConvIds, setSelectedConvIds] = useState<string[]>([]);
   const [contextMenu, setContextMenu] = useState<AgentContextMenuState>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const virtuosoRef = useRef<VirtuosoHandle>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -195,11 +196,11 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   }, [activeConversation?.id]);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    // When switching conversation, jump straight to the latest message (bottom).
+    if ((activeConversation?.messages.length ?? 0) > 0) {
+      virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
     }
-  }, [activeConversation?.messages.length, sending, progressStage]);
+  }, [activeConversation?.id]);
 
   const orderedDetectedClis = useMemo(() => {
     const order = normalizeCliOrder(settings.agentCliOrder);
@@ -792,66 +793,21 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
 
           {/* Messages Scroll Area */}
           <div
-            ref={scrollRef}
+            className="flex-1 min-h-0 flex flex-col"
             onContextMenu={(e) => {
               e.preventDefault();
               setContextMenu({ kind: 'workspace', x: e.clientX, y: e.clientY });
             }}
-            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 scroll-smooth"
           >
-            <div className="max-w-[820px] mx-auto space-y-5">
-              {(!activeConversation || activeConversation.messages.length === 0) && !sending ? (
-                <div className="py-6 space-y-6">
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm"
-                      style={{ backgroundColor: accentColor }}
-                    >
-                      <Sparkles className="w-[18px] h-[18px]" />
-                    </div>
-                    <div
-                      className={`px-4 py-3.5 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] ${
-                        darkMode
-                          ? 'bg-[#252423] border-[#323130]'
-                          : 'bg-white border-[#edebe9] shadow-[0_2px_8px_rgba(0,0,0,0.04)]'
-                      }`}
-                    >
-                      <div className="font-medium mb-1">
-                        你好！我是 Microsoft To Do 的 AI 任务助手
-                      </div>
-                      <div className="text-[13px] text-[#605e5c] dark:text-[#a19f9d]">
-                        你可以直接用自然语言创建与拆解任务、总结每日重点，或拖拽 PDF / Word / Excel / 图片让我分析后自动归档为任务附件。
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {STARTER_CARDS.map((card) => (
-                      <button
-                        key={card.title}
-                        type="button"
-                        onClick={() => handleSend(card.prompt)}
-                        className={`group text-left px-4 py-3.5 rounded-xl border transition-all duration-150 cursor-pointer hover:-translate-y-[1px] ${
-                          darkMode
-                            ? 'bg-[#252423] border-[#323130] hover:border-[#78a5f2]/60 hover:bg-[#292827]'
-                            : 'bg-white border-[#edebe9] hover:border-[#2564cf]/50 hover:shadow-[0_4px_12px_rgba(37,100,207,0.08)]'
-                        }`}
-                      >
-                        <div className="text-[13px] font-semibold flex items-center justify-between gap-2">
-                          <span>{card.title}</span>
-                          <CornerDownLeft className="w-3.5 h-3.5 opacity-0 group-hover:opacity-70 text-[#2564cf] dark:text-[#78a5f2] transition-opacity shrink-0" />
-                        </div>
-                        <div className="text-[12px] text-[#8a8886] mt-1 leading-relaxed">
-                          {card.desc}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                activeConversation?.messages.map((msg, msgIndex) => (
+            <Virtuoso
+              ref={virtuosoRef}
+              data={activeConversation?.messages ?? []}
+              followOutput={(isAtBottom) => (isAtBottom ? 'smooth' : false)}
+              atBottomThreshold={80}
+              computeItemKey={(_, msg) => msg.id}
+              itemContent={(msgIndex, msg) => (
+                <div className="max-w-[820px] mx-auto px-4 sm:px-8 py-2.5">
                   <div
-                    key={msg.id}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -939,7 +895,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                             {stripMarkdownToPlainText(msg.content)}
                             <AgentActionCards
                               actions={msg.actions}
-                              conversationId={activeConversation.id}
+                              conversationId={activeConversation?.id ?? ''}
                               messageId={msg.id}
                               darkMode={darkMode}
                               onConfirm={onConfirmActions}
@@ -954,22 +910,80 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                       </div>
                     )}
                   </div>
-                ))
-              )}
-
-              {sending && (
-                <div className="flex items-center gap-2 text-[13px] text-[#8a8886] px-2 py-2">
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#2564cf]" />
-                  <span>{progressStage || '正在思考与调用工具…'}</span>
                 </div>
               )}
+              components={{
+                Header: () =>
+                  (!activeConversation || activeConversation.messages.length === 0) && !sending ? (
+                    <div className="max-w-[820px] mx-auto px-4 sm:px-8 py-6">
+                      <div className="space-y-6">
+                        <div className="flex items-start gap-3">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 mt-0.5 shadow-sm"
+                            style={{ backgroundColor: accentColor }}
+                          >
+                            <Sparkles className="w-[18px] h-[18px]" />
+                          </div>
+                          <div
+                            className={`px-4 py-3.5 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] ${
+                              darkMode
+                                ? 'bg-[#252423] border-[#323130]'
+                                : 'bg-white border-[#edebe9] shadow-[0_2px_8px_rgba(0,0,0,0.04)]'
+                            }`}
+                          >
+                            <div className="font-medium mb-1">
+                              你好！我是 Microsoft To Do 的 AI 任务助手
+                            </div>
+                            <div className="text-[13px] text-[#605e5c] dark:text-[#a19f9d]">
+                              你可以直接用自然语言创建与拆解任务、总结每日重点，或拖拽 PDF / Word / Excel / 图片让我分析后自动归档为任务附件。
+                            </div>
+                          </div>
+                        </div>
 
-              {error && (
-                <div className="text-[13px] px-4 py-2.5 rounded-xl bg-red-500/12 border border-red-500/25 text-red-600 dark:text-red-400">
-                  {error}
-                </div>
-              )}
-            </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {STARTER_CARDS.map((card) => (
+                            <button
+                              key={card.title}
+                              type="button"
+                              onClick={() => handleSend(card.prompt)}
+                              className={`group text-left px-4 py-3.5 rounded-xl border transition-all duration-150 cursor-pointer hover:-translate-y-[1px] ${
+                                darkMode
+                                  ? 'bg-[#252423] border-[#323130] hover:border-[#78a5f2]/60 hover:bg-[#292827]'
+                                  : 'bg-white border-[#edebe9] hover:border-[#2564cf]/50 hover:shadow-[0_4px_12px_rgba(37,100,207,0.08)]'
+                              }`}
+                            >
+                              <div className="text-[13px] font-semibold flex items-center justify-between gap-2">
+                                <span>{card.title}</span>
+                                <CornerDownLeft className="w-3.5 h-3.5 opacity-0 group-hover:opacity-70 text-[#2564cf] dark:text-[#78a5f2] transition-opacity shrink-0" />
+                              </div>
+                              <div className="text-[12px] text-[#8a8886] mt-1 leading-relaxed">
+                                {card.desc}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null,
+                Footer: () =>
+                  sending || error ? (
+                    <div className="max-w-[820px] mx-auto px-4 sm:px-8 pb-4">
+                      {sending && (
+                        <div className="flex items-center gap-2 text-[13px] text-[#8a8886] px-2 py-2">
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#2564cf]" />
+                          <span>{progressStage || '正在思考与调用工具…'}</span>
+                        </div>
+                      )}
+                      {error && (
+                        <div className="text-[13px] px-4 py-2.5 rounded-xl bg-red-500/12 border border-red-500/25 text-red-600 dark:text-red-400">
+                          {error}
+                        </div>
+                      )}
+                    </div>
+                  ) : null,
+              }}
+              className="flex-1 min-h-0"
+            />
           </div>
 
           {/* Bottom Composer */}

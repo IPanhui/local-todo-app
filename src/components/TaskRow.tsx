@@ -115,7 +115,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onDrop={onDrop}
       onClick={(e) => onSelect(e)}
       onContextMenu={onContextMenu}
-      className={`group flex items-start gap-3 px-4 select-none ${
+      className={`task-row group flex items-start gap-3 px-4 select-none ${
         compactMode ? 'py-2' : 'py-2.5'
       } rounded-[4px] mb-1.5 cursor-pointer animate-task-enter transition-[background-color,border-color,box-shadow,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[0.5px] active:translate-y-0 active:scale-[0.996] border ${
         isMultiSelected

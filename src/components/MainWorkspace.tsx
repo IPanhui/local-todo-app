@@ -55,6 +55,7 @@ import {
 import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
 import { TaskRow } from './TaskRow';
+import { Virtuoso } from 'react-virtuoso';
 
 interface MainWorkspaceProps {
   activeView: ActiveView;
@@ -1359,6 +1360,31 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       )}
 
       {/* Scrollable Task List Area */}
+      {activeView.type === 'smart' && activeView.id === 'completed' ? (
+        // The completed view can accumulate thousands of rows; render it with a
+        // true virtual list so only visible rows exist in the DOM.
+        <div className="flex-1 min-h-0">
+          <Virtuoso
+            style={{ height: '100%' }}
+            data={completed}
+            computeItemKey={(_, task) => task.id}
+            defaultItemHeight={64}
+            itemContent={(_, task) => (
+              <div className="px-6 py-1.5">{renderTaskRow(task)}</div>
+            )}
+            overscan={600}
+            increaseViewportBy={{ top: 600, bottom: 600 }}
+            components={{
+              Header: () =>
+                completed.length === 0 ? (
+                  <div className="text-center py-16 text-[14px] text-[#8a8886]">
+                    还没有已完成的任务。
+                  </div>
+                ) : null,
+            }}
+          />
+        </div>
+      ) : (
       <div className="flex-1 overflow-y-auto px-6 py-3">
         <div
           key={
@@ -1651,6 +1677,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         )}
         </div>
       </div>
+      )}
 
       {/* Bottom Add Task Input Bar (Microsoft To Do desktop style) */}
       {canAddTask && (
