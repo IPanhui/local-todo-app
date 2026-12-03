@@ -1057,20 +1057,30 @@ app.post('/api/attachments', upload.any(), (req, res) => {
   }
 });
 
+// Attachments may live in the main folder or (after deletion) in the trash folder.
+function resolveExistingAttachment(rel: string): string | null {
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = resolveSafePathInDir(root, rel);
+    if (target && fs.existsSync(target)) return target;
+  }
+  return null;
+}
+
 app.get('/api/attachments-file', (req, res) => {
   const rel = typeof req.query.path === 'string' ? req.query.path : '';
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !fs.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: '附件不存在' });
     return;
   }
-  res.sendFile(target);
+  // dotfiles: 'allow' so files inside the dot-directory `.trash-attachments` can be served.
+  res.sendFile(target, { dotfiles: 'allow' });
 });
 
 app.get('/api/attachments-text', (req, res) => {
   const rel = typeof req.query.path === 'string' ? req.query.path : '';
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !fs.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: '附件不存在' });
     return;
   }
@@ -1085,8 +1095,8 @@ app.get('/api/attachments-text', (req, res) => {
 
 app.get('/api/attachments-preview', async (req, res) => {
   const rel = typeof req.query.path === 'string' ? req.query.path : '';
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !fs.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: '附件不存在' });
     return;
   }

@@ -988,7 +988,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                       <Eye className="w-3.5 h-3.5" />
                     </button>
                     <a
-                      href={att.url}
+                      href={
+                        att.storedName
+                          ? `/api/attachments-file?path=${encodeURIComponent(
+                              att.storedName.replace(/\\/g, '/')
+                            )}`
+                          : att.url
+                      }
                       download={att.name}
                       title="下载"
                       className="p-1 rounded hover:bg-black/10 text-[#605e5c] dark:text-[#a19f9d]"

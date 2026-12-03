@@ -1,5 +1,22 @@
 # 更新日志 (Changelog)
 
+## [v1.2.9] - 2026-12-03
+
+### 修复
+- **附件预览报「附件不存在」**：
+  - 附件被移到回收站目录 `.trash-attachments` 后，预览/读取接口现在会同时查找 `attachments/` 和回收站目录；
+  - `res.sendFile` 增加 `dotfiles: 'allow'`，点目录里的附件不再被 Express 忽略；
+  - 文件名/路径含 `#`、空格等特殊字符时，预览与下载改用 `storedName` 重新 `encodeURIComponent` 生成 URL（`#` → `%23`），不再被浏览器当作锚点截断。
+- **AI 助手聊天消息无法选中文本**：消息气泡加 `select-text`，可自由选中/复制（其余界面仍保持 app 风格的选择限制）。
+
+### 优化
+- **安装包体积精简**：
+  - 语言包只保留 `zh-CN` / `en-US`（去掉 46 个无用 locale，约 -47MB）；
+  - `react` / `react-dom` / `lucide-react` / `react-virtuoso` 移入 devDependencies（已被 Vite 打入 dist，无需再随 app.asar 打包，app.asar 51MB → 19.9MB）；
+  - 解压总体积 408.6MB → **329.6MB**，win-x64 zip 178MB → **145.4MB**。
+
+---
+
 ## [v1.2.8] - 2026-12-03
 
 ### 优化与调整

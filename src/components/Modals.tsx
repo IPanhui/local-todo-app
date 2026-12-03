@@ -1515,6 +1515,15 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
   const activeSheet = excelSheets?.[activeSheetIdx] || null;
   const wideModal = isExcel || isWord || isPdf || isImage;
 
+  // Rebuild the file URL from storedName with proper encoding. Older stored
+  // `url` values left characters like `#` (fragment) raw, which truncates the
+  // query and makes the preview report "附件不存在".
+  const fileUrl = attachment.storedName
+    ? `/api/attachments-file?path=${encodeURIComponent(
+        attachment.storedName.replace(/\\/g, '/')
+      )}`
+    : attachment.url || '';
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 animate-modal-backdrop"
@@ -1592,7 +1601,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             )}
 
             <a
-              href={attachment.url}
+              href={fileUrl}
               download={attachment.name}
               className="flex items-center gap-1 px-2.5 py-1 rounded text-[12px] bg-[#2564cf] text-white hover:bg-[#1e53b0]"
             >
@@ -1619,7 +1628,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
           ) : isImage ? (
             <div className="w-full h-[70vh] overflow-auto flex items-center justify-center">
               <img
-                src={attachment.url}
+                src={fileUrl}
                 alt={attachment.name}
                 style={{
                   transform: `scale(${imgZoom}) rotate(${imgRotate}deg)`,
@@ -1630,7 +1639,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             </div>
           ) : isPdf ? (
             <iframe
-              src={attachment.url}
+              src={fileUrl}
               title={attachment.name}
               className="w-full h-[72vh] rounded border-0 bg-white"
             />
@@ -1747,7 +1756,7 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             <div className="text-center space-y-2.5 text-[13px] text-[#8a8886] px-4">
               <div>{previewNotice || '该文件类型暂不支持直接内嵌预览'}</div>
               <a
-                href={attachment.url}
+                href={fileUrl}
                 download={attachment.name}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#2564cf] text-white"
               >

@@ -3412,19 +3412,26 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     res.status(500).json({ error: `\u4FDD\u5B58\u9644\u4EF6\u5931\u8D25: ${err.message}` });
   }
 });
+function resolveExistingAttachment(rel) {
+  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+    const target = resolveSafePathInDir(root, rel);
+    if (target && import_node_fs4.default.existsSync(target)) return target;
+  }
+  return null;
+}
 app.get("/api/attachments-file", (req, res) => {
   const rel = typeof req.query.path === "string" ? req.query.path : "";
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !import_node_fs4.default.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }
-  res.sendFile(target);
+  res.sendFile(target, { dotfiles: "allow" });
 });
 app.get("/api/attachments-text", (req, res) => {
   const rel = typeof req.query.path === "string" ? req.query.path : "";
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !import_node_fs4.default.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }
@@ -3438,8 +3445,8 @@ app.get("/api/attachments-text", (req, res) => {
 });
 app.get("/api/attachments-preview", async (req, res) => {
   const rel = typeof req.query.path === "string" ? req.query.path : "";
-  const target = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-  if (!target || !import_node_fs4.default.existsSync(target)) {
+  const target = resolveExistingAttachment(rel);
+  if (!target) {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }

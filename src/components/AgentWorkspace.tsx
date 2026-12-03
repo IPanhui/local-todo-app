@@ -906,7 +906,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                           </div>
                         )}
                         <div
-                          className="px-4 py-2.5 rounded-2xl rounded-tr-[4px] text-[13.5px] text-white leading-[1.6] whitespace-pre-wrap break-words shadow-[0_2px_8px_rgba(37,100,207,0.18)]"
+                          className="select-text px-4 py-2.5 rounded-2xl rounded-tr-[4px] text-[13.5px] text-white leading-[1.6] whitespace-pre-wrap break-words shadow-[0_2px_8px_rgba(37,100,207,0.18)]"
                           style={{ backgroundColor: accentColor }}
                         >
                           {msg.content}
@@ -922,7 +922,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                         </div>
                         <div className="min-w-0 flex-1 space-y-1">
                           <div
-                            className={`px-4 py-3 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] whitespace-pre-wrap break-words ${
+                            className={`select-text px-4 py-3 rounded-2xl rounded-tl-[4px] border text-[13.5px] leading-[1.7] whitespace-pre-wrap break-words ${
                               darkMode
                                 ? 'bg-[#252423] border-[#323130] text-[#f3f2f1]'
                                 : 'bg-white border-[#edebe9] text-[#323130] shadow-[0_1px_4px_rgba(0,0,0,0.04)]'
