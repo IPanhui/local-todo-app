@@ -121,6 +121,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 }) => {
   const [newStep, setNewStep] = useState('');
   const [taskAgentInput, setTaskAgentInput] = useState('');
+  const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  const [aiMenuUp, setAiMenuUp] = useState(false);
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
   const [stepMenuId, setStepMenuId] = useState<string | null>(null);
   const [customInterval, setCustomInterval] = useState<number>(2);
@@ -133,6 +135,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const taskAttachmentsRef = useRef<TaskAttachment[]>(task.attachments || []);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const aiMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const noteLinks = extractUrls(task.body);
 
   useEffect(() => {
@@ -1067,48 +1070,79 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 <Bot className="w-3.5 h-3.5" style={{ color: accentColor }} />
                 <span>AI 任务助手</span>
               </div>
-              {onOpenFloatingAgent && (
-                <button
-                  type="button"
-                  onClick={() => onOpenFloatingAgent(taskAgentConversation?.id || null)}
-                  title="切换到 AI 助手功能页继续对话"
-                  className="inline-flex items-center gap-0.5 text-[11px] text-[#2564cf] dark:text-[#78a5f2] hover:underline cursor-pointer"
-                >
-                  <span>在 AI 页打开</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                {
-                  label: '✨ 拆解步骤',
-                  prompt: `请结合当前任务「${task.title}」的备注和附件，拆解 3~5 个清晰可执行的子步骤并直接添加。`,
-                },
-                {
-                  label: '📎 解读备注附件',
-                  prompt: `请读取并总结当前任务「${task.title}」的备注与本地附件内容要点，给出下一步行动建议。`,
-                },
-                {
-                  label: '📅 优化排期',
-                  prompt: `结合当前所有待办，帮我优化任务「${task.title}」的截止日期、重要性和我的一天安排。`,
-                },
-              ].map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  disabled={agentSending}
-                  onClick={() => onSendTaskAgentMessage(chip.prompt)}
-                  className={`px-2 py-1 rounded-md text-[11px] border transition-colors cursor-pointer disabled:opacity-50 ${
-                    darkMode
-                      ? 'bg-[#1b1a19] border-[#3b3a39] hover:border-[#605e5c]'
-                      : 'bg-[#faf9f8] border-[#edebe9] hover:border-[#c8c6c4]'
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              ))}
+              <div className="flex items-center gap-1.5">
+                {onOpenFloatingAgent && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenFloatingAgent(taskAgentConversation?.id || null)}
+                    title="在 AI 页打开"
+                    className="p-1 rounded text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#2564cf]/10 dark:hover:bg-[#78a5f2]/10 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
+                )}
+                <div className="relative">
+                  <button
+                    ref={aiMenuBtnRef}
+                    type="button"
+                    onClick={() => {
+                      const btn = aiMenuBtnRef.current;
+                      if (btn) {
+                        const rect = btn.getBoundingClientRect();
+                        setAiMenuUp(window.innerHeight - rect.bottom < 200);
+                      }
+                      setAiMenuOpen((v) => !v);
+                    }}
+                    title="更多操作"
+                    className={`p-1 rounded cursor-pointer ${
+                      darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#edebe9]'
+                    }`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+                  {aiMenuOpen && (
+                    <div
+                      className={`absolute right-0 z-40 w-48 rounded-lg border shadow-xl py-1 ${
+                        aiMenuUp ? 'bottom-full mb-1 animate-popover-up' : 'top-8 animate-fade-scale'
+                      } ${
+                        darkMode
+                          ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                          : 'bg-white border-[#e1dfdd] text-[#323130]'
+                      }`}
+                    >
+                      {[
+                        {
+                          label: '✨ 拆解步骤',
+                          prompt: `请结合当前任务「${task.title}」的备注和附件，拆解 3~5 个清晰可执行的子步骤并直接添加。`,
+                        },
+                        {
+                          label: '📎 解读备注附件',
+                          prompt: `请读取并总结当前任务「${task.title}」的备注与本地附件内容要点，给出下一步行动建议。`,
+                        },
+                        {
+                          label: '📅 优化排期',
+                          prompt: `结合当前所有待办，帮我优化任务「${task.title}」的截止日期、重要性和我的一天安排。`,
+                        },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          disabled={agentSending}
+                          onClick={() => {
+                            onSendTaskAgentMessage(chip.prompt);
+                            setAiMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer disabled:opacity-50 ${
+                            darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {taskAgentConversation && taskAgentConversation.messages.length > 0 && (

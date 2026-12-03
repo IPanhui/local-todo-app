@@ -24,12 +24,47 @@ import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTas
 import { computeNextSelection } from './utils/helpers';
 import { LIST_THEMES } from './utils/themes';
 
+const LAST_VIEW_KEY = 'local-todo-app:last-view';
+
+function readLastView(): ActiveView {
+  try {
+    const saved = localStorage.getItem(LAST_VIEW_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved) as ActiveView;
+      if (parsed && typeof parsed.type === 'string' && parsed.type !== 'search') {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { type: 'smart', id: 'myDay' };
+}
+
 export function App() {
   const store = useLocalTodoStore();
   const { db } = store;
 
-  const [activeView, setActiveView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
+  const [activeView, setActiveView] = useState<ActiveView>(readLastView);
   const [previousView, setPreviousView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
+
+  // Persist the current view so the app reopens on the same page next launch.
+  useEffect(() => {
+    if (activeView.type === 'search') return;
+    try {
+      localStorage.setItem(LAST_VIEW_KEY, JSON.stringify(activeView));
+    } catch {
+      // ignore
+    }
+  }, [activeView]);
+
+  // If a restored list view points at a list that no longer exists, fall back.
+  useEffect(() => {
+    if (!store.ready) return;
+    if (activeView.type === 'list' && !db.lists.some((l) => l.id === activeView.id)) {
+      setActiveView({ type: 'smart', id: 'myDay' });
+    }
+  }, [store.ready, db.lists, activeView]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);

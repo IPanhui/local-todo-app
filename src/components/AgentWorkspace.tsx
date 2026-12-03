@@ -5,12 +5,15 @@ import {
   CheckCheck,
   ClipboardCopy,
   CornerDownLeft,
+  ChevronDown,
+  ArrowUp,
   FileText,
   ListTodo,
   Loader2,
   MessageSquare,
   MessageSquarePlus,
   Paperclip,
+  Plus,
   RotateCcw,
   Send,
   Settings,
@@ -129,6 +132,8 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   const [pendingAttachments, setPendingAttachments] = useState<TaskAttachment[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [taskPickerOpen, setTaskPickerOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [selectedConvIds, setSelectedConvIds] = useState<string[]>([]);
   const [contextMenu, setContextMenu] = useState<AgentContextMenuState>(null);
@@ -136,6 +141,8 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const taskPickerRef = useRef<HTMLDivElement | null>(null);
+  const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileDragDepthRef = useRef(0);
   const convAnchorIdRef = useRef<string | null>(null);
@@ -190,6 +197,33 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
     () => (focusedTaskId ? tasks.find((t) => t.id === focusedTaskId) || null : null),
     [focusedTaskId, tasks]
   );
+
+  // Empty / new-conversation state → Codex-style centered composer.
+  const isEmpty = (!activeConversation || activeConversation.messages.length === 0) && !sending;
+
+  // Close the "关联任务" picker when clicking anywhere outside it.
+  useEffect(() => {
+    if (!taskPickerOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (taskPickerRef.current && !taskPickerRef.current.contains(e.target as Node)) {
+        setTaskPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [taskPickerOpen]);
+
+  // Close the "+" menu (attachments / quick suggestions) on outside click.
+  useEffect(() => {
+    if (!plusMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target as Node)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [plusMenuOpen]);
 
   useEffect(() => {
     window.setTimeout(() => inputRef.current?.focus(), 60);
@@ -792,6 +826,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
           </div>
 
           {/* Messages Scroll Area */}
+          {!isEmpty && (
           <div
             className="flex-1 min-h-0 relative"
             onContextMenu={(e) => {
@@ -985,188 +1020,293 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
               }}
             />
           </div>
+          )}
 
-          {/* Bottom Composer */}
+          {/* Bottom Composer (Codex-style) */}
           <div
-            className={`px-4 sm:px-8 py-3.5 border-t shrink-0 ${
-              darkMode ? 'bg-[#201f1e] border-[#323130]' : 'bg-[#faf9f8] border-[#edebe9]'
+            className={`px-4 sm:px-8 ${
+              isEmpty
+                ? `flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden ${
+                    darkMode ? 'bg-[#1b1a19]' : 'bg-white'
+                  }`
+                : `py-3 border-t shrink-0 ${
+                    darkMode ? 'bg-[#201f1e] border-[#323130]' : 'bg-[#faf9f8] border-[#edebe9]'
+                  }`
             }`}
           >
+            {isEmpty && (
+              <div
+                className={`text-[22px] font-semibold mb-6 ${
+                  darkMode ? 'text-[#f3f2f1]' : 'text-[#323130]'
+                }`}
+              >
+                我们要做什么?
+              </div>
+            )}
             <div
-              className={`max-w-[820px] mx-auto rounded-2xl border px-4 py-2.5 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-colors ${
+              className={`w-full max-w-[680px] mx-auto rounded-2xl border shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-colors ${
                 darkMode
                   ? 'bg-[#1b1a19] border-[#3b3a39] focus-within:border-[#78a5f2]'
                   : 'bg-white border-[#e1dfdd] focus-within:border-[#2564cf]'
               }`}
             >
-              {(pendingAttachments.length > 0 || uploadNotice) && (
-                <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-1.5 border-b border-[#edebe9] dark:border-[#323130]">
-                  {pendingAttachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-md border text-[11.5px] ${
-                        darkMode
-                          ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
-                          : 'bg-[#faf9f8] border-[#e1dfdd] text-[#323130]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onPreviewAttachment) {
-                            onPreviewAttachment(att);
-                          } else if (att.url) {
-                            window.open(att.url, '_blank');
+              <div className="px-4 py-2">
+                {(pendingAttachments.length > 0 || uploadNotice) && (
+                  <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-1.5 border-b border-[#edebe9] dark:border-[#323130]">
+                    {pendingAttachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-md border text-[11.5px] ${
+                          darkMode
+                            ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+                            : 'bg-[#faf9f8] border-[#e1dfdd] text-[#323130]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onPreviewAttachment) {
+                              onPreviewAttachment(att);
+                            } else if (att.url) {
+                              window.open(att.url, '_blank');
+                            }
+                          }}
+                          title={`点击预览 ${att.name}`}
+                          className="inline-flex items-center gap-1.5 cursor-pointer hover:underline"
+                        >
+                          {isImageAttachment(att) && att.url ? (
+                            <img
+                              src={att.url}
+                              alt={att.name}
+                              className="w-4 h-4 rounded object-cover shrink-0"
+                            />
+                          ) : (
+                            <FileText className="w-3.5 h-3.5 text-[#2564cf] shrink-0" />
+                          )}
+                          <span className="max-w-[160px] truncate font-medium">
+                            {att.name}
+                          </span>
+                          <span className="text-[10.5px] text-[#8a8886]">
+                            {formatFileSize(att.size)}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingAttachments((prev) =>
+                              prev.filter((item) => item.id !== att.id)
+                            )
                           }
-                        }}
-                        title={`点击预览 ${att.name}`}
-                        className="inline-flex items-center gap-1.5 cursor-pointer hover:underline"
-                      >
-                        {isImageAttachment(att) && att.url ? (
-                          <img
-                            src={att.url}
-                            alt={att.name}
-                            className="w-4 h-4 rounded object-cover shrink-0"
-                          />
-                        ) : (
-                          <FileText className="w-3.5 h-3.5 text-[#2564cf] shrink-0" />
-                        )}
-                        <span className="max-w-[160px] truncate font-medium">
-                          {att.name}
-                        </span>
-                        <span className="text-[10.5px] text-[#8a8886]">
-                          {formatFileSize(att.size)}
-                        </span>
-                      </button>
+                          title="移除该附件"
+                          className="p-0.5 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {uploadNotice && (
+                      <span className="text-[11.5px] text-[#d13438] px-1">
+                        {uploadNotice}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onPaste={handleComposerPaste}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                  placeholder="输入指令，或拖拽 / 粘贴文件添加附件…"
+                  className="w-full max-h-[140px] resize-none bg-transparent text-[13.5px] outline-none leading-relaxed placeholder:text-[#8a8886]"
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        handleFileUpload(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                    <div className="relative" ref={plusMenuRef}>
                       <button
                         type="button"
-                        onClick={() =>
-                          setPendingAttachments((prev) =>
-                            prev.filter((item) => item.id !== att.id)
-                          )
-                        }
-                        title="移除该附件"
-                        className="p-0.5 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                        disabled={uploadingFiles}
+                        onClick={() => setPlusMenuOpen((v) => !v)}
+                        title="附件 / 快捷建议"
+                        className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
+                          darkMode
+                            ? 'border-[#3b3a39] hover:bg-[#323130] text-[#d2d0ce]'
+                            : 'border-[#e1dfdd] hover:bg-[#f3f2f1] text-[#605e5c]'
+                        }`}
                       >
-                        <X className="w-3 h-3" />
+                        {uploadingFiles ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[#2564cf]" />
+                        ) : (
+                          <Plus className="w-4 h-4" />
+                        )}
                       </button>
+                      {plusMenuOpen && (
+                        <div
+                          className={`absolute bottom-10 left-0 z-40 w-64 rounded-lg border shadow-xl py-1 animate-popover-up ${
+                            darkMode
+                              ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                              : 'bg-white border-[#e1dfdd] text-[#323130]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              fileInputRef.current?.click();
+                              setPlusMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-3 py-1.5 text-[12.5px] cursor-pointer ${
+                              darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                            }`}
+                          >
+                            <Paperclip className="w-4 h-4 text-[#8a8886]" />
+                            <span>添加附件</span>
+                          </button>
+                          <div
+                            className={`my-1 border-t ${
+                              darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+                            }`}
+                          />
+                          <div className="px-3 pb-1 pt-0.5 text-[10.5px] font-medium text-[#8a8886]">
+                            快捷建议
+                          </div>
+                          {STARTER_CARDS.map((card) => (
+                            <button
+                              key={card.title}
+                              type="button"
+                              onClick={() => {
+                                handleSend(card.prompt);
+                                setPlusMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-1.5 cursor-pointer ${
+                                darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                              }`}
+                            >
+                              <div className="text-[12.5px]">{card.title}</div>
+                              <div className="text-[10.5px] text-[#8a8886] truncate">
+                                {card.desc}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  ))}
-                  {uploadNotice && (
-                    <span className="text-[11.5px] text-[#d13438] px-1">
-                      {uploadNotice}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <textarea
-                ref={inputRef}
-                rows={2}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onPaste={handleComposerPaste}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                placeholder="输入指令，或拖拽 / 粘贴文件添加附件…"
-                className="w-full max-h-[140px] resize-none bg-transparent text-[13.5px] outline-none leading-relaxed placeholder:text-[#8a8886]"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-[#f3f2f1] dark:border-[#292827]">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => {
-                      handleFileUpload(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingFiles}
-                    onClick={() => fileInputRef.current?.click()}
-                    title="添加附件（支持多选、拖拽或粘贴）"
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] transition-colors cursor-pointer disabled:opacity-50 ${
-                      darkMode
-                        ? 'text-[#d2d0ce] hover:bg-[#323130]'
-                        : 'text-[#605e5c] hover:bg-[#f3f2f1]'
-                    }`}
-                  >
-                    {uploadingFiles ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2564cf]" />
-                    ) : (
-                      <Paperclip className="w-3.5 h-3.5" />
+                    {/* 关联任务 chip — right after the "+" button */}
+                    <div className="relative" ref={taskPickerRef}>
+                      <button
+                        type="button"
+                        onClick={() => setTaskPickerOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[12px] cursor-pointer transition-colors ${
+                          focusedTask
+                            ? darkMode
+                              ? 'bg-[#2564cf]/15 border-[#2564cf]/40 text-[#78a5f2]'
+                              : 'bg-[#eff6fc] border-[#c7e0f4] text-[#2564cf]'
+                            : darkMode
+                            ? 'border-[#3b3a39] text-[#a19f9d] hover:bg-[#323130]'
+                            : 'border-[#e1dfdd] text-[#605e5c] hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        <ListTodo className="w-3.5 h-3.5 shrink-0" />
+                        <span className="max-w-[160px] truncate">
+                          {focusedTask ? `关联任务：${focusedTask.title}` : '关联任务'}
+                        </span>
+                        <ChevronDown className="w-3 h-3 shrink-0" />
+                      </button>
+                      {taskPickerOpen && (
+                        <div
+                          className={`absolute bottom-9 left-0 z-40 w-64 max-h-64 overflow-y-auto rounded-lg border shadow-xl py-1 animate-popover-up ${
+                            darkMode
+                              ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                              : 'bg-white border-[#e1dfdd] text-[#323130]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onChangeFocusedTaskId(null);
+                              setTaskPickerOpen(false);
+                            }}
+                            className={`w-full text-left px-3 py-1.5 text-[12.5px] cursor-pointer ${
+                              darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                            }`}
+                          >
+                            不关联任务
+                          </button>
+                          {activeTasks.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                onChangeFocusedTaskId(t.id);
+                                setTaskPickerOpen(false);
+                              }}
+                              className={`w-full flex items-center gap-1.5 text-left px-3 py-1.5 text-[12.5px] cursor-pointer ${
+                                darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                              }`}
+                            >
+                              <ListTodo className="w-3.5 h-3.5 shrink-0 text-[#8a8886]" />
+                              <span className="truncate">{t.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {focusedTask && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeFocusedTaskId(null)}
+                        title="清除关联任务"
+                        className={`p-1 rounded cursor-pointer ${
+                          darkMode
+                            ? 'hover:bg-[#323130] text-[#a19f9d]'
+                            : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     )}
-                    <span>{uploadingFiles ? '上传中…' : '附件'}</span>
-                  </button>
+                  </div>
 
-                  <select
-                    value={focusedTask?.id || ''}
-                    onChange={(e) => onChangeFocusedTaskId(e.target.value || null)}
-                    title="附带焦点任务上下文（可选）"
-                    className={`max-w-[200px] px-2 py-1 rounded-md text-[12px] outline-none cursor-pointer transition-colors ${
-                      focusedTask
-                        ? darkMode
-                          ? 'bg-[#2564cf]/20 text-[#78a5f2]'
-                          : 'bg-[#eff6fc] text-[#2564cf]'
-                        : darkMode
-                        ? 'bg-transparent text-[#8a8886] hover:bg-[#323130]'
-                        : 'bg-transparent text-[#605e5c] hover:bg-[#f3f2f1]'
-                    }`}
-                  >
-                    <option value="">关联任务（可选）</option>
-                    {activeTasks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
-                  {focusedTask && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeFocusedTaskId(null)}
-                      title="清除关联任务"
-                      className="p-0.5 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="hidden sm:inline text-[11px] text-[#8a8886]">
-                    Enter 发送 · Shift+Enter 换行
-                  </span>
-                  {sending ? (
-                    <button
-                      type="button"
-                      onClick={onStopSending}
-                      title="停止生成"
-                      className="px-3 py-1.5 rounded-lg bg-[#d13438] text-white text-[12.5px] font-medium hover:bg-[#b0262a] flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                      <span>停止</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSend()}
-                      disabled={(!input.trim() && pendingAttachments.length === 0) || uploadingFiles}
-                      title="发送指令 (Enter)"
-                      className="px-3.5 py-1.5 rounded-lg text-white text-[12.5px] font-medium disabled:opacity-40 cursor-pointer disabled:cursor-default transition-all active:scale-95 flex items-center gap-1.5 shrink-0"
-                      style={{ backgroundColor: accentColor }}
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>发送</span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {sending ? (
+                      <button
+                        type="button"
+                        onClick={onStopSending}
+                        title="停止生成"
+                        className="w-8 h-8 rounded-full bg-[#d13438] text-white flex items-center justify-center hover:bg-[#b0262a] cursor-pointer transition-colors"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleSend()}
+                        disabled={(!input.trim() && pendingAttachments.length === 0) || uploadingFiles}
+                        title="发送 (Enter)"
+                        className="w-8 h-8 rounded-full text-white flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-default transition-all active:scale-95"
+                        style={{ backgroundColor: accentColor }}
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
