@@ -37,6 +37,7 @@
 | **v1.0** | 2026-12-01 | [Todo-v1.0-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-win-x64.zip) | [Todo-v1.0-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-source.zip) | [Release v1.0](https://github.com/IPanhui/local-todo-app/releases/tag/v1.0) |
 
 - **全部版本发布页**：https://github.com/IPanhui/local-todo-app/releases
+- **直接下载 `.exe` 本体（v1.2.5）**：[Microsoft-To-Do-Local-v1.2.5.exe](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.5/Microsoft-To-Do-Local-v1.2.5.exe) ⚠️ `.exe` 本体需与完整解压包内的 `resources/`、`locales/` 等同级目录放在一起才能运行；**日常使用请优先下载上面的 `Todo-v1.2.5-win-x64.zip`**。
 - **解压后可执行文件路径**：`<解压目录>\Microsoft To Do 本地版.exe`
 - **本地从源码构建 `.exe` 后的输出路径**：`local-todo-app/release/win-unpacked/Microsoft To Do 本地版.exe`（由 `npm run pack:win` 生成，因体积较大未入库 Git，统一托管于上方 Releases）。
 
