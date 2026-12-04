@@ -73,10 +73,14 @@ export const TagsView: React.FC<TagsViewProps> = ({
     }
   };
 
-  // Small delay so the mouse can travel from the card onto the preview panel.
+  // Small delay so the mouse can travel from the card / preview onto the detail panel.
   const scheduleHide = () => {
     clearHideTimer();
-    hideTimer.current = window.setTimeout(() => setPreview(null), 260);
+    hideTimer.current = window.setTimeout(() => {
+      setPreview(null);
+      setHoveredTask(null);
+      setTaskPanel(null);
+    }, 260);
   };
 
   const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
@@ -242,11 +246,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
           }`}
           style={{ left: preview.left, top: preview.top, width: preview.width }}
           onMouseEnter={clearHideTimer}
-          onMouseLeave={() => {
-            scheduleHide();
-            setHoveredTask(null);
-            setTaskPanel(null);
-          }}
+          onMouseLeave={scheduleHide}
         >
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
             <span
@@ -270,7 +270,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
               </button>
             </span>
           </div>
-          <div className="max-h-[380px] overflow-y-auto space-y-0.5">
+          <div className="max-h-[380px] overflow-y-auto overscroll-contain space-y-0.5 [scrollbar-width:thin]">
             {previewTasks.map((task) => {
               const due = formatDueDateLabel(task.dueDate);
               const list = listMap.get(task.listId);
@@ -315,6 +315,8 @@ export const TagsView: React.FC<TagsViewProps> = ({
           }`}
           style={{ left: taskPanel.left, top: taskPanel.top, width: taskPanel.width }}
           onClick={() => onOpenTask(hoveredTask.id)}
+          onMouseEnter={clearHideTimer}
+          onMouseLeave={scheduleHide}
           title="点击打开该任务"
         >
           <div
@@ -346,7 +348,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
             {hoveredTask.importance === 'high' && <span>★ 重要</span>}
           </div>
           {hoveredTask.body.trim() ? (
-            <div className="mt-2 max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed">
+            <div className="mt-2 max-h-[280px] overflow-y-auto overscroll-contain pr-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed [scrollbar-width:thin]">
               {hoveredTask.body}
             </div>
           ) : (
