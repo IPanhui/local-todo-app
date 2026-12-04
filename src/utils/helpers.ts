@@ -462,6 +462,7 @@ export function createInitialDatabase(): TodoDatabase {
       showAllSmartList: true,
       showCompletedSmartList: true,
       compactMode: false,
+      animationsEnabled: true,
       trashRetentionDays: 30,
       apiEnabled: true,
       apiKey: '',

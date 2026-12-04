@@ -296,6 +296,18 @@
   -webkit-app-region: no-drag;
 }
 
+/* Settings → 界面动画：off makes every animation/transition finish instantly. */
+html.no-anim *,
+html.no-anim *::before,
+html.no-anim *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
 @media print {
   @page {
     size: auto;

@@ -172,6 +172,7 @@ export interface AppSettings {
   showAllSmartList: boolean;
   showCompletedSmartList: boolean;
   compactMode: boolean;
+  animationsEnabled?: boolean;
   trashRetentionDays: number;
   apiEnabled: boolean;
   apiKey: string;

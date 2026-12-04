@@ -28,7 +28,8 @@
 
 | 版本 | 发布日期 | Windows 桌面程序包（含 `Microsoft To Do 本地版.exe`） | 源码快照 | 更新说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **v1.2.9**（最新推荐） | 2026-12-03 | [Todo-v1.2.9-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.9/Todo-v1.2.9-win-x64.zip) | [Todo-v1.2.9-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.9/Todo-v1.2.9-source.zip) | [Release v1.2.9](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.9) |
+| **v1.2.10**（最新推荐） | 2026-12-04 | [Todo-v1.2.10-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.10/Todo-v1.2.10-win-x64.zip) | [Todo-v1.2.10-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.10/Todo-v1.2.10-source.zip) | [Release v1.2.10](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.10) |
+| **v1.2.9** | 2026-12-03 | [Todo-v1.2.9-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.9/Todo-v1.2.9-win-x64.zip) | [Todo-v1.2.9-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.9/Todo-v1.2.9-source.zip) | [Release v1.2.9](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.9) |
 | **v1.2.8** | 2026-12-03 | [Todo-v1.2.8-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.8/Todo-v1.2.8-win-x64.zip) | [Todo-v1.2.8-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.8/Todo-v1.2.8-source.zip) | [Release v1.2.8](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.8) |
 | **v1.2.7** | 2026-12-03 | [Todo-v1.2.7-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.7/Todo-v1.2.7-win-x64.zip) | [Todo-v1.2.7-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.7/Todo-v1.2.7-source.zip) | [Release v1.2.7](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.7) |
 | **v1.2.6** | 2026-12-03 | [Todo-v1.2.6-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.6/Todo-v1.2.6-win-x64.zip) | [Todo-v1.2.6-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.6/Todo-v1.2.6-source.zip) | [Release v1.2.6](https://github.com/IPanhui/local-todo-app/releases/tag/v1.2.6) |
@@ -41,7 +42,7 @@
 | **v1.0** | 2026-12-01 | [Todo-v1.0-win-x64.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-win-x64.zip) | [Todo-v1.0-source.zip](https://github.com/IPanhui/local-todo-app/releases/download/v1.0/Todo-v1.0-source.zip) | [Release v1.0](https://github.com/IPanhui/local-todo-app/releases/tag/v1.0) |
 
 - **全部版本发布页**：https://github.com/IPanhui/local-todo-app/releases
-- **直接下载 `.exe` 本体（v1.2.9）**：[Microsoft-To-Do-Local-v1.2.9.exe](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.9/Microsoft-To-Do-Local-v1.2.9.exe) ⚠️ `.exe` 本体需与完整解压包内的 `resources/`、`locales/` 等同级目录放在一起才能运行；**日常使用请优先下载上面的 `Todo-v1.2.9-win-x64.zip`**。
+- **直接下载 `.exe` 本体（v1.2.10）**：[Microsoft-To-Do-Local-v1.2.10.exe](https://github.com/IPanhui/local-todo-app/releases/download/v1.2.10/Microsoft-To-Do-Local-v1.2.10.exe) ⚠️ `.exe` 本体需与完整解压包内的 `resources/`、`locales/` 等同级目录放在一起才能运行；**日常使用请优先下载上面的 `Todo-v1.2.10-win-x64.zip`**。
 - **解压后可执行文件路径**：`<解压目录>\Microsoft To Do 本地版.exe`
 - **本地从源码构建 `.exe` 后的输出路径**：`local-todo-app/release/win-unpacked/Microsoft To Do 本地版.exe`（由 `npm run pack:win` 生成，因体积较大未入库 Git，统一托管于上方 Releases）。
 
@@ -51,7 +52,7 @@
 
 ### 方式一：直接使用 Windows 绿色桌面版（推荐）
 
-1. 从上方表格下载对应版本的 **`Todo-v1.x-win-x64.zip`**（日常使用推荐最新 **`v1.2.9`**）。
+1. 从上方表格下载对应版本的 **`Todo-v1.x-win-x64.zip`**（日常使用推荐最新 **`v1.2.10`**）。
 2. 将压缩包**完整解压**到本地目录（例如 `D:\Apps\Microsoft-ToDo-Local`）。
 3. 双击运行解压目录内的 **`Microsoft To Do 本地版.exe`**：
    - 应用会自动拉起本地后端服务（默认端口 `3456`，地址 `http://127.0.0.1:3456`）。
@@ -181,6 +182,7 @@ node cli/todo.cjs list-create "学习计划" --emoji 📚
 
 完整变更记录请参阅 [CHANGELOG.md](./CHANGELOG.md)：
 
+- **v1.2.10**（`2026-12-04`）：设置新增「界面动画与微动效」开关；我的一天的建议面板接入 AI 建议；右键「选择日期」与批量「选择日期」改为月历弹层；批量栏「重要」换成「到期时间」下拉；右键菜单/二级菜单/批量下拉/日历控件补齐动效；任务重排用 FLIP 平滑位移并加批量 toast；修复多选右键只改一条、批量下拉被遮挡、外部写入不自动刷新、备注链接显示文件名。
 - **v1.2.9**（`2026-12-03`）：修复附件预览报「附件不存在」（回收站目录回退 + `sendFile` 允许点目录 + 文件名含 `#`/空格时用 `storedName` 重新编码 URL）；AI 聊天消息可选中复制；精简体积（语言包只留中英文、前端依赖移 devDependencies，解压 408.6MB → 329.6MB，zip → 145.4MB）。
 - **v1.2.8**（`2026-12-03`）：AI 助手页改为 Codex 简洁布局（居中「我们要做什么?」+ 紧凑 `+`/`↑` 输入框，有消息回到底部）；`+` 号二级菜单收纳附件与 4 条快捷建议；关联任务移到 `+` 后同一行、点空白自动收起；任务详情 AI 精简为 `⋯` 菜单 + 对话框，「在 AI 页打开」改 `↗` 图标悬停提示；`⋯` 菜单在下方不足时向上弹；启动恢复上次页面。
 - **v1.2.7**（`2026-12-03`）：新增小窗模式（右上角按钮缩为 400×620、侧栏浮层抽屉切换列表、默认计划内、退出恢复）；排序并入「…」菜单并加弹出动画；底部添加任务对齐 Microsoft To Do（内联快捷操作，空输入隐藏）；修复启动闪现默认数据；列表左右间距 40px、行间距 2px；日历小窗默认收起待排期。

@@ -70,6 +70,18 @@ export function App() {
       setActiveView({ type: 'smart', id: 'myDay' });
     }
   }, [store.ready, db.lists, activeView]);
+
+  // Settings → 界面动画与微动效：toggle a root class that neutralises all animations.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (db.settings.animationsEnabled === false) {
+      root.classList.add('no-anim');
+    } else {
+      root.classList.remove('no-anim');
+    }
+    return () => root.classList.remove('no-anim');
+  }, [db.settings.animationsEnabled]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);

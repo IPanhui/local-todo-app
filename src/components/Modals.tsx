@@ -420,6 +420,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {toggleRow('紧凑列表视图', '减小任务卡片内边距以显示更多任务', settings.compactMode, (v) =>
                   onUpdateSettings({ compactMode: v })
                 )}
+                {toggleRow(
+                  '界面动画与微动效',
+                  '菜单弹出、任务位移、勾选反馈等过渡效果；关闭后所有动效立即完成，更省资源',
+                  settings.animationsEnabled !== false,
+                  (v) => onUpdateSettings({ animationsEnabled: v })
+                )}
                 <div className="flex items-center justify-between py-2.5 gap-4">
                   <div>
                     <div className="text-[14px] font-medium">回收站自动清空期限</div>
