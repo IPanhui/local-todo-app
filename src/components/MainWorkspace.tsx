@@ -1836,9 +1836,9 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         <div className="px-10 pt-2 pb-5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <form
             onSubmit={handleAddSubmit}
-            className={`rounded-[4px] border origin-bottom transition-[transform,box-shadow,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`rounded-[4px] border origin-bottom will-change-transform transition-[transform,box-shadow,background-color,border-color] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
               inputFocused
-                ? 'relative z-20 -translate-y-1 scale-[1.015] shadow-lg'
+                ? 'relative z-20 -translate-y-1.5 scale-[1.015] shadow-lg'
                 : 'translate-y-0 scale-100 shadow-sm'
             } ${
               darkMode
@@ -1846,7 +1846,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 : 'bg-white border-[#edebe9]'
             }`}
           >
-            <div className="flex items-center gap-2 px-4 py-2 relative">
+            <div className="flex items-center gap-2 px-4 py-2 relative min-h-[45px]">
               {inputFocused || newTitle ? (
                 <Plus className="w-[18px] h-[18px] shrink-0" style={{ color: accentColor }} />
               ) : (

@@ -214,8 +214,18 @@ export function App() {
     liveContextMenu?.kind === 'task' ? ctxTargetIds(liveContextMenu.task.id).length : 1;
 
   // Handle search navigation
-  const handleSearchChange = (q: string) => {
-    setSearchQuery(q);
+  /** Jump to a task: switch to its list and open the detail panel. */
+  const handleOpenTask = (taskId: string) => {
+    const target = db.tasks.find((t) => t.id === taskId);
+    if (!target) {
+      showAppToast('该任务已不存在');
+      return;
+    }
+    handleSelectView({ type: 'list', id: target.listId });
+    setSelectedTaskId(taskId);
+  };
+
+  const handleSearchChange = (q: string) => {    setSearchQuery(q);
     if (q.trim()) {
       if (activeView.type !== 'search') {
         setPreviousView(activeView);
@@ -816,15 +826,7 @@ export function App() {
             tasks={db.tasks}
             focusedTaskId={agentFocusedTaskId}
             onChangeFocusedTaskId={setAgentFocusedTaskId}
-            onOpenTask={(taskId) => {
-              const target = db.tasks.find((t) => t.id === taskId);
-              if (!target) {
-                showAppToast('该任务已不存在');
-                return;
-              }
-              handleSelectView({ type: 'list', id: target.listId });
-              setSelectedTaskId(taskId);
-            }}
+            onOpenTask={handleOpenTask}
             conversations={agent.conversations}
             activeConversation={agent.activeConversation}
             onSelectConversation={agent.setActiveConversationId}
@@ -885,6 +887,7 @@ export function App() {
             darkMode={db.settings.darkMode}
             accentColor={activeAccent}
             onTagClick={(tag) => handleSearchChange(tag)}
+            onOpenTask={handleOpenTask}
           />
         ) : (
           <MainWorkspace

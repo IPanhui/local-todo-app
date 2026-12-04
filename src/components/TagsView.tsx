@@ -2,7 +2,7 @@ import React, { useRef, useMemo, useState } from 'react';
 import { Search, Tag } from 'lucide-react';
 import { TodoList, TodoTask } from '../types/todo';
 import { extractTags, TagSummary } from '../utils/tags';
-import { formatDueDateLabel } from '../utils/helpers';
+import { formatDueDateLabel, formatReminderLabel } from '../utils/helpers';
 
 interface TagsViewProps {
   tags: TagSummary[];
@@ -11,6 +11,7 @@ interface TagsViewProps {
   darkMode: boolean;
   accentColor: string;
   onTagClick: (tag: string) => void;
+  onOpenTask: (taskId: string) => void;
 }
 
 const PREVIEW_LIMIT = 20;
@@ -36,6 +37,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
   darkMode,
   accentColor,
   onTagClick,
+  onOpenTask,
 }) => {
   const [query, setQuery] = useState('');
   const [preview, setPreview] = useState<{
@@ -45,6 +47,24 @@ export const TagsView: React.FC<TagsViewProps> = ({
     width: number;
   } | null>(null);
   const hideTimer = useRef<number | null>(null);
+  const [hoveredTask, setHoveredTask] = useState<TodoTask | null>(null);
+  const [taskPanel, setTaskPanel] = useState<{ left: number; top: number; width: number } | null>(
+    null
+  );
+
+  /** Second-level preview: task details (note, due, reminder…) when hovering a row. */
+  const showTaskDetail = (task: TodoTask, rowEl: HTMLElement) => {
+    if (!preview) return;
+    const rowRect = rowEl.getBoundingClientRect();
+    const width = 320;
+    const height = 280;
+    let left = preview.left + preview.width + 12;
+    if (left + width > window.innerWidth - 12) left = preview.left - width - 12;
+    if (left < 12) left = 12;
+    const top = Math.min(Math.max(12, rowRect.top - 24), window.innerHeight - height - 12);
+    setHoveredTask(task);
+    setTaskPanel({ left, top, width });
+  };
 
   const clearHideTimer = () => {
     if (hideTimer.current) {
@@ -222,7 +242,11 @@ export const TagsView: React.FC<TagsViewProps> = ({
           }`}
           style={{ left: preview.left, top: preview.top, width: preview.width }}
           onMouseEnter={clearHideTimer}
-          onMouseLeave={scheduleHide}
+          onMouseLeave={() => {
+            scheduleHide();
+            setHoveredTask(null);
+            setTaskPanel(null);
+          }}
         >
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
             <span
@@ -253,7 +277,10 @@ export const TagsView: React.FC<TagsViewProps> = ({
               return (
                 <div
                   key={task.id}
-                  className={`flex items-center gap-2 px-1.5 py-1 rounded text-[12px] ${
+                  onMouseEnter={(e) => showTaskDetail(task, e.currentTarget)}
+                  onClick={() => onOpenTask(task.id)}
+                  title="点击打开该任务"
+                  className={`flex items-center gap-2 px-1.5 py-1 rounded text-[12px] cursor-pointer ${
                     darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                   }`}
                 >
@@ -278,6 +305,58 @@ export const TagsView: React.FC<TagsViewProps> = ({
               );
             })}
           </div>
+        </div>
+      )}
+      {/* Second-level preview: the hovered task's details */}
+      {hoveredTask && taskPanel && (
+        <div
+          className={`fixed z-[72] rounded-lg border shadow-2xl p-3 animate-preview-in cursor-pointer ${
+            darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-white border-[#e1dfdd]'
+          }`}
+          style={{ left: taskPanel.left, top: taskPanel.top, width: taskPanel.width }}
+          onClick={() => onOpenTask(hoveredTask.id)}
+          title="点击打开该任务"
+        >
+          <div
+            className={`text-[13px] font-semibold leading-snug break-words ${
+              hoveredTask.status === 'completed' ? 'line-through text-[#8a8886]' : ''
+            }`}
+          >
+            {hoveredTask.title}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#8a8886]">
+            {listMap.get(hoveredTask.listId) && (
+              <span>
+                {listMap.get(hoveredTask.listId)?.emoji || '📋'}{' '}
+                {listMap.get(hoveredTask.listId)?.displayName}
+              </span>
+            )}
+            {hoveredTask.dueDate && (
+              <span>截止：{formatDueDateLabel(hoveredTask.dueDate).label}</span>
+            )}
+            {hoveredTask.reminderDateTime && (
+              <span>提醒：{formatReminderLabel(hoveredTask.reminderDateTime).label}</span>
+            )}
+            {hoveredTask.checklistItems.length > 0 && (
+              <span>
+                步骤 {hoveredTask.checklistItems.filter((s) => s.isChecked).length}/
+                {hoveredTask.checklistItems.length}
+              </span>
+            )}
+            {hoveredTask.importance === 'high' && <span>★ 重要</span>}
+          </div>
+          {hoveredTask.body.trim() ? (
+            <div className="mt-2 max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed">
+              {hoveredTask.body}
+            </div>
+          ) : (
+            <div className="mt-2 text-[11.5px] text-[#8a8886]">没有备注</div>
+          )}
+          {hoveredTask.attachments.length > 0 && (
+            <div className="mt-2 text-[11px] text-[#8a8886]">
+              附件 {hoveredTask.attachments.length} 个
+            </div>
+          )}
         </div>
       )}
     </div>
