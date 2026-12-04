@@ -183,13 +183,39 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
   const [minute, setMinute] = useState<string>(
     (initialTimeValue.split(':')[1] || '00').padStart(2, '0').slice(0, 2)
   );
+  const [timeText, setTimeText] = useState(hour + ':' + minute);
+  const typingRef = useRef(false);
   const [draftHour, setDraftHour] = useState(hour);
   const [draftMinute, setDraftMinute] = useState(
     (initialTimeValue.split(':')[1] || '00').padStart(2, '0').slice(0, 2)
   );
 
-  const left = Math.min(Math.max(anchor.x - PANEL_WIDTH / 2, 8), window.innerWidth - PANEL_WIDTH - 8);
-  const top = Math.min(Math.max(anchor.y - 40, 8), window.innerHeight - 390);
+  // Keep the typed text in sync with the columns (unless the change came from typing).
+  useEffect(() => {
+    if (typingRef.current) {
+      typingRef.current = false;
+      return;
+    }
+    setTimeText(draftHour + ':' + draftMinute);
+  }, [draftHour, draftMinute]);
+
+  const handleTimeTextChange = (raw: string) => {
+    const cleaned = raw
+      .replace(/[：]/g, ':')
+      .replace(/[^\d:]/g, '')
+      .slice(0, 5);
+    setTimeText(cleaned);
+    const match = /^(\d{1,2})(?::(\d{0,2}))?$/.exec(cleaned);
+    if (!match) return;
+    typingRef.current = true;
+    setDraftHour(String(Math.min(23, Number(match[1] || '0'))).padStart(2, '0'));
+    if (match[2] !== undefined && match[2] !== '') {
+      typingRef.current = true;
+      setDraftMinute(String(Math.min(59, Number(match[2]))).padStart(2, '0'));
+    }
+  };
+
+  const left = Math.min(Math.max(anchor.x - PANEL_WIDTH / 2, 8), window.innerWidth - PANEL_WIDTH - 8);  const top = Math.min(Math.max(anchor.y - 40, 8), window.innerHeight - 390);
 
   const cells = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
@@ -315,6 +341,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
             onClick={() => {
               setDraftHour(hour);
               setDraftMinute(minute);
+              setTimeText(hour + ':' + minute);
               setTimeOpen(true);
             }}
             className={`mt-2 w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
@@ -339,8 +366,29 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
               darkMode ? 'bg-[#252423]' : 'bg-white'
             }`}
           >
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2 mb-2">
               <span className="text-[13px] font-semibold">时间</span>
+              <input
+                value={timeText}
+                onChange={(e) => handleTimeTextChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setHour(draftHour);
+                    setMinute(draftMinute);
+                    setTimeText(draftHour + ':' + draftMinute);
+                    setTimeOpen(false);
+                  }
+                }}
+                placeholder="09:00"
+                inputMode="numeric"
+                aria-label="输入时间"
+                className={`ml-auto w-[74px] px-2 py-1 rounded border text-[13px] text-center outline-none ${
+                  darkMode
+                    ? 'bg-[#201f1e] border-[#484644] text-white'
+                    : 'bg-white border-[#c8c6c4] text-[#323130]'
+                }`}
+              />
               <button
                 type="button"
                 onClick={() => setTimeOpen(false)}
@@ -390,6 +438,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
                 onClick={() => {
                   setHour(draftHour);
                   setMinute(draftMinute);
+                  setTimeText(draftHour + ':' + draftMinute);
                   setTimeOpen(false);
                 }}
                 title="确定"
