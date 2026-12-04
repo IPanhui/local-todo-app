@@ -45,6 +45,7 @@ import {
 } from '../types/todo';
 import {
   addDaysStr,
+  addMonthsStr,
   formatDaySectionTitle,
   formatDueDateLabel,
   formatHeaderToday,
@@ -442,7 +443,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   // Planned view grouping: per-day sections for the next two weeks, "稍晚" beyond that.
   const plannedSections = useMemo(() => {
     if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
-    const horizon = addDaysStr(today, 14);
+    const horizon = addMonthsStr(today, 2);
     const plannedPool = activePrefs.showCompleted ? [...incomplete, ...completed] : incomplete;
 
     const overdue = plannedPool.filter((t) => t.dueDate! < today);

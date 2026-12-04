@@ -37,6 +37,18 @@ export function getTomorrowStr(): string {
   return addDaysStr(getTodayStr(), 1);
 }
 
+/** Add calendar months, clamping the day to the target month's last day. */
+export function addMonthsStr(dateStr: string, months: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const target = new Date(y, m - 1 + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  const dt = new Date(target.getFullYear(), target.getMonth(), Math.min(d, lastDay));
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
 export function getNextWeekMondayStr(): string {
   const now = new Date();
   const day = now.getDay(); // 0=Sun..6=Sat
