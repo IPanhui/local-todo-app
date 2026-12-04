@@ -199,8 +199,35 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
     setTimeText(draftHour + ':' + draftMinute);
   }, [draftHour, draftMinute]);
 
-  const handleTimeTextChange = (raw: string) => {
+  // Inline time text on the collapsed "时间" row.
+  const [rowTimeText, setRowTimeText] = useState(hour + ':' + minute);
+  const rowTypingRef = useRef(false);
+
+  useEffect(() => {
+    if (rowTypingRef.current) {
+      rowTypingRef.current = false;
+      return;
+    }
+    setRowTimeText(hour + ':' + minute);
+  }, [hour, minute]);
+
+  const handleRowTimeChange = (raw: string) => {
     const cleaned = raw
+      .replace(/[：]/g, ':')
+      .replace(/[^\d:]/g, '')
+      .slice(0, 5);
+    setRowTimeText(cleaned);
+    const match = /^(\d{1,2})(?::(\d{0,2}))?$/.exec(cleaned);
+    if (!match) return;
+    rowTypingRef.current = true;
+    setHour(String(Math.min(23, Number(match[1] || '0'))).padStart(2, '0'));
+    if (match[2] !== undefined && match[2] !== '') {
+      rowTypingRef.current = true;
+      setMinute(String(Math.min(59, Number(match[2]))).padStart(2, '0'));
+    }
+  };
+
+  const handleTimeTextChange = (raw: string) => {    const cleaned = raw
       .replace(/[：]/g, ':')
       .replace(/[^\d:]/g, '')
       .slice(0, 5);
@@ -336,28 +363,43 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
         </div>
 
         {withTime && (
-          <button
-            type="button"
-            onClick={() => {
-              setDraftHour(hour);
-              setDraftMinute(minute);
-              setTimeText(hour + ':' + minute);
-              setTimeOpen(true);
-            }}
-            className={`mt-2 w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
-              darkMode
-                ? 'border-[#484644] hover:bg-[#3b3a39]'
-                : 'border-[#e1dfdd] hover:bg-[#f3f2f1]'
+          <div
+            className={`mt-2 w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg ${
+              darkMode ? 'bg-[#3b3a39]' : 'bg-[#f3f2f1]'
             }`}
           >
             <span className={`text-[12.5px] ${darkMode ? 'text-[#c8c6c4]' : 'text-[#605e5c]'}`}>
               时间
             </span>
-            <span className="flex items-center gap-1.5 text-[13.5px] font-medium">
-              {hour}:{minute}
-              <Clock className="w-3.5 h-3.5 opacity-60" />
-            </span>
-          </button>
+            <div className="flex items-center gap-0.5">
+              <input
+                value={rowTimeText}
+                onChange={(e) => handleRowTimeChange(e.target.value)}
+                onBlur={() => setRowTimeText(hour + ':' + minute)}
+                aria-label="输入时间"
+                inputMode="numeric"
+                placeholder="09:00"
+                className={`w-[58px] bg-transparent text-right text-[13.5px] font-medium outline-none ${
+                  darkMode ? 'text-white' : 'text-[#323130]'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftHour(hour);
+                  setDraftMinute(minute);
+                  setTimeText(hour + ':' + minute);
+                  setTimeOpen(true);
+                }}
+                title="滚动选择时间"
+                className={`p-1 rounded-full cursor-pointer transition-colors ${
+                  darkMode ? 'hover:bg-white/10' : 'hover:bg-black/10'
+                }`}
+              >
+                <Clock className="w-4 h-4 opacity-70" />
+              </button>
+            </div>
+          </div>
         )}
 
         {withTime && timeOpen && (
