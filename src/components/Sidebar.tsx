@@ -25,7 +25,8 @@ export type ActiveView =
   | { type: 'list'; id: string }
   | { type: 'agent' }
   | { type: 'trash' }
-  | { type: 'search' };
+  | { type: 'search' }
+  | { type: 'tags' };
 
 interface SidebarProps {
   isOpen: boolean;
@@ -50,7 +51,6 @@ interface SidebarProps {
   onDropTaskOnSmartList: (taskId: string, smartId: SmartListId) => void;
   onReorderLists: (draggedListId: string, targetListId: string) => void;
   onMoveListToGroup: (listId: string, groupId: string | null) => void;
-  onTagClick?: (tag: string) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -74,7 +74,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onListContextMenu,
   onDropTaskOnList,
   onDropTaskOnSmartList,
-  onTagClick,
   onReorderLists,
   onMoveListToGroup,
 }) => {
@@ -373,6 +372,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
               );
             })}
 
+          {/* Tags Page */}
+          <div
+            onClick={() => onSelectView({ type: 'tags' })}
+            className={navItemBase(activeView.type === 'tags', false)}
+          >
+            {activeView.type === 'tags' && (
+              <span
+                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r animate-pill-in"
+                style={{ backgroundColor: darkMode ? '#78a5f2' : '#2564cf' }}
+              />
+            )}
+            <div className="flex items-center gap-3 min-w-0">
+              <Tag className="w-[18px] h-[18px] text-[#7b5ea7] shrink-0" />
+              <span className="truncate">标签</span>
+            </div>
+            {tags.length > 0 && (
+              <span
+                className={`text-[12px] ml-2 shrink-0 ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                {tags.length}
+              </span>
+            )}
+          </div>
+
           {/* AI Assistant Page */}
           {(settings.aiEnabled ?? true) && (
             <div
@@ -571,43 +596,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Ungrouped Custom Lists */}
           {ungroupedLists.map((list) => renderListItem(list))}
         </div>
-
-        {/* Tags (#hashtags found in task titles) */}
-        {tags.length > 0 && onTagClick && (
-          <div className="pt-2">
-            <div
-              className={`mx-3.5 mt-1 mb-1 flex items-center gap-1.5 text-[12px] font-semibold ${
-                darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
-              }`}
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span>标签</span>
-            </div>
-            <div className="space-y-0.5">
-              {tags.map(({ tag, count }) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => onTagClick(tag)}
-                  title={`筛选标签 ${tag}`}
-                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-1.5 mx-1.5 rounded-[5px] text-[13.5px] text-left cursor-pointer transition-all duration-150 ease-out active:scale-[0.99] ${
-                    darkMode
-                      ? 'text-[#e1dfdd] hover:bg-[#292827]'
-                      : 'text-[#323130] hover:bg-[#e7e5e3]/70'
-                  }`}
-                  style={{ maxWidth: 'calc(100% - 12px)' }}
-                >
-                  <span className="truncate">{tag}</span>
-                  <span
-                    className={`text-[12px] shrink-0 ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Bottom: New List & New Group */}

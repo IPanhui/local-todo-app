@@ -61,6 +61,9 @@ import { LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
 import { DatePickerPopover } from './DatePickerPopover';
 import { DueDateOptions } from './DueDateOptions';
+import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
+import { useTagAssist } from '../hooks/useTagAssist';
+import { TagSummary } from '../utils/tags';
 import { TaskRow } from './TaskRow';
 import { Virtuoso } from 'react-virtuoso';
 
@@ -88,6 +91,7 @@ interface MainWorkspaceProps {
   onBulkDelete: (ids: string[]) => void;
   onNotify?: (message: string) => void;
   onTagClick: (tag: string) => void;
+  allTags?: TagSummary[];
   onAddTask: (params: {
     title: string;
     listId: string;
@@ -165,6 +169,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onBulkDelete,
   onNotify,
   onTagClick,
+  allTags,
   onAddTask,
   onCreateTaskFromFiles,
   onToggleComplete,
@@ -186,6 +191,14 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [newTitle, setNewTitle] = useState('');
   const [ignoreSmartDate, setIgnoreSmartDate] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
+
+  // `#` autocomplete + typo suggestion for the quick add bar.
+  const tagAssist = useTagAssist({
+    value: newTitle,
+    tags: allTags ?? [],
+    onChange: (next) => setNewTitle(next),
+    inputRef: addInputRef,
+  });
   const [draftDueDate, setDraftDueDate] = useState<string | null>(null);
   const [draftReminder, setDraftReminder] = useState<string | null>(null);
   const [draftRepeat, setDraftRepeat] = useState<RecurrencePattern | null>(null);
@@ -1829,7 +1842,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 : 'bg-white border-[#edebe9]'
             }`}
           >
-            <div className="flex items-center gap-2 px-4 py-2">
+            <div className="flex items-center gap-2 px-4 py-2 relative">
               {inputFocused || newTitle ? (
                 <Plus className="w-[18px] h-[18px] shrink-0" style={{ color: accentColor }} />
               ) : (
@@ -1844,10 +1857,17 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 type="text"
                 value={newTitle}
                 onFocus={() => setInputFocused(true)}
-                onBlur={() => setInputFocused(false)}
+                onBlur={() => {
+                  setInputFocused(false);
+                  tagAssist.close();
+                }}
+                onKeyDown={(e) => tagAssist.onKeyDown(e)}
+                onSelect={() => tagAssist.syncToken()}
+                onClick={() => tagAssist.syncToken()}
                 onChange={(e) => {
                   setNewTitle(e.target.value);
                   setIgnoreSmartDate(false);
+                  window.requestAnimationFrame(() => tagAssist.syncToken());
                 }}
                 placeholder="添加任务"
                 title="输入任务标题，支持智能识别日期（如“明天 开会”），按 Enter 创建"
@@ -1857,6 +1877,28 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                     : 'text-[#323130] placeholder:text-[#2564cf]'
                 }`}
               />
+
+              {tagAssist.token && (
+                <TagSuggestList
+                  items={tagAssist.items}
+                  activeIndex={tagAssist.activeIndex}
+                  darkMode={darkMode}
+                  accentColor={accentColor}
+                  onPick={tagAssist.applyTag}
+                  placement="above"
+                />
+              )}
+              {tagAssist.correction && (
+                <TagCorrectionBubble
+                  original={tagAssist.correction.original}
+                  suggestion={tagAssist.correction.suggestion}
+                  darkMode={darkMode}
+                  accentColor={accentColor}
+                  onApply={tagAssist.applyCorrection}
+                  onDismiss={tagAssist.dismissCorrection}
+                  className="absolute left-4 right-4 bottom-full mb-1 z-40"
+                />
+              )}
 
               {smartDateMatch && (
                 <span

@@ -38,6 +38,8 @@ import {
 import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { DueDateOptions } from './DueDateOptions';
+import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
+import { useTagAssist } from '../hooks/useTagAssist';
 import {
   addTagToTitle,
   extractTags,
@@ -173,6 +175,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     onUpdateTask({ title: addTagToTitle(task.title, tag) });
     setNewTagInput('');
   };
+
+  // `#` autocomplete + typo suggestion for the title.
+  const tagAssist = useTagAssist({
+    value: task.title,
+    tags: allTags ?? [],
+    onChange: (title) => onUpdateTask({ title }),
+    inputRef: titleTextareaRef,
+  });
 
   useEffect(() => {
     const el = titleTextareaRef.current;
@@ -533,36 +543,66 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               <Check className={`w-3 h-3 stroke-[2.7] ${isCompleted ? 'animate-check-pop' : ''}`} />
             </button>
 
-            <textarea
-              ref={titleTextareaRef}
-              rows={2}
-              value={task.title}
-              onChange={(e) => onUpdateTask({ title: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === 'Enter') {
-                  if (e.altKey || e.ctrlKey) {
-                    e.preventDefault();
-                    const el = e.currentTarget;
-                    const start = el.selectionStart ?? task.title.length;
-                    const end = el.selectionEnd ?? task.title.length;
-                    const nextTitle = `${task.title.slice(0, start)}\n${task.title.slice(end)}`;
-                    onUpdateTask({ title: nextTitle });
-                    window.requestAnimationFrame(() => {
-                      el.selectionStart = start + 1;
-                      el.selectionEnd = start + 1;
-                    });
-                  } else {
-                    e.preventDefault();
-                    e.currentTarget.blur();
+            <div className="flex-1 min-w-0 relative">
+              <textarea
+                ref={titleTextareaRef}
+                rows={2}
+                value={task.title}
+                onChange={(e) => {
+                  onUpdateTask({ title: e.target.value });
+                  window.requestAnimationFrame(() => tagAssist.syncToken());
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  tagAssist.onKeyDown(e);
+                  if (e.defaultPrevented) return;
+                  if (e.key === 'Enter') {
+                    if (e.altKey || e.ctrlKey) {
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      const start = el.selectionStart ?? task.title.length;
+                      const end = el.selectionEnd ?? task.title.length;
+                      const nextTitle = `${task.title.slice(0, start)}\n${task.title.slice(end)}`;
+                      onUpdateTask({ title: nextTitle });
+                      window.requestAnimationFrame(() => {
+                        el.selectionStart = start + 1;
+                        el.selectionEnd = start + 1;
+                      });
+                    } else {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
                   }
-                }
-              }}
-              title="Enter 确定完成编辑，Alt+Enter 或 Ctrl+Enter 换行"
-              className={`flex-1 resize-none bg-transparent text-[15px] font-semibold outline-none leading-snug ${
-                isCompleted ? 'line-through text-[#8a8886]' : ''
-              }`}
-            />
+                }}
+                onSelect={() => tagAssist.syncToken()}
+                onClick={() => tagAssist.syncToken()}
+                onBlur={() => tagAssist.close()}
+                title="Enter 确定完成编辑，Alt+Enter 或 Ctrl+Enter 换行"
+                className={`w-full resize-none bg-transparent text-[15px] font-semibold outline-none leading-snug ${
+                  isCompleted ? 'line-through text-[#8a8886]' : ''
+                }`}
+              />
+              {tagAssist.token && (
+                <TagSuggestList
+                  items={tagAssist.items}
+                  activeIndex={tagAssist.activeIndex}
+                  darkMode={darkMode}
+                  accentColor={accentColor}
+                  onPick={tagAssist.applyTag}
+                />
+              )}
+              {tagAssist.correction && (
+                <TagCorrectionBubble
+                  original={tagAssist.correction.original}
+                  suggestion={tagAssist.correction.suggestion}
+                  darkMode={darkMode}
+                  accentColor={accentColor}
+                  onApply={tagAssist.applyCorrection}
+                  onDismiss={tagAssist.dismissCorrection}
+                  className="mt-1.5"
+                />
+              )}
+            </div>
 
             <button
               type="button"

@@ -15,6 +15,7 @@ import {
 } from './components/Modals';
 import { MyDaySuggestionsDrawer } from './components/MyDaySuggestionsDrawer';
 import { ActiveView, Sidebar } from './components/Sidebar';
+import { TagsView } from './components/TagsView';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
@@ -773,7 +774,6 @@ export function App() {
             lists={db.lists}
             groups={db.groups}
             tasks={db.tasks}
-            onTagClick={(tag) => handleSearchChange(tag)}
             trashCount={(db.trash || []).length}
             pendingAgentCount={pendingAgentCount}
             settings={db.settings}
@@ -877,6 +877,15 @@ export function App() {
             onUpdatePrefs={(patch) => store.updateSmartListPrefs('calendar', patch)}
             miniMode={miniMode}
           />
+        ) : activeView.type === 'tags' ? (
+          <TagsView
+            tags={allTags}
+            tasks={db.tasks}
+            lists={db.lists}
+            darkMode={db.settings.darkMode}
+            accentColor={activeAccent}
+            onTagClick={(tag) => handleSearchChange(tag)}
+          />
         ) : (
           <MainWorkspace
             activeView={activeView}
@@ -893,6 +902,8 @@ export function App() {
             onToggleMiniMode={handleToggleMiniMode}
             addInputRef={addInputRef}
             onSelectTask={handleSelectTaskWithModifiers}
+            onTagClick={(tag) => handleSearchChange(tag)}
+            allTags={allTags}
             onVisibleOrderChange={setVisibleOrderIds}
             onSelectAllTasks={(ids) => {
               setVisibleOrderIds(ids);
@@ -909,7 +920,6 @@ export function App() {
             onBulkMoveToList={store.bulkMoveToList}
             onBulkDelete={handleBulkDeleteWithConfirm}
             onNotify={showAppToast}
-            onTagClick={(tag) => handleSearchChange(tag)}
             onAddTask={(params) => store.addTask(params)}
             onCreateTaskFromFiles={async (files, params) => {
               if (!files.length) return;

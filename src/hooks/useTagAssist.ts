@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { extractTags, tagDistance, TagSummary } from '../utils/tags';
+
+export interface TagToken {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface TagCorrection {
+  original: string;
+  suggestion: string;
+}
+
+/** Finds the `#token` right before the caret, if any. */
+function getTagToken(value: string, caret: number): TagToken | null {
+  const before = value.slice(0, caret);
+  const hash = before.lastIndexOf('#');
+  if (hash < 0) return null;
+  const between = value.slice(hash + 1, caret);
+  if (!between || /[\s#]/.test(between)) return null;
+  if (hash > 0 && !/\s/.test(value[hash - 1])) return null;
+  return { start: hash, end: caret, text: value.slice(hash, caret) };
+}
+
+/**
+ * Tag helpers for a title input: `#` autocomplete (↑↓ / Enter / Tab) and a
+ * typo suggestion bubble for hashtags that are close to an existing tag.
+ */
+export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(options: {
+  value: string;
+  tags: TagSummary[];
+  onChange: (next: string) => void;
+  inputRef: React.RefObject<T | null>;
+}) {
+  const { value, tags, onChange, inputRef } = options;
+  const [token, setToken] = useState<TagToken | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [correction, setCorrection] = useState<TagCorrection | null>(null);
+  const dismissed = useRef<Set<string>>(new Set());
+
+  const items = useMemo(() => {
+    if (!token) return [];
+    const query = token.text.replace(/^#/, '').toLowerCase();
+    const list = query ? tags.filter((t) => t.tag.toLowerCase().includes(query)) : tags;
+    return list.filter((t) => t.tag.toLowerCase() !== token.text.toLowerCase()).slice(0, 6);
+  }, [token, tags]);
+
+  const syncToken = useCallback(() => {
+    const el = inputRef.current;
+    if (!el || document.activeElement !== el) {
+      setToken(null);
+      return;
+    }
+    const caret = el.selectionStart ?? el.value.length;
+    setToken(getTagToken(el.value, caret));
+    setActiveIndex(0);
+  }, [inputRef]);
+
+  const close = useCallback(() => setToken(null), []);
+
+  const applyTag = useCallback(
+    (tag: string) => {
+      if (!token) return;
+      const nextValue = value.slice(0, token.start) + tag + value.slice(token.end);
+      onChange(nextValue);
+      setToken(null);
+      const caret = token.start + tag.length;
+      window.setTimeout(() => {
+        const target = inputRef.current;
+        if (!target) return;
+        target.focus();
+        try {
+          target.setSelectionRange(caret, caret);
+        } catch {
+          // ignore
+        }
+      }, 0);
+    },
+    [token, value, onChange, inputRef]
+  );
+
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (!token || items.length === 0) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((i) => (i + 1) % items.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((i) => (i - 1 + items.length) % items.length);
+      } else if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        applyTag(items[activeIndex].tag);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setToken(null);
+      }
+    },
+    [token, items, activeIndex, applyTag]
+  );
+
+  // Idle typo check: unknown hashtag close to a known one → suggestion bubble.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const known = new Map(tags.map((t) => [t.tag.toLowerCase(), t.tag]));
+      const unknowns = extractTags(value).filter(
+        (t) => !known.has(t.toLowerCase()) && !dismissed.current.has(t.toLowerCase())
+      );
+      let best: { correction: TagCorrection; distance: number } | null = null;
+      for (const tag of unknowns) {
+        for (const knownTag of tags) {
+          if (knownTag.tag.toLowerCase() === tag.toLowerCase()) continue;
+          const distance = tagDistance(tag.toLowerCase(), knownTag.tag.toLowerCase());
+          const threshold = Math.max(1, Math.floor(tag.length / 3));
+          if (distance <= threshold && (!best || distance < best.distance)) {
+            best = { correction: { original: tag, suggestion: knownTag.tag }, distance };
+          }
+        }
+      }
+      setCorrection(best ? best.correction : null);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [value, tags]);
+
+  const applyCorrection = useCallback(() => {
+    if (!correction) return;
+    const escaped = correction.original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, 'gi');
+    onChange(value.replace(re, (_match, prefix: string) => `${prefix}${correction.suggestion}`));
+    setCorrection(null);
+  }, [correction, value, onChange]);
+
+  const dismissCorrection = useCallback(() => {
+    if (correction) dismissed.current.add(correction.original.toLowerCase());
+    setCorrection(null);
+  }, [correction]);
+
+  return {
+    token,
+    items,
+    activeIndex,
+    syncToken,
+    close,
+    onKeyDown,
+    applyTag,
+    correction,
+    applyCorrection,
+    dismissCorrection,
+  };
+}
