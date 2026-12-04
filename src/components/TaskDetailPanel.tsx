@@ -4,6 +4,7 @@ import {
   Bell,
   Bot,
   Calendar,
+  CalendarClock,
   Check,
   Download,
   ExternalLink,
@@ -35,6 +36,8 @@ import {
   TodoTask,
 } from '../types/todo';
 import { AgentActionCards } from './AgentActionCards';
+import { DatePickerPopover } from './DatePickerPopover';
+import { DueDateOptions } from './DueDateOptions';
 import { stripMarkdownToPlainText } from '../utils/text';
 import {
   extractUrls,
@@ -126,6 +129,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [aiMenuUp, setAiMenuUp] = useState(false);
   const [aiExpanded, setAiExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
+  const [datePickerKind, setDatePickerKind] = useState<{
+    kind: 'due' | 'reminder';
+    anchor: { x: number; y: number };
+  } | null>(null);
   const [stepMenuId, setStepMenuId] = useState<string | null>(null);
   const [customInterval, setCustomInterval] = useState<number>(2);
   const [customUnit, setCustomUnit] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
@@ -452,6 +459,36 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         </button>
       </div>
 
+      {datePickerKind && (
+        <DatePickerPopover
+          anchor={datePickerKind.anchor}
+          initialDate={
+            datePickerKind.kind === 'due'
+              ? task.dueDate
+              : task.reminderDateTime
+              ? task.reminderDateTime.slice(0, 10)
+              : null
+          }
+          initialTime={
+            datePickerKind.kind === 'reminder' && task.reminderDateTime
+              ? task.reminderDateTime.slice(11, 16)
+              : '09:00'
+          }
+          withTime={datePickerKind.kind === 'reminder'}
+          accentColor={accentColor}
+          darkMode={darkMode}
+          onCancel={() => setDatePickerKind(null)}
+          onSave={(date, time) => {
+            if (datePickerKind.kind === 'due') {
+              onUpdateTask({ dueDate: date });
+            } else if (date) {
+              onUpdateTask({ reminderDateTime: `${date}T${time || '09:00'}` });
+            }
+            setDatePickerKind(null);
+          }}
+        />
+      )}
+
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1 space-y-2.5">
         {/* Title & Steps Card */}
@@ -712,20 +749,19 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   <span>下周</span>
                   <span className="text-[#8a8886]">09:00</span>
                 </button>
-                <div className="px-3 py-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[#8a8886]">自定义时间</span>
-                  <input
-                    type="datetime-local"
-                    value={task.reminderDateTime || ''}
-                    onChange={(e) => {
-                      onUpdateTask({ reminderDateTime: e.target.value || null });
-                      setOpenMenu(null);
-                    }}
-                    className={`px-2 py-1 rounded border text-[12px] ${
-                      darkMode ? 'bg-[#323130] border-[#605e5c]' : 'bg-white border-[#c8c6c4]'
-                    }`}
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    setOpenMenu(null);
+                    setDatePickerKind({ kind: 'reminder', anchor: { x: e.clientX, y: e.clientY } });
+                  }}
+                  className={rowBtnCls}
+                >
+                  <span className="flex items-center gap-3">
+                    <CalendarClock className="w-4 h-4" />
+                    <span>选择日期和时间</span>
+                  </span>
+                </button>
               </div>
             )}
           </div>
@@ -765,57 +801,21 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'due' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
+                className={`p-1.5 border-t animate-fade-scale ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateTask({ dueDate: getTodayStr() });
+                <DueDateOptions
+                  darkMode={darkMode}
+                  onPick={(date) => {
+                    onUpdateTask({ dueDate: date });
                     setOpenMenu(null);
                   }}
-                  className={rowBtnCls}
-                >
-                  <span>今天</span>
-                  <span className="text-[#8a8886]">{getTodayStr()}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateTask({ dueDate: getTomorrowStr() });
+                  onOpenCalendar={(e) => {
                     setOpenMenu(null);
+                    setDatePickerKind({ kind: 'due', anchor: { x: e.clientX, y: e.clientY } });
                   }}
-                  className={rowBtnCls}
-                >
-                  <span>明天</span>
-                  <span className="text-[#8a8886]">{getTomorrowStr()}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateTask({ dueDate: getNextWeekMondayStr() });
-                    setOpenMenu(null);
-                  }}
-                  className={rowBtnCls}
-                >
-                  <span>下周一</span>
-                  <span className="text-[#8a8886]">{getNextWeekMondayStr()}</span>
-                </button>
-                <div className="px-3 py-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[#8a8886]">选择日期</span>
-                  <input
-                    type="date"
-                    value={task.dueDate || ''}
-                    onChange={(e) => {
-                      onUpdateTask({ dueDate: e.target.value || null });
-                      setOpenMenu(null);
-                    }}
-                    className={`px-2 py-1 rounded border text-[12px] ${
-                      darkMode ? 'bg-[#323130] border-[#605e5c]' : 'bg-white border-[#c8c6c4]'
-                    }`}
-                  />
-                </div>
+                />
               </div>
             )}
           </div>
@@ -926,7 +926,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           >
             <span className="flex items-center gap-3">
               <Tag className="w-4 h-4 text-[#8a8886]" />
-              {task.categories.length > 0 ? '已选类别' : '选择类别'}
+              {task.categories.length > 0 ? '已选标签' : '选择标签'}
             </span>
             <div className="flex items-center gap-1">
               {task.categories.map((cat) => (
@@ -1017,7 +1017,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 ? '正在保存到本地...'
                 : isFileDragOver
                 ? '松开鼠标即可上传附件到此任务'
-                : '添加文件（支持点击或拖拽文件到此处）'}
+                : '添加文件'}
             </span>
           </button>
           {uploadNotice && (

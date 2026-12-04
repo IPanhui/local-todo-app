@@ -533,7 +533,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className="flex items-center gap-2.5">
               <Tag className="w-4 h-4 text-[#8a8886]" />
-              <span>选择类别</span>
+              <span>选择标签</span>
             </span>
             <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
           </button>

@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   Bell,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ChevronRight,
   ClipboardCopy,
@@ -59,6 +60,7 @@ import {
 import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
 import { DatePickerPopover } from './DatePickerPopover';
+import { DueDateOptions } from './DueDateOptions';
 import { TaskRow } from './TaskRow';
 import { Virtuoso } from 'react-virtuoso';
 
@@ -194,6 +196,10 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkDueOpen, setBulkDueOpen] = useState(false);
   const [bulkDateAnchor, setBulkDateAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [draftDatePicker, setDraftDatePicker] = useState<{
+    kind: 'due' | 'reminder';
+    anchor: { x: number; y: number };
+  } | null>(null);
 
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -1779,6 +1785,32 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         />
       )}
 
+      {draftDatePicker && (
+        <DatePickerPopover
+          anchor={draftDatePicker.anchor}
+          initialDate={
+            draftDatePicker.kind === 'due'
+              ? draftDueDate
+              : draftReminder
+              ? draftReminder.slice(0, 10)
+              : null
+          }
+          initialTime={draftReminder ? draftReminder.slice(11, 16) : '09:00'}
+          withTime={draftDatePicker.kind === 'reminder'}
+          accentColor={accentColor}
+          darkMode={darkMode}
+          onCancel={() => setDraftDatePicker(null)}
+          onSave={(date, time) => {
+            if (draftDatePicker.kind === 'due') {
+              setDraftDueDate(date);
+            } else if (date) {
+              setDraftReminder(`${date}T${time || '09:00'}`);
+            }
+            setDraftDatePicker(null);
+          }}
+        />
+      )}
+
       {/* Scrollable Task List Area (single virtualized list for every view) */}
       <div ref={listScrollRef} className="flex-1 min-h-0 relative">
         <Virtuoso
@@ -1958,21 +1990,23 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   </button>
                   {draftPopover === 'reminder' && (
                     <div
-                      className={`absolute right-0 bottom-9 z-40 w-56 rounded shadow-lg border p-2 space-y-1.5 animate-popover-up ${
+                      className={`absolute right-0 bottom-9 z-40 w-56 rounded shadow-lg border p-1.5 animate-popover-up ${
                         darkMode
                           ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                           : 'bg-white border-[#edebe9] text-[#323130]'
                       }`}
                     >
-                      <input
-                        type="datetime-local"
-                        value={draftReminder || ''}
-                        onChange={(e) => {
-                          setDraftReminder(e.target.value || null);
+                      <button
+                        type="button"
+                        onClick={(e) => {
                           setDraftPopover(null);
+                          setDraftDatePicker({ kind: 'reminder', anchor: { x: e.clientX, y: e.clientY } });
                         }}
-                        className="w-full px-2 py-1 rounded border text-[12px]"
-                      />
+                        className="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded text-[13px] hover:bg-black/8 cursor-pointer"
+                      >
+                        <CalendarClock className="w-4 h-4" />
+                        <span>选择日期和时间</span>
+                      </button>
                       {draftReminder && (
                         <button
                           type="button"
@@ -1980,7 +2014,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                             setDraftReminder(null);
                             setDraftPopover(null);
                           }}
-                          className="w-full text-left px-2 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                          className="w-full text-left px-2.5 py-1 rounded text-[12px] text-[#d13438] hover:bg-black/8 cursor-pointer"
                         >
                           清除提醒
                         </button>
@@ -2011,50 +2045,22 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   </button>
                   {draftPopover === 'due' && (
                     <div
-                      className={`absolute right-0 bottom-9 z-40 w-48 rounded shadow-lg border p-1.5 space-y-1 animate-popover-up ${
+                      className={`absolute right-0 bottom-9 z-40 w-52 rounded shadow-lg border p-1.5 animate-popover-up ${
                         darkMode
                           ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                           : 'bg-white border-[#edebe9] text-[#323130]'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftDueDate(today);
+                      <DueDateOptions
+                        darkMode={darkMode}
+                        onPick={(date) => {
+                          setDraftDueDate(date);
                           setDraftPopover(null);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
-                      >
-                        今天
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftDueDate(tomorrow);
+                        onOpenCalendar={(e) => {
                           setDraftPopover(null);
+                          setDraftDatePicker({ kind: 'due', anchor: { x: e.clientX, y: e.clientY } });
                         }}
-                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
-                      >
-                        明天
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftDueDate(getNextWeekMondayStr());
-                          setDraftPopover(null);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded hover:bg-black/8 cursor-pointer"
-                      >
-                        下周一
-                      </button>
-                      <input
-                        type="date"
-                        value={draftDueDate || ''}
-                        onChange={(e) => {
-                          setDraftDueDate(e.target.value || null);
-                          setDraftPopover(null);
-                        }}
-                        className="w-full px-2 py-1 rounded border text-[12px]"
                       />
                       {draftDueDate && (
                         <button
@@ -2063,7 +2069,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                             setDraftDueDate(null);
                             setDraftPopover(null);
                           }}
-                          className="w-full text-left px-2.5 py-1 text-[#d13438] hover:bg-black/8 cursor-pointer"
+                          className="w-full text-left px-3 py-1.5 rounded text-[12px] text-[#d13438] hover:bg-black/8 cursor-pointer"
                         >
                           清除截止日期
                         </button>

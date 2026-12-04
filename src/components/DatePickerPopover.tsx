@@ -5,10 +5,12 @@ import { getTodayStr } from '../utils/helpers';
 interface DatePickerPopoverProps {
   anchor: { x: number; y: number };
   initialDate: string | null;
+  initialTime?: string | null;
+  withTime?: boolean;
   accentColor: string;
   darkMode: boolean;
   onCancel: () => void;
-  onSave: (date: string | null) => void;
+  onSave: (date: string | null, time?: string) => void;
 }
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -28,6 +30,8 @@ function parseKey(value: string | null): { y: number; m: number; d: number } | n
 export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
   anchor,
   initialDate,
+  initialTime,
+  withTime = false,
   accentColor,
   darkMode,
   onCancel,
@@ -38,6 +42,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
   const [viewYear, setViewYear] = useState(initial?.y ?? today.y);
   const [viewMonth, setViewMonth] = useState(initial?.m ?? today.m);
   const [selected, setSelected] = useState<{ y: number; m: number; d: number } | null>(initial);
+  const [time, setTime] = useState<string>(initialTime || '09:00');
 
   const left = Math.min(Math.max(anchor.x - PANEL_WIDTH / 2, 8), window.innerWidth - PANEL_WIDTH - 8);
   const top = Math.min(Math.max(anchor.y - 40, 8), window.innerHeight - 390);
@@ -158,6 +163,24 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
           })}
         </div>
 
+        {withTime && (
+          <div className="flex items-center justify-between gap-2 mt-2 px-1">
+            <span className={`text-[12px] ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}>
+              时间
+            </span>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value || '09:00')}
+              className={`px-2 py-1 rounded border text-[12px] ${
+                darkMode
+                  ? 'bg-[#201f1e] border-[#484644] text-white'
+                  : 'bg-white border-[#c8c6c4] text-[#323130]'
+              }`}
+            />
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-2 mt-3">
           <button
             type="button"
@@ -171,7 +194,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
           <button
             type="button"
             onClick={() =>
-              onSave(selected ? toKey(selected.y, selected.m, selected.d) : null)
+              onSave(selected ? toKey(selected.y, selected.m, selected.d) : null, withTime ? time : undefined)
             }
             className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer transition-all duration-150 ease-out hover:brightness-110 active:scale-95"
             style={{ backgroundColor: accentColor }}
