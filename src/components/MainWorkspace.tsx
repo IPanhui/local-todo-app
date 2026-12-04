@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -82,6 +82,7 @@ interface MainWorkspaceProps {
   onBulkSetDueDate: (ids: string[], dueDate: string | null) => void;
   onBulkMoveToList: (ids: string[], listId: string) => void;
   onBulkDelete: (ids: string[]) => void;
+  onNotify?: (message: string) => void;
   onTagClick: (tag: string) => void;
   onAddTask: (params: {
     title: string;
@@ -158,6 +159,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onBulkSetDueDate,
   onBulkMoveToList,
   onBulkDelete,
+  onNotify,
   onTagClick,
   onAddTask,
   onCreateTaskFromFiles,
@@ -1060,6 +1062,52 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     selectedTaskIds,
   ]);
 
+  // FLIP: smoothly animate rows when the list order changes (e.g. after a bulk due-date change).
+  const listScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const rowRectsRef = React.useRef(new Map<string, DOMRect>());
+  const rowsSignatureRef = React.useRef('');
+
+  useLayoutEffect(() => {
+    const container = listScrollRef.current;
+    if (!container) return;
+    const signature = flatRows.map((row) => row.key).join('|');
+    const prevRects = rowRectsRef.current;
+    const elements = Array.from(
+      container.querySelectorAll<HTMLElement>('.task-row[data-task-id]')
+    );
+    const nextRects = new Map<string, DOMRect>();
+    for (const el of elements) {
+      const id = el.dataset.taskId;
+      if (id) nextRects.set(id, el.getBoundingClientRect());
+    }
+    if (signature !== rowsSignatureRef.current && prevRects.size > 0) {
+      for (const el of elements) {
+        const id = el.dataset.taskId;
+        if (!id) continue;
+        const prev = prevRects.get(id);
+        const next = nextRects.get(id);
+        if (!prev || !next) continue;
+        const dy = prev.top - next.top;
+        if (Math.abs(dy) < 2) continue;
+        el.style.transition = 'none';
+        el.style.transform = `translateY(${dy}px)`;
+        el.style.zIndex = '1';
+        void el.offsetHeight;
+        window.requestAnimationFrame(() => {
+          el.style.transition = 'transform 260ms cubic-bezier(0.22,1,0.36,1)';
+          el.style.transform = 'translateY(0)';
+          window.setTimeout(() => {
+            el.style.transition = '';
+            el.style.transform = '';
+            el.style.zIndex = '';
+          }, 320);
+        });
+      }
+    }
+    rowRectsRef.current = nextRects;
+    rowsSignatureRef.current = signature;
+  }, [flatRows]);
+
   const renderFlatRow = (row: FlatRow) => {
     if (row.kind === 'task') {
       return <div className="px-10 py-[1px]">{renderTaskRowNoAnim(row.task)}</div>;
@@ -1069,7 +1117,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     }
     return <div className="px-10">{row.node}</div>;
   };
-
   const hasCustomBg = Boolean(activePrefs.customBgUrl);
   const canDropFilesToCreateTask = Boolean(
     onCreateTaskFromFiles && activeView.type !== 'trash'
@@ -1572,6 +1619,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   type="button"
                   onClick={() => {
                     onBulkComplete(selectedTaskIds, true);
+                    onNotify?.(`已完成 ${selectedTaskIds.length} 项任务`);
                     onClearSelection();
                   }}
                   className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer"
@@ -1582,6 +1630,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   type="button"
                   onClick={() => {
                     onBulkMyDay(selectedTaskIds, true);
+                    onNotify?.(`已将 ${selectedTaskIds.length} 项任务加入我的一天`);
                     onClearSelection();
                   }}
                   className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer"
@@ -1612,6 +1661,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                           type="button"
                           onClick={() => {
                             onBulkSetDueDate(selectedTaskIds, opt.date);
+                            onNotify?.(`已将 ${selectedTaskIds.length} 项任务设为${opt.label}`);
                             setBulkDueOpen(false);
                             onClearSelection();
                           }}
@@ -1658,6 +1708,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                           type="button"
                           onClick={() => {
                             onBulkMoveToList(selectedTaskIds, l.id);
+                            onNotify?.(`已移动 ${selectedTaskIds.length} 项任务到「${l.displayName}」`);
                             setBulkMoveOpen(false);
                             onClearSelection();
                           }}
@@ -1705,6 +1756,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             setBulkDateAnchor(null);
             if (date) {
               onBulkSetDueDate(selectedTaskIds, date);
+              onNotify?.(`已将 ${selectedTaskIds.length} 项任务设为 ${date.slice(5).replace('-', '月')}日`);
             }
             onClearSelection();
           }}
@@ -1712,7 +1764,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       )}
 
       {/* Scrollable Task List Area (single virtualized list for every view) */}
-      <div className="flex-1 min-h-0 relative">
+      <div ref={listScrollRef} className="flex-1 min-h-0 relative">
         <Virtuoso
           style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
           data={flatRows}

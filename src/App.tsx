@@ -884,6 +884,7 @@ export function App() {
             onBulkSetDueDate={store.bulkSetDueDate}
             onBulkMoveToList={store.bulkMoveToList}
             onBulkDelete={handleBulkDeleteWithConfirm}
+            onNotify={showAppToast}
             onTagClick={(tag) => handleSearchChange(tag)}
             onAddTask={(params) => store.addTask(params)}
             onCreateTaskFromFiles={async (files, params) => {

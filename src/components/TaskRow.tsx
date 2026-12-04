@@ -113,6 +113,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   return (
     <div
       draggable
+      data-task-id={task.id}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
