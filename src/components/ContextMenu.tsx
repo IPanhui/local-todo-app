@@ -67,6 +67,8 @@ interface ContextMenuProps {
   lists: TodoList[];
   groups: ListGroup[];
   onClose: () => void;
+  /** When >1, the task actions below apply to the whole multi-selection. */
+  bulkCount?: number;
   // Task actions
   onToggleMyDay: (taskId: string) => void;
   onToggleImportant: (taskId: string) => void;
@@ -113,6 +115,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   lists,
   groups,
   onClose,
+  bulkCount,
   onToggleMyDay,
   onToggleImportant,
   onToggleComplete,
@@ -261,6 +264,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           e.stopPropagation();
         }}
       >
+        {bulkCount && bulkCount > 1 ? (
+          <div
+            className={`px-3 py-1.5 text-[11px] font-medium ${
+              darkMode ? 'text-[#a19f9d]' : 'text-[#8a8886]'
+            }`}
+          >
+            将应用到 {bulkCount} 项任务
+          </div>
+        ) : null}
         {/* 1. My Day */}
         <button
           type="button"

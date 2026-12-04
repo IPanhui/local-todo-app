@@ -191,6 +191,13 @@ export function App() {
         }
       : null;
 
+  // When several tasks are selected, task context-menu actions apply to the whole selection.
+  const ctxTargetIds = (taskId: string): string[] =>
+    selectedTaskIds.length > 1 && selectedTaskIds.includes(taskId) ? selectedTaskIds : [taskId];
+  const findTaskById = (taskId: string) => db.tasks.find((t) => t.id === taskId);
+  const ctxBulkCount =
+    liveContextMenu?.kind === 'task' ? ctxTargetIds(liveContextMenu.task.id).length : 1;
+
   // Handle search navigation
   const handleSearchChange = (q: string) => {
     setSearchQuery(q);
@@ -1196,23 +1203,72 @@ export function App() {
         lists={db.lists}
         groups={db.groups}
         onClose={() => setContextMenu(null)}
-        onToggleMyDay={store.toggleTaskMyDay}
-        onToggleImportant={store.toggleTaskImportant}
-        onToggleComplete={store.toggleTaskComplete}
-        onSetDueDate={(id, date) => store.updateTask(id, { dueDate: date })}
-        onSetReminder={(id, rem) => store.updateTask(id, { reminderDateTime: rem })}
-        onSetRecurrence={(id, rec) => store.updateTask(id, { recurrence: rec })}
-        onToggleCategory={store.toggleTaskCategory}
-        onMoveTask={store.moveTaskToList}
-        onCopyTaskToList={(id, listId) => store.duplicateTask(id, listId)}
-        onDuplicateTask={(id) => store.duplicateTask(id)}
+        bulkCount={ctxBulkCount}
+        onToggleMyDay={(id) => {
+          const ids = ctxTargetIds(id);
+          if (ids.length === 1) {
+            store.toggleTaskMyDay(id);
+            return;
+          }
+          store.bulkToggleMyDay(ids, findTaskById(id)?.myDayDate !== getTodayStr());
+        }}
+        onToggleImportant={(id) => {
+          const ids = ctxTargetIds(id);
+          if (ids.length === 1) {
+            store.toggleTaskImportant(id);
+            return;
+          }
+          store.bulkToggleImportant(ids, findTaskById(id)?.importance !== 'high');
+        }}
+        onToggleComplete={(id) => {
+          const ids = ctxTargetIds(id);
+          if (ids.length === 1) {
+            store.toggleTaskComplete(id);
+            return;
+          }
+          store.bulkToggleComplete(ids, findTaskById(id)?.status !== 'completed');
+        }}
+        onSetDueDate={(id, date) => {
+          const ids = ctxTargetIds(id);
+          if (ids.length === 1) {
+            store.updateTask(id, { dueDate: date });
+            return;
+          }
+          store.bulkSetDueDate(ids, date);
+        }}
+        onSetReminder={(id, rem) => {
+          ctxTargetIds(id).forEach((x) => store.updateTask(x, { reminderDateTime: rem }));
+        }}
+        onSetRecurrence={(id, rec) => {
+          ctxTargetIds(id).forEach((x) => store.updateTask(x, { recurrence: rec }));
+        }}
+        onToggleCategory={(id, color) => {
+          ctxTargetIds(id).forEach((x) => store.toggleTaskCategory(x, color));
+        }}
+        onMoveTask={(id, listId) => {
+          const ids = ctxTargetIds(id);
+          if (ids.length === 1) {
+            store.moveTaskToList(id, listId);
+            return;
+          }
+          store.bulkMoveToList(ids, listId);
+        }}
+        onCopyTaskToList={(id, listId) => {
+          ctxTargetIds(id).forEach((x) => store.duplicateTask(x, listId));
+        }}
+        onDuplicateTask={(id) => {
+          ctxTargetIds(id).forEach((x) => store.duplicateTask(x));
+        }}
         onOpenTaskList={(listId, taskId) => {
           handleSelectView({ type: 'list', id: listId });
           setSelectedTaskId(taskId);
         }}
         onCopyTaskText={(task) => {
-          const text = task.body.trim() ? `${task.title}\n${task.body.trim()}` : task.title;
-          navigator.clipboard?.writeText(text).catch(() => {});
+          const texts = ctxTargetIds(task.id)
+            .map((id) => findTaskById(id))
+            .filter((t): t is NonNullable<typeof t> => Boolean(t))
+            .map((t) => (t.body.trim() ? `${t.title}\n${t.body.trim()}` : t.title));
+          navigator.clipboard?.writeText(texts.join('\n\n')).catch(() => {});
         }}
         onAiTaskAction={
           aiEnabled
