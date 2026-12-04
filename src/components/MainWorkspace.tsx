@@ -1529,7 +1529,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       {selectedTaskIds.length > 0 && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`mx-6 mt-2 px-4 py-2 rounded-[4px] border shadow-sm flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0 animate-fade-scale ${
+          className={`relative z-30 mx-6 mt-2 px-4 py-2 rounded-[4px] border shadow-sm flex flex-wrap items-center justify-between gap-2 text-[12px] shrink-0 animate-fade-scale ${
             darkMode
               ? 'bg-[#292827] border-[#78a5f2]/50 text-[#f3f2f1]'
               : 'bg-[#eff6fc] border-[#2564cf]/40 text-[#323130]'
