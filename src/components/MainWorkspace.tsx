@@ -442,6 +442,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const plannedSections = useMemo(() => {
     if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
     const endOfWeek = addDaysStr(today, 7 - (new Date().getDay() || 7));
+    const endOfNextWeek = addDaysStr(endOfWeek, 7);
     const plannedPool = activePrefs.showCompleted ? [...incomplete, ...completed] : incomplete;
 
     const overdue = plannedPool.filter((t) => t.dueDate! < today);
@@ -450,7 +451,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     const laterThisWeek = plannedPool.filter(
       (t) => t.dueDate! > tomorrow && t.dueDate! <= endOfWeek
     );
-    const later = plannedPool.filter((t) => t.dueDate! > endOfWeek);
+    // Next week (up to the end of next week) is its own section; 更晚 only starts after that.
+    const nextWeek = plannedPool.filter(
+      (t) => t.dueDate! > endOfWeek && t.dueDate! <= endOfNextWeek
+    );
+    const later = plannedPool.filter((t) => t.dueDate! > endOfNextWeek);
 
     return [
       {
@@ -462,6 +467,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       { key: 'today', title: '今天', items: dueToday },
       { key: 'tomorrow', title: '明天', items: dueTomorrow },
       { key: 'week', title: '本周晚些时候', items: laterThisWeek },
+      { key: 'nextWeek', title: '下周', items: nextWeek },
       { key: 'later', title: '更晚', items: later },
     ].filter((sec) => sec.items.length > 0);
   }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
