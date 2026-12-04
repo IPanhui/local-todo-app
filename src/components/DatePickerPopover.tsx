@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { getTodayStr } from '../utils/helpers';
 
@@ -95,7 +96,9 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
     setViewYear(y);
   };
 
-  return (
+  // Portal to <body>: ancestors of the task detail panel use `transform`, which would otherwise
+  // turn `position: fixed` into a panel-relative box and clip it.
+  return createPortal(
     <div className="fixed inset-0 z-[80]" onClick={onCancel}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -203,6 +206,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
