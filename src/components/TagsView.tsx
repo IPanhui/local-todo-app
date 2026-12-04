@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useRef, useMemo, useState } from 'react';
 import { Search, Tag } from 'lucide-react';
 import { TodoList, TodoTask } from '../types/todo';
 import { extractTags, TagSummary } from '../utils/tags';
@@ -44,6 +44,20 @@ export const TagsView: React.FC<TagsViewProps> = ({
     top: number;
     width: number;
   } | null>(null);
+  const hideTimer = useRef<number | null>(null);
+
+  const clearHideTimer = () => {
+    if (hideTimer.current) {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  };
+
+  // Small delay so the mouse can travel from the card onto the preview panel.
+  const scheduleHide = () => {
+    clearHideTimer();
+    hideTimer.current = window.setTimeout(() => setPreview(null), 260);
+  };
 
   const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
 
@@ -72,9 +86,10 @@ export const TagsView: React.FC<TagsViewProps> = ({
   }`;
 
   const showPreview = (tag: string, el: HTMLElement) => {
+    clearHideTimer();
     const rect = el.getBoundingClientRect();
-    const width = 320;
-    const panelHeight = 300;
+    const width = 400;
+    const panelHeight = 440;
     const left =
       rect.right + 12 + width <= window.innerWidth
         ? rect.right + 12
@@ -148,7 +163,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
                     onTagClick(tag);
                   }}
                   onMouseEnter={(e) => showPreview(tag, e.currentTarget)}
-                  onMouseLeave={() => setPreview(null)}
+                  onMouseLeave={scheduleHide}
                   onFocus={(e) => showPreview(tag, e.currentTarget)}
                   onBlur={() => setPreview(null)}
                   title={`查看 ${tag} 下的所有任务`}
@@ -202,23 +217,36 @@ export const TagsView: React.FC<TagsViewProps> = ({
       {/* Hover preview: more tasks for the hovered tag */}
       {preview && (
         <div
-          className={`fixed z-[70] rounded-lg border shadow-2xl p-2 pointer-events-none animate-fade-scale ${
+          className={`fixed z-[70] rounded-lg border shadow-2xl p-2.5 animate-preview-in ${
             darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-white border-[#e1dfdd]'
           }`}
           style={{ left: preview.left, top: preview.top, width: preview.width }}
+          onMouseEnter={clearHideTimer}
+          onMouseLeave={scheduleHide}
         >
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
             <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[12px] font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[12.5px] font-semibold"
               style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
             >
               {preview.tag}
             </span>
-            <span className="text-[11px] text-[#8a8886]">
-              预览 {previewTasks.length} 条 · 点击查看全部
+            <span className="flex items-center gap-1.5 text-[11px] text-[#8a8886]">
+              预览 {previewTasks.length} 条 ·
+              <button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  onTagClick(preview.tag);
+                }}
+                className="cursor-pointer hover:underline"
+                style={{ color: accentColor }}
+              >
+                查看全部
+              </button>
             </span>
           </div>
-          <div className="max-h-[280px] overflow-y-auto space-y-0.5">
+          <div className="max-h-[380px] overflow-y-auto space-y-0.5">
             {previewTasks.map((task) => {
               const due = formatDueDateLabel(task.dueDate);
               const list = listMap.get(task.listId);

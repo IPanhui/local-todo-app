@@ -231,6 +231,22 @@
   transform-origin: top left;
 }
 
+@keyframes previewIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-preview-in {
+  animation: previewIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
 @keyframes ringPop {
   0% {
     box-shadow: 0 0 0 0 rgba(37, 100, 207, 0.36);

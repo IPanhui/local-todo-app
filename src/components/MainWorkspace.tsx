@@ -1836,7 +1836,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         <div className="px-10 pt-2 pb-5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <form
             onSubmit={handleAddSubmit}
-            className={`rounded-[4px] border shadow-sm transition-colors ${
+            className={`rounded-[4px] border origin-bottom transition-[transform,box-shadow,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              inputFocused
+                ? 'relative z-20 -translate-y-1 scale-[1.015] shadow-lg'
+                : 'translate-y-0 scale-100 shadow-sm'
+            } ${
               darkMode
                 ? 'bg-[#252423] border-[#3b3a39]'
                 : 'bg-white border-[#edebe9]'
@@ -1914,7 +1918,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
               {/* Quick actions — only shown while composing a task (Microsoft To Do style) */}
               <div
-                className={`flex items-center gap-0.5 shrink-0 ${
+                className={`flex items-center gap-0.5 shrink-0 animate-fade-scale ${
                   inputFocused ||
                   newTitle.trim() ||
                   draftDueDate ||
