@@ -35,7 +35,8 @@ import {
   formatReminderLabel,
   getTodayStr,
 } from '../utils/helpers';
-import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
+import { LIST_THEMES } from '../utils/themes';
+import { extractTags } from '../utils/tags';
 
 interface CalendarViewProps {
   lists: TodoList[];
@@ -303,9 +304,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   const getTaskColor = (task: TodoTask): string => {
-    if (task.categories.length > 0) {
-      return CATEGORY_STYLES[task.categories[0]].dot;
-    }
     const srcList = listMap.get(task.listId);
     if (srcList) {
       return LIST_THEMES[srcList.themeId]?.swatchColor || accentColor;
@@ -1035,26 +1033,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <span>{recLabel}</span>
                     </span>
                   )}
-                  {hoveredTask.categories.map((cat) => {
-                    const cs = CATEGORY_STYLES[cat];
-                    if (!cs) return null;
-                    return (
-                      <span
-                        key={cat}
-                        style={{
-                          backgroundColor: darkMode ? cs.darkBg : cs.bg,
-                          color: darkMode ? cs.darkText : cs.text,
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium"
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: cs.dot }}
-                        />
-                        <span>{cs.label}</span>
-                      </span>
-                    );
-                  })}
+                  {extractTags(hoveredTask.title).map((tag) => (
+                    <span
+                      key={tag}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium ${
+                        darkMode ? 'bg-[#2564cf]/22 text-[#78a5f2]' : 'bg-[#2564cf]/10 text-[#2564cf]'
+                      }`}
+                    >
+                      <span>{tag}</span>
+                    </span>
+                  ))}
                 </div>
               )}
 

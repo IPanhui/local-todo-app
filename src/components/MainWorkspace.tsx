@@ -57,7 +57,7 @@ import {
   parseSmartDateFromTitle,
   toLocalDateStr,
 } from '../utils/helpers';
-import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
+import { LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
 import { DatePickerPopover } from './DatePickerPopover';
 import { DueDateOptions } from './DueDateOptions';
@@ -774,9 +774,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 </span>
               )}
               {task.recurrence && <span>重复：{recLabel}</span>}
-              {task.categories.map((cat) => (
-                <span key={cat}>#{CATEGORY_STYLES[cat].label}</span>
-              ))}
             </div>
           ) : null}
 

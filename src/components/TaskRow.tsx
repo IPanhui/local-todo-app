@@ -16,7 +16,6 @@ import {
   formatReminderLabel,
   getTodayStr,
 } from '../utils/helpers';
-import { CATEGORY_STYLES } from '../utils/themes';
 
 interface TaskRowProps {
   task: TodoTask;
@@ -264,23 +263,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
                 {task.attachments.length}
               </span>
             )}
-
-            {task.categories.map((cat) => {
-              const st = CATEGORY_STYLES[cat];
-              return (
-                <span
-                  key={cat}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[11px]"
-                  style={{
-                    backgroundColor: darkMode ? st.darkBg : st.bg,
-                    color: darkMode ? st.darkText : st.text,
-                  }}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: st.dot }} />
-                  {st.label}
-                </span>
-              );
-            })}
           </div>
         )}
       </div>

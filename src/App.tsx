@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
@@ -22,6 +22,7 @@ import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection, getTodayStr } from './utils/helpers';
+import { collectTags } from './utils/tags';
 import {
   buildMyDaySuggestionPrompt,
   parseAiSuggestionLines,
@@ -49,6 +50,7 @@ function readLastView(): ActiveView {
 export function App() {
   const store = useLocalTodoStore();
   const { db } = store;
+  const allTags = useMemo(() => collectTags(db.tasks), [db.tasks]);
 
   const [activeView, setActiveView] = useState<ActiveView>(readLastView);
   const [previousView, setPreviousView] = useState<ActiveView>({ type: 'smart', id: 'myDay' });
@@ -771,6 +773,7 @@ export function App() {
             lists={db.lists}
             groups={db.groups}
             tasks={db.tasks}
+            onTagClick={(tag) => handleSearchChange(tag)}
             trashCount={(db.trash || []).length}
             pendingAgentCount={pendingAgentCount}
             settings={db.settings}
@@ -1068,7 +1071,7 @@ export function App() {
                     step,
                   });
                 }}
-                onToggleCategory={(color) => store.toggleTaskCategory(activeDetailTask.id, color)}
+                allTags={allTags}
                 onAddAttachment={(att) => store.addAttachmentToTask(activeDetailTask.id, att)}
                 onApplyAttachmentUpload={(added, updatedExisting) =>
                   store.applyAttachmentUpload(activeDetailTask.id, added, updatedExisting)
@@ -1264,9 +1267,6 @@ export function App() {
         }}
         onSetRecurrence={(id, rec) => {
           ctxTargetIds(id).forEach((x) => store.updateTask(x, { recurrence: rec }));
-        }}
-        onToggleCategory={(id, color) => {
-          ctxTargetIds(id).forEach((x) => store.toggleTaskCategory(x, color));
         }}
         onMoveTask={(id, listId) => {
           const ids = ctxTargetIds(id);

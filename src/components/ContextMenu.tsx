@@ -29,7 +29,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  CategoryColor,
   ChecklistItem,
   ListGroup,
   RecurrencePattern,
@@ -42,7 +41,6 @@ import {
   getTodayStr,
   getTomorrowStr,
 } from '../utils/helpers';
-import { CATEGORY_STYLES } from '../utils/themes';
 
 export type ContextMenuState =
   | { kind: 'task'; x: number; y: number; task: TodoTask }
@@ -78,7 +76,6 @@ interface ContextMenuProps {
   onSetDueDate: (taskId: string, date: string | null) => void;
   onSetReminder: (taskId: string, reminderDateTime: string | null) => void;
   onSetRecurrence: (taskId: string, recurrence: RecurrencePattern | null) => void;
-  onToggleCategory: (taskId: string, color: CategoryColor) => void;
   onMoveTask: (taskId: string, listId: string) => void;
   onCopyTaskToList: (taskId: string, listId: string) => void;
   onDuplicateTask: (taskId: string) => void;
@@ -125,7 +122,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onSetDueDate,
   onSetReminder,
   onSetRecurrence,
-  onToggleCategory,
   onMoveTask,
   onCopyTaskToList,
   onDuplicateTask,
@@ -523,49 +519,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </div>
           )}
         </div>
-
-        {/* 7. Categories Submenu */}
-        <div className="relative" onMouseEnter={() => setOpenSub('category')}>
-          <button
-            type="button"
-            onClick={() => setOpenSub(openSub === 'category' ? null : 'category')}
-            className={subTriggerCls}
-          >
-            <span className="flex items-center gap-2.5">
-              <Tag className="w-4 h-4 text-[#8a8886]" />
-              <span>选择标签</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
-          </button>
-
-          {openSub === 'category' && (
-            <div className={subPanelCls}>
-              {(Object.keys(CATEGORY_STYLES) as CategoryColor[]).map((color) => {
-                const st = CATEGORY_STYLES[color];
-                const active = task.categories.includes(color);
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() => onToggleCategory(task.id, color)}
-                    className={`${itemCls} justify-between`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: st.dot }}
-                      />
-                      <span>{st.label}</span>
-                    </span>
-                    {active && <Check className="w-3.5 h-3.5 text-[#2564cf]" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className={dividerCls} />
 
         {/* 8. Open in Source List */}
         {taskList && (

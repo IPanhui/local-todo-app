@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Calendar,
@@ -13,10 +13,12 @@ import {
   Plus,
   Star,
   Sun,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { AppSettings, ListGroup, SmartListId, TodoList, TodoTask } from '../types/todo';
 import { getTodayStr } from '../utils/helpers';
+import { collectTags } from '../utils/tags';
 
 export type ActiveView =
   | { type: 'smart'; id: SmartListId }
@@ -48,6 +50,7 @@ interface SidebarProps {
   onDropTaskOnSmartList: (taskId: string, smartId: SmartListId) => void;
   onReorderLists: (draggedListId: string, targetListId: string) => void;
   onMoveListToGroup: (listId: string, groupId: string | null) => void;
+  onTagClick?: (tag: string) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -71,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onListContextMenu,
   onDropTaskOnList,
   onDropTaskOnSmartList,
+  onTagClick,
   onReorderLists,
   onMoveListToGroup,
 }) => {
@@ -83,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editingListName, setEditingListName] = useState('');
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const newGroupInputRef = useRef<HTMLInputElement | null>(null);
+  const tags = useMemo(() => collectTags(tasks), [tasks]);
 
   useEffect(() => {
     if (creatingGroup) {
@@ -566,6 +571,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Ungrouped Custom Lists */}
           {ungroupedLists.map((list) => renderListItem(list))}
         </div>
+
+        {/* Tags (#hashtags found in task titles) */}
+        {tags.length > 0 && onTagClick && (
+          <div className="pt-2">
+            <div
+              className={`mx-3.5 mt-1 mb-1 flex items-center gap-1.5 text-[12px] font-semibold ${
+                darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>标签</span>
+            </div>
+            <div className="space-y-0.5">
+              {tags.map(({ tag, count }) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onTagClick(tag)}
+                  title={`筛选标签 ${tag}`}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-1.5 mx-1.5 rounded-[5px] text-[13.5px] text-left cursor-pointer transition-all duration-150 ease-out active:scale-[0.99] ${
+                    darkMode
+                      ? 'text-[#e1dfdd] hover:bg-[#292827]'
+                      : 'text-[#323130] hover:bg-[#e7e5e3]/70'
+                  }`}
+                  style={{ maxWidth: 'calc(100% - 12px)' }}
+                >
+                  <span className="truncate">{tag}</span>
+                  <span
+                    className={`text-[12px] shrink-0 ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom: New List & New Group */}

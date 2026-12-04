@@ -38,6 +38,14 @@ import {
 import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { DueDateOptions } from './DueDateOptions';
+import {
+  addTagToTitle,
+  extractTags,
+  hasTag,
+  normalizeTag,
+  removeTagFromTitle,
+  TagSummary,
+} from '../utils/tags';
 import { stripMarkdownToPlainText } from '../utils/text';
 import {
   extractUrls,
@@ -51,7 +59,6 @@ import {
   getTodayStr,
   getTomorrowStr,
 } from '../utils/helpers';
-import { CATEGORY_STYLES } from '../utils/themes';
 
 interface TaskDetailPanelProps {
   task: TodoTask;
@@ -71,7 +78,7 @@ interface TaskDetailPanelProps {
   onReorderSteps: (draggedStepId: string, targetStepId: string) => void;
   onPromoteStep: (stepId: string) => void;
   onStepContextMenu?: (e: React.MouseEvent, step: ChecklistItem) => void;
-  onToggleCategory: (color: CategoryColor) => void;
+  allTags?: TagSummary[];
   onAddAttachment: (att: TaskAttachment) => void;
   onApplyAttachmentUpload?: (added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => void;
   onRemoveAttachment: (att: TaskAttachment) => void;
@@ -109,7 +116,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onReorderSteps,
   onPromoteStep,
   onStepContextMenu,
-  onToggleCategory,
+  allTags,
   onAddAttachment,
   onApplyAttachmentUpload,
   onRemoveAttachment,
@@ -129,6 +136,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [aiMenuUp, setAiMenuUp] = useState(false);
   const [aiExpanded, setAiExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
+  const [newTagInput, setNewTagInput] = useState('');
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
     anchor: { x: number; y: number };
@@ -149,6 +157,22 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const aiInputRef = useRef<HTMLInputElement | null>(null);
   const aiMessagesRef = useRef<HTMLDivElement | null>(null);
   const noteLinks = extractUrls(task.body);
+
+  // Tags are hashtags inside the title (Microsoft To Do style).
+  const titleTags = extractTags(task.title);
+  const toggleTag = (tag: string) => {
+    if (hasTag(task.title, tag)) {
+      onUpdateTask({ title: removeTagFromTitle(task.title, tag) });
+    } else {
+      onUpdateTask({ title: addTagToTitle(task.title, tag) });
+    }
+  };
+  const commitNewTag = () => {
+    const tag = normalizeTag(newTagInput);
+    if (!tag) return;
+    onUpdateTask({ title: addTagToTitle(task.title, tag) });
+    setNewTagInput('');
+  };
 
   useEffect(() => {
     const el = titleTextareaRef.current;
@@ -917,7 +941,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           </div>
         </div>
 
-        {/* Categories */}
+        {/* Tags (#hashtags in the title) */}
         <div className={cardCls}>
           <button
             type="button"
@@ -926,49 +950,84 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           >
             <span className="flex items-center gap-3">
               <Tag className="w-4 h-4 text-[#8a8886]" />
-              {task.categories.length > 0 ? '已选标签' : '选择标签'}
+              {titleTags.length > 0 ? '已选标签' : '选择标签'}
             </span>
-            <div className="flex items-center gap-1">
-              {task.categories.map((cat) => (
+            <div className="flex items-center gap-1 flex-wrap justify-end max-w-[55%]">
+              {titleTags.map((tag) => (
                 <span
-                  key={cat}
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: CATEGORY_STYLES[cat].dot }}
-                />
+                  key={tag}
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${
+                    darkMode ? 'bg-[#2564cf]/22 text-[#78a5f2]' : 'bg-[#2564cf]/10 text-[#2564cf]'
+                  }`}
+                >
+                  {tag}
+                </span>
               ))}
             </div>
           </button>
 
           {openMenu === 'category' && (
             <div
-              className={`p-2.5 border-t grid grid-cols-2 gap-1.5 animate-fade-scale ${
+              className={`p-2 border-t space-y-1.5 animate-fade-scale ${
                 darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
               }`}
             >
-              {(Object.keys(CATEGORY_STYLES) as CategoryColor[]).map((color) => {
-                const st = CATEGORY_STYLES[color];
-                const active = task.categories.includes(color);
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() => onToggleCategory(color)}
-                    className={`flex items-center justify-between px-2.5 py-1.5 rounded text-[12px] cursor-pointer border ${
-                      active ? 'ring-1 ring-current' : 'border-transparent'
-                    }`}
-                    style={{
-                      backgroundColor: darkMode ? st.darkBg : st.bg,
-                      color: darkMode ? st.darkText : st.text,
-                    }}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: st.dot }} />
-                      {st.label}
-                    </span>
-                    {active && <Check className="w-3 h-3" />}
-                  </button>
-                );
-              })}
+              <div className="flex items-center gap-1.5 px-0.5">
+                <input
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitNewTag();
+                    }
+                  }}
+                  placeholder="输入新标签，如 退休"
+                  className={`flex-1 min-w-0 px-2 py-1 rounded border text-[12px] outline-none ${
+                    darkMode
+                      ? 'bg-[#201f1e] border-[#484644] text-white placeholder:text-[#8a8886]'
+                      : 'bg-white border-[#c8c6c4] text-[#323130] placeholder:text-[#8a8886]'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={commitNewTag}
+                  disabled={!newTagInput.trim()}
+                  className="px-2.5 py-1 rounded text-[12px] text-white disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                  style={{ backgroundColor: accentColor }}
+                >
+                  添加
+                </button>
+              </div>
+              <div className="max-h-56 overflow-y-auto space-y-0.5">
+                {(allTags ?? []).length === 0 && (
+                  <div className="text-[12px] text-[#8a8886] px-2 py-1.5">
+                    还没有标签。在任务标题里输入 #标签 就会出现在这里。
+                  </div>
+                )}
+                {(allTags ?? []).map(({ tag, count }) => {
+                  const active = hasTag(task.title, tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleTag(tag)}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-[12.5px] text-left cursor-pointer transition-colors ${
+                        darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                      } ${active ? 'font-medium' : ''}`}
+                      style={active ? { color: accentColor } : undefined}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="truncate">{tag}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-[#8a8886]">{count}</span>
+                        {active && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
