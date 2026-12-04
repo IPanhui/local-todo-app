@@ -1201,12 +1201,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             </div>
 
-            {aiExpanded && (
-              <div className="text-[11px] text-[#8a8886]">
-                点击面板外任意位置或按 Esc 收起
-              </div>
-            )}
-
             {(aiExpanded ||
               (taskAgentConversation && taskAgentConversation.messages.length > 0)) && (
               <div
