@@ -1024,18 +1024,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                       <div>
                         <div className="text-[11.5px] text-[#8a8886] mb-1">
-                          每天定时预取 AI 标签建议
+                          AI 标签建议预取时机
                         </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="time"
-                            value={settings.tagPrefetchTime || '08:00'}
-                            onChange={(e) => onUpdateSettings({ tagPrefetchTime: e.target.value })}
-                            className={`${inputCls} !w-auto`}
-                          />
-                          <span className="text-[11px] text-[#8a8886] leading-snug">
-                            每天到这个时间，后台为全部未完成任务预先生成标签建议；内容没变的任务不会重复生成
-                          </span>
+                        <div className="flex flex-col gap-2">
+                          <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                            <input
+                              type="radio"
+                              name="tag-prefetch-mode"
+                              checked={(settings.tagPrefetchMode || 'daily') === 'daily'}
+                              onChange={() => onUpdateSettings({ tagPrefetchMode: 'daily' })}
+                            />
+                            <span>每天定时</span>
+                            <input
+                              type="time"
+                              value={settings.tagPrefetchTime || '08:00'}
+                              disabled={(settings.tagPrefetchMode || 'daily') !== 'daily'}
+                              onChange={(e) => onUpdateSettings({ tagPrefetchTime: e.target.value })}
+                              className={`${inputCls} !w-auto disabled:opacity-40`}
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                            <input
+                              type="radio"
+                              name="tag-prefetch-mode"
+                              checked={settings.tagPrefetchMode === 'afterOpen'}
+                              onChange={() => onUpdateSettings({ tagPrefetchMode: 'afterOpen' })}
+                            />
+                            <span>打开应用后</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={1440}
+                              value={settings.tagPrefetchAfterOpenMinutes ?? 5}
+                              disabled={settings.tagPrefetchMode !== 'afterOpen'}
+                              onChange={(e) =>
+                                onUpdateSettings({
+                                  tagPrefetchAfterOpenMinutes: Math.max(
+                                    0,
+                                    Math.min(1440, Number(e.target.value) || 0)
+                                  ),
+                                })
+                              }
+                              className={`${inputCls} !w-20 disabled:opacity-40`}
+                            />
+                            <span>分钟</span>
+                          </label>
+                        </div>
+                        <div className="text-[11px] text-[#8a8886] mt-1 leading-snug">
+                          到点后后台为全部未完成任务预先生成标签建议；内容没变的任务不会重复生成
                         </div>
                       </div>
                     </div>

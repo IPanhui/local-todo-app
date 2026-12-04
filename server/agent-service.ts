@@ -2106,6 +2106,7 @@ function collectTagNames(tasks: { title: string }[]): string[] {
 
 let tagPrefetchStarted = false;
 let tagPrefetchLastDay = '';
+let tagPrefetchAfterOpenScheduled = false;
 const TAG_PREFETCH_BUDGET_MS = 30 * 60 * 1000;
 
 /**
@@ -2149,6 +2150,16 @@ export function startTagSuggestionPrefetcher(ctx: AgentServerContext): void {
     try {
       const db = ctx.readCurrentDb();
       if (db.settings.aiEnabled === false) return;
+      const mode = db.settings.tagPrefetchMode === 'afterOpen' ? 'afterOpen' : 'daily';
+      if (mode === 'afterOpen') {
+        if (tagPrefetchAfterOpenScheduled) return;
+        tagPrefetchAfterOpenScheduled = true;
+        const minutes = Math.max(0, Math.min(1440, Number(db.settings.tagPrefetchAfterOpenMinutes ?? 5)));
+        setTimeout(() => {
+          void runSweep();
+        }, minutes * 60 * 1000).unref?.();
+        return;
+      }
       const target = (db.settings.tagPrefetchTime || '08:00').trim();
       if (!/^\d{1,2}:\d{2}$/.test(target)) return;
       const [th, tm] = target.split(':').map((n) => Number(n));

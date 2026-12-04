@@ -2319,6 +2319,7 @@ function collectTagNames(tasks) {
 }
 var tagPrefetchStarted = false;
 var tagPrefetchLastDay = "";
+var tagPrefetchAfterOpenScheduled = false;
 var TAG_PREFETCH_BUDGET_MS = 30 * 60 * 1e3;
 function startTagSuggestionPrefetcher(ctx) {
   if (tagPrefetchStarted) return;
@@ -2349,6 +2350,16 @@ function startTagSuggestionPrefetcher(ctx) {
     try {
       const db = ctx.readCurrentDb();
       if (db.settings.aiEnabled === false) return;
+      const mode = db.settings.tagPrefetchMode === "afterOpen" ? "afterOpen" : "daily";
+      if (mode === "afterOpen") {
+        if (tagPrefetchAfterOpenScheduled) return;
+        tagPrefetchAfterOpenScheduled = true;
+        const minutes = Math.max(0, Math.min(1440, Number(db.settings.tagPrefetchAfterOpenMinutes ?? 5)));
+        setTimeout(() => {
+          void runSweep();
+        }, minutes * 60 * 1e3).unref?.();
+        return;
+      }
       const target = (db.settings.tagPrefetchTime || "08:00").trim();
       if (!/^\d{1,2}:\d{2}$/.test(target)) return;
       const [th, tm] = target.split(":").map((n) => Number(n));

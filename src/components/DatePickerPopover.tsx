@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { getTodayStr } from '../utils/helpers';
@@ -15,6 +15,49 @@ interface DatePickerPopoverProps {
 }
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const TIME_INPUT_CLASS = (darkMode: boolean) =>
+  `flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+    darkMode ? 'bg-[#201f1e] border-[#484644] text-white' : 'bg-white border-[#c8c6c4] text-[#323130]'
+  }`;
+
+/** Large hour/minute field; typing or mouse wheel adjusts the value. */
+const TimeNumberInput: React.FC<{
+  value: string;
+  max: number;
+  label: string;
+  onChange: (value: string) => void;
+  className: string;
+}> = ({ value, max, label, onChange, className }) => {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const handler = (event: WheelEvent) => {
+      event.preventDefault();
+      const current = Number(el.value) || 0;
+      const next = Math.min(max, Math.max(0, current + (event.deltaY < 0 ? 1 : -1)));
+      onChangeRef.current(String(next).padStart(2, '0'));
+    };
+    el.addEventListener('wheel', handler, { passive: false });
+    return () => el.removeEventListener('wheel', handler);
+  }, [max]);
+
+  return (
+    <input
+      ref={inputRef}
+      type="number"
+      min={0}
+      max={max}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={label}
+      className={className}
+    />
+  );
+};
 const PANEL_WIDTH = 296;
 
 function toKey(y: number, m: number, d: number): string {
@@ -186,18 +229,12 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
               时间
             </div>
             <div className="flex items-stretch gap-2 px-1">
-              <input
-                type="number"
-                min={0}
-                max={23}
+              <TimeNumberInput
                 value={hour}
-                onChange={(e) => setHour(normalizeTimePart(e.target.value, 23, '09'))}
-                aria-label="小时"
-                className={`flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-                  darkMode
-                    ? 'bg-[#201f1e] border-[#484644] text-white'
-                    : 'bg-white border-[#c8c6c4] text-[#323130]'
-                }`}
+                max={23}
+                label="小时"
+                onChange={(v) => setHour(normalizeTimePart(v, 23, '09'))}
+                className={TIME_INPUT_CLASS(darkMode)}
               />
               <span
                 className={`flex items-center text-[20px] font-semibold ${
@@ -206,18 +243,12 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
               >
                 :
               </span>
-              <input
-                type="number"
-                min={0}
-                max={59}
+              <TimeNumberInput
                 value={minute}
-                onChange={(e) => setMinute(normalizeTimePart(e.target.value, 59, '00'))}
-                aria-label="分钟"
-                className={`flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-                  darkMode
-                    ? 'bg-[#201f1e] border-[#484644] text-white'
-                    : 'bg-white border-[#c8c6c4] text-[#323130]'
-                }`}
+                max={59}
+                label="分钟"
+                onChange={(v) => setMinute(normalizeTimePart(v, 59, '00'))}
+                className={TIME_INPUT_CLASS(darkMode)}
               />
             </div>
           </div>

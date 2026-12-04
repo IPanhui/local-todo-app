@@ -186,6 +186,9 @@ export interface AppSettings {
   agentConfirmMode?: AgentConfirmMode;
   /** Daily time (HH:mm) for the background AI tag-suggestion prefetch. */
   tagPrefetchTime?: string;
+  /** When to prefetch: daily at a fixed time, or N minutes after the app opens. */
+  tagPrefetchMode?: 'daily' | 'afterOpen';
+  tagPrefetchAfterOpenMinutes?: number;
   agentSystemPrompt?: string;
 }
 
