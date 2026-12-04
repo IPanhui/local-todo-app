@@ -36,6 +36,7 @@ import {
   TodoList,
   TodoTask,
 } from '../types/todo';
+import { DatePickerPopover } from './DatePickerPopover';
 import {
   getNextWeekMondayStr,
   getTodayStr,
@@ -64,6 +65,7 @@ type SubMenuId =
 interface ContextMenuProps {
   menu: ContextMenuState;
   darkMode: boolean;
+  accentColor?: string;
   lists: TodoList[];
   groups: ListGroup[];
   onClose: () => void;
@@ -112,6 +114,7 @@ interface ContextMenuProps {
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   menu,
   darkMode,
+  accentColor = '#2564cf',
   lists,
   groups,
   onClose,
@@ -153,6 +156,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onCloseRef.current = onClose;
 
   const [openSub, setOpenSub] = useState<SubMenuId>(null);
+  const [dateAnchor, setDateAnchor] = useState<{ x: number; y: number } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number; flipSubLeft: boolean }>({
     left: 0,
     top: 0,
@@ -254,6 +258,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
 
     return (
+      <>
+      {!dateAnchor && (
       <div
         ref={menuRef}
         className={panelCls}
@@ -359,40 +365,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <span>下周到期</span>
         </button>
 
-        {/* Custom Due Date Submenu */}
-        <div
-          className="relative"
-          onMouseEnter={() => setOpenSub('dueCustom')}
+        {/* Custom Due Date — calendar popover */}
+        <button
+          type="button"
+          onMouseEnter={() => setOpenSub(null)}
+          onClick={(e) => {
+            setOpenSub(null);
+            setDateAnchor({ x: e.clientX, y: e.clientY });
+          }}
+          className={itemCls}
         >
-          <button
-            type="button"
-            onClick={() => setOpenSub(openSub === 'dueCustom' ? null : 'dueCustom')}
-            className={subTriggerCls}
-          >
-            <span className="flex items-center gap-2.5">
-              <CalendarDays className="w-4 h-4 text-[#8a8886]" />
-              <span>选择日期</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
-          </button>
-
-          {openSub === 'dueCustom' && (
-            <div className={`${subPanelCls} p-2 space-y-1.5`}>
-              <div className="text-[11px] font-semibold text-[#8a8886] px-1">设置截止日期</div>
-              <input
-                type="date"
-                value={task.dueDate || ''}
-                onChange={(e) => {
-                  onSetDueDate(task.id, e.target.value || null);
-                  onClose();
-                }}
-                className={`w-full px-2 py-1 rounded border text-[12px] ${
-                  darkMode ? 'bg-[#201f1e] border-[#484644] text-white' : 'bg-white border-[#c8c6c4]'
-                }`}
-              />
-            </div>
-          )}
-        </div>
+          <CalendarDays className="w-4 h-4 text-[#8a8886] shrink-0" />
+          <span>选择日期</span>
+        </button>
 
         {task.dueDate && (
           <button
@@ -781,6 +766,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <span>删除任务</span>
         </button>
       </div>
+      )}
+      {dateAnchor && (
+        <DatePickerPopover
+          anchor={dateAnchor}
+          initialDate={task.dueDate}
+          accentColor={accentColor}
+          darkMode={darkMode}
+          onCancel={() => {
+            setDateAnchor(null);
+            onClose();
+          }}
+          onSave={(date) => {
+            onSetDueDate(task.id, date);
+            setDateAnchor(null);
+            onClose();
+          }}
+        />
+      )}
+      </>
     );
   }
 

@@ -1200,6 +1200,7 @@ export function App() {
       <ContextMenu
         menu={liveContextMenu}
         darkMode={db.settings.darkMode}
+        accentColor={activeAccent}
         lists={db.lists}
         groups={db.groups}
         onClose={() => setContextMenu(null)}

@@ -56,6 +56,7 @@ import {
 } from '../utils/helpers';
 import { CATEGORY_STYLES, LIST_THEMES } from '../utils/themes';
 import { ActiveView } from './Sidebar';
+import { DatePickerPopover } from './DatePickerPopover';
 import { TaskRow } from './TaskRow';
 import { Virtuoso } from 'react-virtuoso';
 
@@ -187,6 +188,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     'due' | 'reminder' | 'repeat' | 'list' | null
   >(null);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkDueOpen, setBulkDueOpen] = useState(false);
+  const [bulkDateAnchor, setBulkDateAnchor] = useState<{ x: number; y: number } | null>(null);
 
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -1585,26 +1588,55 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 >
                   我的一天
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onBulkImportant(selectedTaskIds, true);
-                    onClearSelection();
-                  }}
-                  className="px-2 py-1 rounded bg-[#d6457b]/12 text-[#d6457b] hover:bg-[#d6457b]/20 cursor-pointer"
-                >
-                  重要
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onBulkSetDueDate(selectedTaskIds, today);
-                    onClearSelection();
-                  }}
-                  className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
-                >
-                  今天到期
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setBulkDueOpen((v) => !v)}
+                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+                  >
+                    到期时间
+                  </button>
+                  {bulkDueOpen && (
+                    <div
+                      className={`absolute right-0 top-7 z-40 w-40 rounded shadow-xl border py-1 ${
+                        darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
+                      }`}
+                    >
+                      {[
+                        { label: '今天到期', date: today },
+                        { label: '明天到期', date: tomorrow },
+                        { label: '下周到期', date: getNextWeekMondayStr() },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            onBulkSetDueDate(selectedTaskIds, opt.date);
+                            setBulkDueOpen(false);
+                            onClearSelection();
+                          }}
+                          className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${
+                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          setBulkDueOpen(false);
+                          setBulkDateAnchor({ x: e.clientX, y: e.clientY });
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${
+                          darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        选择日期…
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <div className="relative">
                   <button
@@ -1660,6 +1692,23 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {bulkDateAnchor && (
+        <DatePickerPopover
+          anchor={bulkDateAnchor}
+          initialDate={null}
+          accentColor={accentColor}
+          darkMode={darkMode}
+          onCancel={() => setBulkDateAnchor(null)}
+          onSave={(date) => {
+            setBulkDateAnchor(null);
+            if (date) {
+              onBulkSetDueDate(selectedTaskIds, date);
+            }
+            onClearSelection();
+          }}
+        />
       )}
 
       {/* Scrollable Task List Area (single virtualized list for every view) */}
