@@ -45,6 +45,7 @@ import {
 } from '../types/todo';
 import {
   addDaysStr,
+  formatDaySectionTitle,
   formatDueDateLabel,
   formatHeaderToday,
   formatRecurrenceLabel,
@@ -438,24 +439,33 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, today]
   );
 
-  // Planned view grouping: keep completed tasks under their original dueDate section when showCompleted is on
+  // Planned view grouping: per-day sections for the next two weeks, "稍晚" beyond that.
   const plannedSections = useMemo(() => {
     if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
-    const endOfWeek = addDaysStr(today, 7 - (new Date().getDay() || 7));
-    const endOfNextWeek = addDaysStr(endOfWeek, 7);
+    const horizon = addDaysStr(today, 14);
     const plannedPool = activePrefs.showCompleted ? [...incomplete, ...completed] : incomplete;
 
     const overdue = plannedPool.filter((t) => t.dueDate! < today);
     const dueToday = plannedPool.filter((t) => t.dueDate === today);
     const dueTomorrow = plannedPool.filter((t) => t.dueDate === tomorrow);
-    const laterThisWeek = plannedPool.filter(
-      (t) => t.dueDate! > tomorrow && t.dueDate! <= endOfWeek
-    );
-    // Next week (up to the end of next week) is its own section; 更晚 only starts after that.
-    const nextWeek = plannedPool.filter(
-      (t) => t.dueDate! > endOfWeek && t.dueDate! <= endOfNextWeek
-    );
-    const later = plannedPool.filter((t) => t.dueDate! > endOfNextWeek);
+    const later = plannedPool.filter((t) => t.dueDate! > horizon);
+
+    // One section per day for the next two weeks (after tomorrow), weekday first.
+    const byDate = new Map<string, TodoTask[]>();
+    for (const t of plannedPool) {
+      const due = t.dueDate;
+      if (!due || due <= tomorrow || due > horizon) continue;
+      const bucket = byDate.get(due);
+      if (bucket) bucket.push(t);
+      else byDate.set(due, [t]);
+    }
+    const daySections = Array.from(byDate.entries())
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([date, items]) => ({
+        key: `day:${date}`,
+        title: formatDaySectionTitle(date),
+        items,
+      }));
 
     return [
       {
@@ -466,9 +476,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       },
       { key: 'today', title: '今天', items: dueToday },
       { key: 'tomorrow', title: '明天', items: dueTomorrow },
-      { key: 'week', title: '本周晚些时候', items: laterThisWeek },
-      { key: 'nextWeek', title: '下周', items: nextWeek },
-      { key: 'later', title: '更晚', items: later },
+      ...daySections,
+      { key: 'later', title: '稍晚', items: later },
     ].filter((sec) => sec.items.length > 0);
   }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
 

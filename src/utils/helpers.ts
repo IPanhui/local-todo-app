@@ -50,6 +50,14 @@ export function formatHeaderToday(): string {
   return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
 }
 
+/** Section heading for per-day groups in 计划内, e.g. "周一 12月7日". */
+export function formatDaySectionTitle(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  return `${weekdays[dt.getDay()]} ${m}月${d}日`;
+}
+
 export function formatDueDateLabel(dateStr: string | null): {
   label: string;
   isOverdue: boolean;
