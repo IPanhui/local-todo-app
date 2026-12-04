@@ -13,6 +13,21 @@ interface TagsViewProps {
   onTagClick: (tag: string) => void;
 }
 
+const PREVIEW_LIMIT = 20;
+
+/** Incomplete tasks first, then by due date. */
+function sortForPreview(list: TodoTask[]): TodoTask[] {
+  return [...list].sort((a, b) => {
+    const aDone = a.status === 'completed' ? 1 : 0;
+    const bDone = b.status === 'completed' ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    const aDue = a.dueDate || '9999-12-31';
+    const bDue = b.dueDate || '9999-12-31';
+    if (aDue !== bDue) return aDue < bDue ? -1 : 1;
+    return 0;
+  });
+}
+
 /** Full page listing every hashtag tag with counts and a few task previews. */
 export const TagsView: React.FC<TagsViewProps> = ({
   tags,
@@ -23,6 +38,12 @@ export const TagsView: React.FC<TagsViewProps> = ({
   onTagClick,
 }) => {
   const [query, setQuery] = useState('');
+  const [preview, setPreview] = useState<{
+    tag: string;
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
 
   const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);
 
@@ -36,6 +57,7 @@ export const TagsView: React.FC<TagsViewProps> = ({
         else map.set(key, [task]);
       }
     }
+    for (const [key, list] of map) map.set(key, sortForPreview(list));
     return map;
   }, [tasks]);
 
@@ -48,6 +70,22 @@ export const TagsView: React.FC<TagsViewProps> = ({
       ? 'bg-[#252423] border-[#3b3a39] hover:border-[#605e5c]'
       : 'bg-white border-[#edebe9] hover:border-[#c8c6c4]'
   }`;
+
+  const showPreview = (tag: string, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const width = 320;
+    const panelHeight = 300;
+    const left =
+      rect.right + 12 + width <= window.innerWidth
+        ? rect.right + 12
+        : Math.max(12, rect.left - width - 12);
+    const top = Math.min(Math.max(12, rect.top), window.innerHeight - panelHeight - 12);
+    setPreview({ tag, left, top, width });
+  };
+
+  const previewTasks = preview
+    ? (tasksByTag.get(preview.tag.toLowerCase()) || []).slice(0, PREVIEW_LIMIT)
+    : [];
 
   return (
     <div className="flex-1 min-w-0 flex flex-col">
@@ -105,7 +143,14 @@ export const TagsView: React.FC<TagsViewProps> = ({
                 <button
                   key={tag}
                   type="button"
-                  onClick={() => onTagClick(tag)}
+                  onClick={() => {
+                    setPreview(null);
+                    onTagClick(tag);
+                  }}
+                  onMouseEnter={(e) => showPreview(tag, e.currentTarget)}
+                  onMouseLeave={() => setPreview(null)}
+                  onFocus={(e) => showPreview(tag, e.currentTarget)}
+                  onBlur={() => setPreview(null)}
                   title={`查看 ${tag} 下的所有任务`}
                   className={cardCls}
                 >
@@ -153,6 +198,60 @@ export const TagsView: React.FC<TagsViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Hover preview: more tasks for the hovered tag */}
+      {preview && (
+        <div
+          className={`fixed z-[70] rounded-lg border shadow-2xl p-2 pointer-events-none animate-fade-scale ${
+            darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-white border-[#e1dfdd]'
+          }`}
+          style={{ left: preview.left, top: preview.top, width: preview.width }}
+        >
+          <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
+            <span
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[12px] font-semibold"
+              style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
+            >
+              {preview.tag}
+            </span>
+            <span className="text-[11px] text-[#8a8886]">
+              预览 {previewTasks.length} 条 · 点击查看全部
+            </span>
+          </div>
+          <div className="max-h-[280px] overflow-y-auto space-y-0.5">
+            {previewTasks.map((task) => {
+              const due = formatDueDateLabel(task.dueDate);
+              const list = listMap.get(task.listId);
+              return (
+                <div
+                  key={task.id}
+                  className={`flex items-center gap-2 px-1.5 py-1 rounded text-[12px] ${
+                    darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                  }`}
+                >
+                  <span
+                    className={`flex-1 min-w-0 truncate ${
+                      task.status === 'completed'
+                        ? 'line-through text-[#8a8886]'
+                        : darkMode
+                        ? 'text-[#e1dfdd]'
+                        : 'text-[#323130]'
+                    }`}
+                  >
+                    {task.title.split(preview.tag).join('').trim() || task.title}
+                  </span>
+                  <span className="text-[10.5px] text-[#8a8886] shrink-0 max-w-[80px] truncate">
+                    {list?.displayName || ''}
+                  </span>
+                  <span className="text-[10.5px] text-[#8a8886] shrink-0 w-[64px] text-right">
+                    {due.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
