@@ -21,7 +21,12 @@ import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
-import { computeNextSelection } from './utils/helpers';
+import { computeNextSelection, getTodayStr } from './utils/helpers';
+import {
+  buildMyDaySuggestionPrompt,
+  parseAiSuggestionLines,
+  type AiSuggestionItem,
+} from './utils/aiSuggestions';
 import { LIST_THEMES } from './utils/themes';
 
 const LAST_VIEW_KEY = 'local-todo-app:last-view';
@@ -73,6 +78,10 @@ export function App() {
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
   const selectionAnchorIdRef = useRef<string | null>(null);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [aiSuggestLoading, setAiSuggestLoading] = useState(false);
+  const [aiSuggestText, setAiSuggestText] = useState('');
+  const [aiSuggestItems, setAiSuggestItems] = useState<AiSuggestionItem[]>([]);
+  const [aiSuggestError, setAiSuggestError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [agentFocusedTaskId, setAgentFocusedTaskId] = useState<string | null>(null);
@@ -607,6 +616,48 @@ export function App() {
     reader.readAsText(file);
   };
 
+  const handleAskAiSuggestions = async () => {
+    if (!aiEnabled || aiSuggestLoading) return;
+    setAiSuggestLoading(true);
+    setAiSuggestError(null);
+    try {
+      const today = getTodayStr();
+      const candidates = db.tasks
+        .filter((t) => t.status !== 'completed' && t.myDayDate !== today)
+        .slice(0, 60)
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          dueDate: t.dueDate,
+          importance: t.importance,
+          listName: db.lists.find((l) => l.id === t.listId)?.displayName || '',
+        }));
+
+      if (candidates.length === 0) {
+        setAiSuggestItems([]);
+        setAiSuggestText('所有未完成的任务都已加入「我的一天」，今天可以轻松一点。');
+        return;
+      }
+
+      const conv = await agent.sendMessage({
+        message: buildMyDaySuggestionPrompt(today, candidates),
+      });
+      const assistant = conv?.messages.filter((m) => m.role === 'assistant').slice(-1)[0];
+      const content = assistant?.content?.trim() || '';
+      if (!content) {
+        setAiSuggestError('AI 没有返回内容，请稍后重试');
+        return;
+      }
+      const items = parseAiSuggestionLines(content);
+      setAiSuggestItems(items);
+      setAiSuggestText(items.length > 0 ? '' : content);
+    } catch (err) {
+      setAiSuggestError((err as Error).message || '生成 AI 建议失败');
+    } finally {
+      setAiSuggestLoading(false);
+    }
+  };
+
   const handleDropTaskOnSmartList = (taskId: string, smartId: SmartListId) => {
     if (smartId === 'myDay') {
       const t = db.tasks.find((x) => x.id === taskId);
@@ -935,6 +986,12 @@ export function App() {
                   e.stopPropagation();
                   setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
                 }}
+                aiEnabled={aiEnabled}
+                aiLoading={aiSuggestLoading}
+                aiText={aiSuggestText}
+                aiItems={aiSuggestItems}
+                aiError={aiSuggestError}
+                onAskAi={handleAskAiSuggestions}
               />
             </div>
           )}
