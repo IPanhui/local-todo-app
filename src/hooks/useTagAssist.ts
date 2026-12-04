@@ -12,13 +12,13 @@ export interface TagCorrection {
   suggestion: string;
 }
 
-/** Finds the `#token` right before the caret, if any. */
+/** Finds the `#token` right before the caret, if any (a lone `#` counts). */
 function getTagToken(value: string, caret: number): TagToken | null {
   const before = value.slice(0, caret);
   const hash = before.lastIndexOf('#');
   if (hash < 0) return null;
   const between = value.slice(hash + 1, caret);
-  if (!between || /[\s#]/.test(between)) return null;
+  if (/[\s#]/.test(between)) return null;
   if (hash > 0 && !/\s/.test(value[hash - 1])) return null;
   return { start: hash, end: caret, text: value.slice(hash, caret) };
 }
