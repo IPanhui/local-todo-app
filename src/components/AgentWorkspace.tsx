@@ -156,6 +156,11 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
     setSelectedConvIds((prev) => prev.filter((id) => idSet.has(id)));
   }, [conversations]);
 
+  // Task linked to the active conversation (for the "back to task" shortcut).
+  const linkedTask = activeConversation?.taskId
+    ? tasks.find((t) => t.id === activeConversation.taskId)
+    : undefined;
+
   const handleBulkDeleteConversations = async (ids: string[]) => {
     if (ids.length === 0) return;
     if (onDeleteConversations) {
@@ -842,6 +847,34 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
               </select>
             )}
           </div>
+
+          {/* Task link bar */}
+          {linkedTask && onOpenTask && (
+            <div
+              className={`flex items-center justify-between gap-2 px-4 py-1.5 border-b text-[12px] ${
+                darkMode
+                  ? 'border-[#323130] text-[#c8c6c4] bg-[#252423]'
+                  : 'border-[#edebe9] text-[#605e5c] bg-[#faf9f8]'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ListTodo className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                <span className="truncate">关联任务：{linkedTask.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (linkedTask) onOpenTask(linkedTask.id);
+                }}
+                title="回到任务"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded shrink-0 cursor-pointer transition-colors"
+                style={{ color: accentColor, backgroundColor: `${accentColor}14` }}
+              >
+                <span>回到任务</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Messages Scroll Area */}
           {!isEmpty && (

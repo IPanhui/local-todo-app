@@ -140,6 +140,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const aiMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const aiCardRef = useRef<HTMLDivElement | null>(null);
   const aiInputRef = useRef<HTMLInputElement | null>(null);
+  const aiMessagesRef = useRef<HTMLDivElement | null>(null);
   const noteLinks = extractUrls(task.body);
 
   useEffect(() => {
@@ -190,6 +191,27 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     ];
     return () => timers.forEach((id) => window.clearTimeout(id));
   }, [aiExpanded]);
+
+  // Keep the input visible while a long/streaming reply grows the card.
+  useEffect(() => {
+    if (!aiExpanded) return;
+    const card = aiCardRef.current;
+    if (!card || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      aiInputRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [aiExpanded]);
+
+  // Auto-scroll the message list to the newest content while expanded.
+  const aiMessages = taskAgentConversation?.messages ?? [];
+  const lastAiMessage = aiMessages[aiMessages.length - 1];
+  useEffect(() => {
+    if (!aiExpanded) return;
+    const list = aiMessagesRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [aiExpanded, aiMessages.length, lastAiMessage?.content.length]);
 
   useEffect(() => {
     taskAttachmentsRef.current = task.attachments || [];
@@ -1209,6 +1231,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             {(aiExpanded ||
               (taskAgentConversation && taskAgentConversation.messages.length > 0)) && (
               <div
+                ref={aiMessagesRef}
                 className={`space-y-2 overflow-y-auto pr-0.5 pt-1 border-t border-[#edebe9] dark:border-[#3b3a39] transition-[max-height,min-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   aiExpanded ? 'min-h-[160px] max-h-[min(56vh,520px)]' : 'min-h-0 max-h-[240px]'
                 }`}
