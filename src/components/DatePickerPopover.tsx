@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, X } from 'lucide-react';
 import { getTodayStr } from '../utils/helpers';
 
 interface DatePickerPopoverProps {
@@ -33,6 +33,20 @@ const ScrollColumn: React.FC<{
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
+  const [spacer, setSpacer] = useState((TIME_COLUMN_HEIGHT - TIME_ITEM_HEIGHT) / 2);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      setSpacer(Math.max(0, (el.clientHeight - TIME_ITEM_HEIGHT) / 2));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -46,7 +60,7 @@ const ScrollColumn: React.FC<{
       }, 160);
       return () => window.clearTimeout(timer);
     }
-  }, [value, values]);
+  }, [value, values, spacer]);
 
   const handleScroll = () => {
     if (ignoreScroll.current) return;
@@ -56,8 +70,6 @@ const ScrollColumn: React.FC<{
     const next = values[Math.max(0, Math.min(values.length - 1, index))];
     if (next && next !== value) onChangeRef.current(next);
   };
-
-  const spacer = (TIME_COLUMN_HEIGHT - TIME_ITEM_HEIGHT) / 2;
 
   return (
     <div
@@ -127,7 +139,12 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
   const [hour, setHour] = useState<string>(
     (initialTimeValue.split(':')[0] || '09').padStart(2, '0').slice(0, 2)
   );
+  const [timeOpen, setTimeOpen] = useState(false);
   const [minute, setMinute] = useState<string>(
+    (initialTimeValue.split(':')[1] || '00').padStart(2, '0').slice(0, 2)
+  );
+  const [draftHour, setDraftHour] = useState(hour);
+  const [draftMinute, setDraftMinute] = useState(
     (initialTimeValue.split(':')[1] || '00').padStart(2, '0').slice(0, 2)
   );
 
@@ -253,12 +270,50 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
         </div>
 
         {withTime && (
-          <div className="mt-2">
-            <div className={`text-[11.5px] mb-1 px-1 ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}>
+          <button
+            type="button"
+            onClick={() => {
+              setDraftHour(hour);
+              setDraftMinute(minute);
+              setTimeOpen(true);
+            }}
+            className={`mt-2 w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
+              darkMode
+                ? 'border-[#484644] hover:bg-[#3b3a39]'
+                : 'border-[#e1dfdd] hover:bg-[#f3f2f1]'
+            }`}
+          >
+            <span className={`text-[12.5px] ${darkMode ? 'text-[#c8c6c4]' : 'text-[#605e5c]'}`}>
               时间
+            </span>
+            <span className="flex items-center gap-1.5 text-[13.5px] font-medium">
+              {hour}:{minute}
+              <Clock className="w-3.5 h-3.5 opacity-60" />
+            </span>
+          </button>
+        )}
+
+        {withTime && timeOpen && (
+          <div
+            className={`absolute inset-0 z-20 rounded-lg flex flex-col p-3 ${
+              darkMode ? 'bg-[#252423]' : 'bg-white'
+            }`}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[13px] font-semibold">时间</span>
+              <button
+                type="button"
+                onClick={() => setTimeOpen(false)}
+                title="关闭"
+                className={`p-1 rounded cursor-pointer transition-colors ${
+                  darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <div
-              className={`relative rounded-lg border overflow-hidden ${
+              className={`relative flex-1 min-h-[180px] rounded-lg border overflow-hidden ${
                 darkMode ? 'border-[#484644]' : 'border-[#c8c6c4]'
               }`}
             >
@@ -267,23 +322,46 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
                   darkMode ? 'bg-white/10' : 'bg-black/[0.06]'
                 }`}
               />
-              <div className="relative z-10 flex h-[232px]">
+              <div className="relative z-10 flex h-full">
                 <ScrollColumn
                   values={HOURS}
-                  value={hour}
-                  onChange={setHour}
+                  value={draftHour}
+                  onChange={setDraftHour}
                   darkMode={darkMode}
                   label="小时"
                 />
                 <div className={`w-px shrink-0 ${darkMode ? 'bg-[#484644]' : 'bg-[#e1dfdd]'}`} />
                 <ScrollColumn
                   values={MINUTES}
-                  value={minute}
-                  onChange={setMinute}
+                  value={draftMinute}
+                  onChange={setDraftMinute}
                   darkMode={darkMode}
                   label="分钟"
                 />
               </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => setTimeOpen(false)}
+                className={`px-4 py-1.5 rounded text-[12px] cursor-pointer transition-all duration-150 ease-out active:scale-95 ${
+                  darkMode ? 'bg-[#3b3a39] hover:bg-[#484644]' : 'bg-[#f3f2f1] hover:bg-[#e1dfdd]'
+                }`}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHour(draftHour);
+                  setMinute(draftMinute);
+                  setTimeOpen(false);
+                }}
+                className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer transition-all duration-150 ease-out hover:brightness-110 active:scale-95"
+                style={{ backgroundColor: accentColor }}
+              >
+                确定
+              </button>
             </div>
           </div>
         )}
