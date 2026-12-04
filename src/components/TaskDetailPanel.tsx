@@ -154,6 +154,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const fileDragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const taskAttachmentsRef = useRef<TaskAttachment[]>(task.attachments || []);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const aiMenuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -207,6 +208,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     treatAsTagInput: true,
     aiEnabled: aiEnabled && openMenu === 'category',
     aiAlways: true,
+    aiContext: { title: task.title, body: task.body, listName: list?.displayName },
+  });
+
+  // `#` suggestions for the note editor.
+  const noteAssist = useTagAssist({
+    value: task.body,
+    tags: allTags ?? [],
+    onChange: (body) => onUpdateTask({ body }),
+    inputRef: noteTextareaRef,
+    aiEnabled,
     aiContext: { title: task.title, body: task.body, listName: list?.displayName },
   });
 
@@ -1271,13 +1282,34 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </button>
             )}
           </div>
-          <textarea
-            rows={4}
-            value={task.body}
-            onChange={(e) => onUpdateTask({ body: e.target.value })}
-            placeholder="添加备注"
-            className="w-full resize-y bg-transparent text-[13px] outline-none leading-relaxed placeholder:text-[#8a8886]"
-          />
+          <div className="relative">
+            <textarea
+              ref={noteTextareaRef}
+              rows={4}
+              value={task.body}
+              onChange={(e) => {
+                onUpdateTask({ body: e.target.value });
+                window.requestAnimationFrame(() => noteAssist.syncToken());
+              }}
+              onSelect={() => noteAssist.syncToken()}
+              onClick={() => noteAssist.syncToken()}
+              onKeyDown={(e) => noteAssist.onKeyDown(e)}
+              onBlur={() => noteAssist.close()}
+              placeholder="添加备注"
+              className="w-full resize-y bg-transparent text-[13px] outline-none leading-relaxed placeholder:text-[#8a8886]"
+            />
+            {noteAssist.token && (
+              <TagSuggestList
+                items={noteAssist.items}
+                activeIndex={noteAssist.activeIndex}
+                darkMode={darkMode}
+                accentColor={accentColor}
+                onPick={noteAssist.applyTag}
+                aiTags={noteAssist.aiItems}
+                aiLoading={noteAssist.aiLoading}
+              />
+            )}
+          </div>
           {noteLinks.length > 0 && (
             <div className="mt-2 pt-2 border-t border-[#edebe9] dark:border-[#3b3a39] space-y-1">
               <div className="text-[11px] text-[#8a8886]">备注中的链接：</div>
