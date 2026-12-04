@@ -2560,10 +2560,43 @@ data: ${payload}
 `);
   }
 }
+var lastSelfWriteAt = 0;
+var dbWatchTarget = "";
+var lastDbMtime = 0;
+var lastDbSize = -1;
+function primeDbWatcher() {
+  dbWatchTarget = storagePaths.dbFile;
+  try {
+    const st = import_node_fs4.default.statSync(dbWatchTarget);
+    lastDbMtime = st.mtimeMs;
+    lastDbSize = st.size;
+  } catch {
+    lastDbMtime = 0;
+    lastDbSize = -1;
+  }
+}
+function startDbFileWatcher() {
+  primeDbWatcher();
+  const timer = setInterval(() => {
+    try {
+      if (!dbWatchTarget || !import_node_fs4.default.existsSync(dbWatchTarget)) return;
+      const st = import_node_fs4.default.statSync(dbWatchTarget);
+      if (st.mtimeMs === lastDbMtime && st.size === lastDbSize) return;
+      lastDbMtime = st.mtimeMs;
+      lastDbSize = st.size;
+      if (Date.now() - lastSelfWriteAt < 1500) return;
+      const db = loadDb(dbWatchTarget);
+      broadcastDbUpdate(db);
+    } catch {
+    }
+  }, 1e3);
+  timer.unref?.();
+}
 function readCurrentDb() {
   return loadDb(storagePaths.dbFile);
 }
 function persistAndBroadcast(db, sourceClientId) {
+  lastSelfWriteAt = Date.now();
   const saved = saveDbAtomic(storagePaths.dbFile, db);
   broadcastDbUpdate(saved, sourceClientId);
   return saved;
@@ -2844,6 +2877,7 @@ app.post("/api/storage/path", (req, res) => {
       appRootHint: ROOT_DIR
     });
     storagePaths = result.paths;
+    primeDbWatcher();
     const db = readCurrentDb();
     broadcastDbUpdate(db);
     res.json({
@@ -2876,6 +2910,7 @@ app.post("/api/storage/reset", (_req, res) => {
       }
     }
     storagePaths = getActiveStoragePaths(ROOT_DIR);
+    primeDbWatcher();
     const db = readCurrentDb();
     broadcastDbUpdate(db);
     res.json({
@@ -2907,6 +2942,7 @@ app.get("/api/db", (_req, res) => {
       const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
       if (purgedAttachments.length > 0) {
         deleteAttachmentsFromDisk(purgedAttachments);
+        lastSelfWriteAt = Date.now();
         db = saveDbAtomic(storagePaths.dbFile, purged);
       }
     }
@@ -3395,6 +3431,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
         ...db,
         tasks: db.tasks.map((t) => t.id === taskId ? { ...t, attachments: nextAtts } : t)
       };
+      lastSelfWriteAt = Date.now();
       saveDbAtomic(storagePaths.dbFile, nextDb);
     }
     res.json({
@@ -3741,6 +3778,7 @@ if (import_node_fs4.default.existsSync(DIST_DIR)) {
 app.listen(PORT, "127.0.0.1", () => {
   console.log(`[Local To Do] Server listening on http://127.0.0.1:${PORT}`);
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
+  startDbFileWatcher();
   try {
     if (import_node_fs4.default.existsSync(storagePaths.dbFile)) {
       const db = readCurrentDb();

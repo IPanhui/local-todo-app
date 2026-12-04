@@ -38,6 +38,7 @@ import { AgentActionCards } from './AgentActionCards';
 import { stripMarkdownToPlainText } from '../utils/text';
 import {
   extractUrls,
+  fileNameFromLink,
   formatDueDateLabel,
   formatFileSize,
   formatRecurrenceLabel,
@@ -1046,18 +1047,22 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             <div className="mt-2 pt-2 border-t border-[#edebe9] dark:border-[#3b3a39] space-y-1">
               <div className="text-[11px] text-[#8a8886]">备注中的链接：</div>
               <div className="flex flex-wrap gap-1.5">
-                {noteLinks.map((url) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded text-[11px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:underline truncate"
-                  >
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{url}</span>
-                  </a>
-                ))}
+                {noteLinks.map((url) => {
+                  const fileName = fileNameFromLink(url);
+                  return (
+                    <a
+                      key={url}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`文件名：${fileName}\n完整链接：${url}`}
+                      className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded text-[11px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:underline truncate"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{fileName}</span>
+                    </a>
+                  );
+                })}
               </div>
             </div>
           )}

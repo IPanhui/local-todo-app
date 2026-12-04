@@ -248,6 +248,20 @@ export function extractUrls(text: string): string[] {
   return Array.from(new Set(matches));
 }
 
+/** Best-effort file name from a link (last path segment), falling back to the host. */
+export function fileNameFromLink(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const pathname = decodeURIComponent(parsed.pathname || '');
+    const last = pathname.split('/').filter(Boolean).pop();
+    if (last) return last;
+    return parsed.hostname || url;
+  } catch {
+    const last = url.split(/[\\/]/).filter(Boolean).pop();
+    return last || url;
+  }
+}
+
 const WEEKDAY_CHAR_MAP: Record<string, number> = {
   日: 0,
   天: 0,
