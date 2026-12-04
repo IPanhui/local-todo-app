@@ -19,6 +19,7 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Loader2,
   Terminal,
   Webhook,
   X,
@@ -35,6 +36,7 @@ import {
   TodoTask,
 } from '../types/todo';
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
+import { polishText } from '../utils/aiPolish';
 import { normalizeCliOrder } from '../utils/text';
 
 export type SettingsTab = 'general' | 'agent' | 'api' | 'data';
@@ -2037,6 +2039,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [initialBody, setInitialBody] = useState('');
   const [copied, setCopied] = useState(false);
+  const [polishing, setPolishing] = useState(false);
+  const [polishBackup, setPolishBackup] = useState<string | null>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -2069,6 +2073,17 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     } catch {
       // ignore clipboard errors
     }
+  };
+
+  const handlePolish = async () => {
+    if (polishing || !task.body.trim()) return;
+    const original = task.body;
+    setPolishing(true);
+    const polished = await polishText(original, 'note');
+    setPolishing(false);
+    if (!polished || polished === original) return;
+    setPolishBackup(original);
+    onUpdateBody(polished);
   };
 
   return (
@@ -2117,6 +2132,38 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>恢复</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handlePolish}
+              disabled={polishing || !task.body.trim()}
+              title="AI 润色备注"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+                darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+              }`}
+            >
+              {polishing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>润色</span>
+            </button>
+            {polishBackup !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateBody(polishBackup);
+                  setPolishBackup(null);
+                }}
+                title="撤销润色，恢复原文"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
+                  darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>撤销润色</span>
               </button>
             )}
             <button

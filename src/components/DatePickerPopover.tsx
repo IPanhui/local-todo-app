@@ -21,6 +21,14 @@ function toKey(y: number, m: number, d: number): string {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+/** Clamp a typed time segment (hour / minute) into 2 digits within range. */
+function normalizeTimePart(raw: string, max: number, fallback: string): string {
+  const digits = raw.replace(/[^\d]/g, '');
+  if (digits === '') return fallback;
+  const value = Math.min(max, Number(digits));
+  return String(value).padStart(2, '0').slice(0, 2);
+}
+
 function parseKey(value: string | null): { y: number; m: number; d: number } | null {
   if (!value) return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -43,7 +51,13 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
   const [viewYear, setViewYear] = useState(initial?.y ?? today.y);
   const [viewMonth, setViewMonth] = useState(initial?.m ?? today.m);
   const [selected, setSelected] = useState<{ y: number; m: number; d: number } | null>(initial);
-  const [time, setTime] = useState<string>(initialTime || '09:00');
+  const initialTimeValue = (initialTime || '09:00').trim();
+  const [hour, setHour] = useState<string>(
+    (initialTimeValue.split(':')[0] || '09').padStart(2, '0').slice(0, 2)
+  );
+  const [minute, setMinute] = useState<string>(
+    (initialTimeValue.split(':')[1] || '00').padStart(2, '0').slice(0, 2)
+  );
 
   const left = Math.min(Math.max(anchor.x - PANEL_WIDTH / 2, 8), window.innerWidth - PANEL_WIDTH - 8);
   const top = Math.min(Math.max(anchor.y - 40, 8), window.innerHeight - 390);
@@ -167,20 +181,45 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
         </div>
 
         {withTime && (
-          <div className="flex items-center justify-between gap-2 mt-2 px-1">
-            <span className={`text-[12px] ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}>
+          <div className="mt-2">
+            <div className={`text-[11.5px] mb-1 px-1 ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}>
               时间
-            </span>
-            <input
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value || '09:00')}
-              className={`px-2 py-1 rounded border text-[12px] ${
-                darkMode
-                  ? 'bg-[#201f1e] border-[#484644] text-white'
-                  : 'bg-white border-[#c8c6c4] text-[#323130]'
-              }`}
-            />
+            </div>
+            <div className="flex items-stretch gap-2 px-1">
+              <input
+                type="number"
+                min={0}
+                max={23}
+                value={hour}
+                onChange={(e) => setHour(normalizeTimePart(e.target.value, 23, '09'))}
+                aria-label="小时"
+                className={`flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                  darkMode
+                    ? 'bg-[#201f1e] border-[#484644] text-white'
+                    : 'bg-white border-[#c8c6c4] text-[#323130]'
+                }`}
+              />
+              <span
+                className={`flex items-center text-[20px] font-semibold ${
+                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+                }`}
+              >
+                :
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={59}
+                value={minute}
+                onChange={(e) => setMinute(normalizeTimePart(e.target.value, 59, '00'))}
+                aria-label="分钟"
+                className={`flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                  darkMode
+                    ? 'bg-[#201f1e] border-[#484644] text-white'
+                    : 'bg-white border-[#c8c6c4] text-[#323130]'
+                }`}
+              />
+            </div>
           </div>
         )}
 
@@ -197,7 +236,10 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
           <button
             type="button"
             onClick={() =>
-              onSave(selected ? toKey(selected.y, selected.m, selected.d) : null, withTime ? time : undefined)
+              onSave(
+                selected ? toKey(selected.y, selected.m, selected.d) : null,
+                withTime ? `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}` : undefined
+              )
             }
             className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer transition-all duration-150 ease-out hover:brightness-110 active:scale-95"
             style={{ backgroundColor: accentColor }}

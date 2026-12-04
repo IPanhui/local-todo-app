@@ -20,6 +20,22 @@ function aiCacheKey(ctx: { title?: string; body?: string } | undefined): string 
   return `${(ctx?.title || '').trim()}|${(ctx?.body || '').trim().slice(0, 300)}`;
 }
 
+/**
+ * Remove the in-progress `#tag` being typed from the AI context so the cache key
+ * stays the same while typing a new tag (otherwise every keystroke re-runs the AI).
+ */
+function stripTokenFromContext(
+  ctx: { title?: string; body?: string; listName?: string },
+  tokenText: string
+): { title?: string; body?: string; listName?: string } {
+  if (!tokenText) return ctx;
+  const clean = (value?: string) => {
+    if (!value) return value;
+    return value.split(tokenText).join('').replace(/\s{2,}/g, ' ').trim();
+  };
+  return { ...ctx, title: clean(ctx.title), body: clean(ctx.body) };
+}
+
 async function requestTagSuggestions(
   ctx: { title?: string; body?: string; listName?: string } | undefined,
   tags: TagSummary[],
@@ -208,7 +224,8 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
       setAiLoading(false);
       return;
     }
-    const ctx = aiContextRef.current || {};
+    const rawCtx = aiContextRef.current || {};
+    const ctx = stripTokenFromContext(rawCtx, token?.text || '');
     const key = aiCacheKey(ctx);
     const cached = AI_SUGGEST_CACHE.get(key);
     if (cached && Date.now() - cached.at < AI_SUGGEST_TTL) {
@@ -236,7 +253,7 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
   /** Ask the AI for a different batch ("换一批"). */
   const refreshAi = useCallback(() => {
     if (!aiEnabled) return;
-    const ctx = aiContextRef.current || {};
+    const ctx = stripTokenFromContext(aiContextRef.current || {}, token?.text || '');
     const key = aiCacheKey(ctx);
     const exclude = aiItems;
     AI_SUGGEST_CACHE.delete(key);
@@ -247,7 +264,7 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
       setAiAvailable(suggested.length > 0);
       setAiLoading(false);
     });
-  }, [aiEnabled, tags, aiItems]);
+  }, [aiEnabled, tags, aiItems, token]);
 
   const applyCorrection = useCallback(() => {    if (!correction) return;
     if (treatAsTagInput) {
