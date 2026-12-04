@@ -1894,6 +1894,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   placement="above"
                   aiTags={tagAssist.aiItems}
                   aiLoading={tagAssist.aiLoading}
+                  onRefreshAi={tagAssist.refreshAi}
                 />
               )}
               {tagAssist.correction && (

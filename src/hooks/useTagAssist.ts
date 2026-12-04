@@ -23,7 +23,8 @@ function aiCacheKey(ctx: { title?: string; body?: string } | undefined): string 
 async function requestTagSuggestions(
   ctx: { title?: string; body?: string; listName?: string } | undefined,
   tags: TagSummary[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  exclude?: string[]
 ): Promise<string[]> {
   try {
     const res = await fetch('/api/agent/suggest-tags', {
@@ -36,6 +37,7 @@ async function requestTagSuggestions(
         listName: ctx?.listName || '',
         existingTags: tags.map((t) => t.tag),
         limit: 5,
+        exclude: exclude && exclude.length > 0 ? exclude : undefined,
       }),
     });
     if (!res.ok) return [];
@@ -231,6 +233,22 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     };
   }, [token, aiEnabled, aiAlways, tags]);
 
+  /** Ask the AI for a different batch ("换一批"). */
+  const refreshAi = useCallback(() => {
+    if (!aiEnabled) return;
+    const ctx = aiContextRef.current || {};
+    const key = aiCacheKey(ctx);
+    const exclude = aiItems;
+    AI_SUGGEST_CACHE.delete(key);
+    setAiLoading(true);
+    void requestTagSuggestions(ctx, tags, undefined, exclude).then((suggested) => {
+      AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      setAiItems(suggested);
+      setAiAvailable(suggested.length > 0);
+      setAiLoading(false);
+    });
+  }, [aiEnabled, tags, aiItems]);
+
   const applyCorrection = useCallback(() => {    if (!correction) return;
     if (treatAsTagInput) {
       onChange(correction.suggestion);
@@ -262,5 +280,6 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     aiItems,
     aiLoading,
     aiAvailable,
+    refreshAi,
   };
 }

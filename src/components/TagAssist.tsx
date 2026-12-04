@@ -11,6 +11,7 @@ interface TagSuggestListProps {
   placement?: 'below' | 'above';
   aiTags?: string[];
   aiLoading?: boolean;
+  onRefreshAi?: () => void;
 }
 
 /** Dropdown of matching tags while typing `#` in a title input, plus AI picks. */
@@ -23,6 +24,7 @@ export const TagSuggestList: React.FC<TagSuggestListProps> = ({
   placement = 'below',
   aiTags,
   aiLoading,
+  onRefreshAi,
 }) => {
   const aiList = (aiTags || []).filter(
     (tag) => !items.some((item) => item.tag.toLowerCase() === tag.toLowerCase())
@@ -63,8 +65,27 @@ export const TagSuggestList: React.FC<TagSuggestListProps> = ({
       {(aiLoading || aiList.length > 0) && (
         <div className={`${items.length > 0 ? 'mt-1 pt-1 border-t' : ''} ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
           <div className="px-2.5 py-1 flex items-center gap-1.5 text-[10.5px] text-[#8a8886]">
-            <Sparkles className="w-3 h-3" style={{ color: accentColor }} />
-            {aiLoading ? 'AI 正在挑选相关标签…' : 'AI 建议'}
+            <Sparkles className="w-3 h-3 shrink-0" style={{ color: accentColor }} />
+            <span className="flex-1 truncate">
+              {aiLoading ? 'AI 正在挑选相关标签…' : 'AI 建议'}
+            </span>
+            {onRefreshAi && !aiLoading && (
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onRefreshAi();
+                }}
+                title="让 AI 换一批标签"
+                className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                  darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                }`}
+                style={{ color: accentColor }}
+              >
+                换一批
+              </button>
+            )}
           </div>
           {aiList.map((tag) => (
             <button

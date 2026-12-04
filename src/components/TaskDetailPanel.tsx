@@ -17,6 +17,7 @@ import {
   PanelRightClose,
   Plus,
   Repeat,
+  RotateCcw,
   Send,
   Sparkles,
   Star,
@@ -37,6 +38,7 @@ import {
 } from '../types/todo';
 import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
+import { polishText } from '../utils/aiPolish';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -141,6 +143,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [aiExpanded, setAiExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
   const [newTagInput, setNewTagInput] = useState('');
+  const [polishing, setPolishing] = useState<'title' | 'note' | null>(null);
+  const [titleBackup, setTitleBackup] = useState<string | null>(null);
+  const [noteBackup, setNoteBackup] = useState<string | null>(null);
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
     anchor: { x: number; y: number };
@@ -232,6 +237,33 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     }, 800);
     return () => window.clearTimeout(timer);
   }, [aiEnabled, task.id, task.title, task.body, list?.displayName, allTags]);
+
+  // AI polish for the title / note, with a one-level undo.
+  const runPolish = async (kind: 'title' | 'note') => {
+    const source = kind === 'title' ? task.title : task.body;
+    if (!source.trim() || polishing) return;
+    setPolishing(kind);
+    const polished = await polishText(source, kind);
+    setPolishing(null);
+    if (!polished || polished === source) return;
+    if (kind === 'title') {
+      setTitleBackup(source);
+      onUpdateTask({ title: polished });
+    } else {
+      setNoteBackup(source);
+      onUpdateTask({ body: polished });
+    }
+  };
+  const undoTitlePolish = () => {
+    if (titleBackup === null) return;
+    onUpdateTask({ title: titleBackup });
+    setTitleBackup(null);
+  };
+  const undoNotePolish = () => {
+    if (noteBackup === null) return;
+    onUpdateTask({ body: noteBackup });
+    setNoteBackup(null);
+  };
 
   useEffect(() => {
     const el = titleTextareaRef.current;
@@ -640,6 +672,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   onPick={tagAssist.applyTag}
                   aiTags={tagAssist.aiItems}
                   aiLoading={tagAssist.aiLoading}
+                  onRefreshAi={tagAssist.refreshAi}
                 />
               )}
               {tagAssist.correction && (
@@ -667,6 +700,32 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 }`}
               />
             </button>
+
+            {aiEnabled && (
+              <button
+                type="button"
+                onClick={() => runPolish('title')}
+                disabled={polishing !== null || !task.title.trim()}
+                title="AI 润色标题"
+                className="mt-0.5 p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              >
+                {polishing === 'title' ? (
+                  <Loader2 className="w-[18px] h-[18px] animate-spin" />
+                ) : (
+                  <Sparkles className="w-[18px] h-[18px]" />
+                )}
+              </button>
+            )}
+            {titleBackup !== null && (
+              <button
+                type="button"
+                onClick={undoTitlePolish}
+                title="撤销润色，恢复原文"
+                className="mt-0.5 p-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-white cursor-pointer"
+              >
+                <RotateCcw className="w-[18px] h-[18px]" />
+              </button>
+            )}
           </div>
 
           {/* Steps */}
@@ -1283,15 +1342,44 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           >
             <span className="text-[11px] font-medium text-[#8a8886] select-none">备注</span>
             {onExpandNote && (
-              <button
-                type="button"
-                onClick={onExpandNote}
-                title="弹出放大编辑备注"
-                aria-label="弹出放大编辑备注"
-                className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-0.5">
+                {aiEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => runPolish('note')}
+                    disabled={polishing !== null || !task.body.trim()}
+                    title="AI 润色备注"
+                    className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                  >
+                    {polishing === 'note' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+                {noteBackup !== null && (
+                  <button
+                    type="button"
+                    onClick={undoNotePolish}
+                    title="撤销润色，恢复原文"
+                    className="p-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {onExpandNote && (
+                  <button
+                    type="button"
+                    onClick={onExpandNote}
+                    title="弹出放大编辑备注"
+                    aria-label="弹出放大编辑备注"
+                    className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
           <div className="relative">
@@ -1319,6 +1407,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 onPick={noteAssist.applyTag}
                 aiTags={noteAssist.aiItems}
                 aiLoading={noteAssist.aiLoading}
+                onRefreshAi={noteAssist.refreshAi}
               />
             )}
           </div>

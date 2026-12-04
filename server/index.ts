@@ -34,6 +34,7 @@ import {
   confirmPendingAgentActions,
   handleAgentChatTurn,
   suggestTagsWithAi,
+  polishTextWithAi,
   startTagSuggestionPrefetcher,
   loadAgentHistory,
   saveAgentHistory,
@@ -1314,6 +1315,15 @@ const agentContext: AgentServerContext = {
   resolveSafePathInDir,
   getTrashAttachmentsDir,
 };
+
+app.post('/api/agent/polish', async (req, res) => {
+  try {
+    const result = await polishTextWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, text: '', error: (err as Error).message });
+  }
+});
 
 app.post('/api/agent/suggest-tags', async (req, res) => {
   try {

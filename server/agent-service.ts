@@ -2203,6 +2203,8 @@ export interface TagSuggestionRequest {
   listName?: string;
   existingTags?: string[];
   limit?: number;
+  /** Tags the user already saw; the model should pick different ones ("换一批"). */
+  exclude?: string[];
 }
 
 /**
@@ -2229,9 +2231,14 @@ export async function suggestTagsWithAi(
     if (!title && !body) return { available: false, tags: [] };
 
     const cacheKey = tagSuggestionKey(title, body);
-    const cached = tagSuggestionCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
-      return { available: cached.tags.length > 0, tags: cached.tags };
+    const exclude = Array.isArray(payload.exclude)
+      ? payload.exclude.filter((t) => typeof t === 'string' && t.trim())
+      : [];
+    if (exclude.length === 0) {
+      const cached = tagSuggestionCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
+        return { available: cached.tags.length > 0, tags: cached.tags };
+      }
     }
     const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
 
@@ -2241,11 +2248,36 @@ export async function suggestTagsWithAi(
       `任务标题：${title}`,
       body ? `任务备注：${body.slice(0, 800)}` : '',
       payload.listName ? `所属列表：${payload.listName}` : '',
+      exclude.length > 0 ? `不要选择这些已经给过的标签：${exclude.join('、')}` : '',
       `要求：只从「已有标签」中选择最多 ${limit} 个，每行输出一个标签（保持原样，带 #），不要输出解释、编号或其他任何内容。`,
     ]
       .filter(Boolean)
       .join('\n');
 
+    const result = await runOneShotPrompt(ctx, prompt, settings, TAG_SUGGEST_TIMEOUT_MS);
+    if (!result.available) return { available: false, tags: [] };
+
+    const tags = parseSuggestedTags(result.text, existing, limit).filter(
+      (tag) => !exclude.some((x) => x.toLowerCase() === tag.toLowerCase())
+    );
+    if (tags.length > 0) {
+      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
+    }
+    return { available: tags.length > 0, engine: result.engine, tags };
+  } catch {
+    return { available: false, tags: [] };
+  }
+}
+
+/** Run a single prompt against the configured AI engine (API preferred when configured). */
+async function runOneShotPrompt(
+  ctx: AgentServerContext,
+  prompt: string,
+  settings: AppSettings,
+  timeoutMs: number
+): Promise<{ available: boolean; engine?: AgentEngineType; text: string }> {
+  try {
+    const paths = ctx.getStoragePaths();
     const order = normalizeCliOrder(settings.agentCliOrder);
     let clis: DetectedCliInfo[];
     if (tagSuggestCliCache && Date.now() - tagSuggestCliCache.at < 5 * 60 * 1000) {
@@ -2256,15 +2288,13 @@ export async function suggestTagsWithAi(
     }
     let engine: AgentEngineType = settings.agentEngine || 'auto';
     if (engine === 'auto') {
-      // The HTTP API answers much faster than a local CLI, so prefer it when configured.
-      if (settings.agentApiBaseUrl?.trim()) {
-        engine = 'openai-api';
-      } else {
+      if (settings.agentApiBaseUrl?.trim()) engine = 'openai-api';
+      else {
         const ready = order
           .map((eng) => clis.find((c) => c.engineType === eng && c.available))
           .find(Boolean);
         if (ready) engine = ready.engineType;
-        else return { available: false, tags: [] };
+        else return { available: false, text: '' };
       }
     }
 
@@ -2278,53 +2308,78 @@ export async function suggestTagsWithAi(
       const res = await fetch(url, {
         method: 'POST',
         headers,
-        signal: AbortSignal.timeout(TAG_SUGGEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify(
           engine === 'ollama'
             ? { model, messages: [{ role: 'user', content: prompt }], stream: false, options: { temperature: 0.2 } }
             : { model, messages: [{ role: 'user', content: prompt }], temperature: 0.2 }
         ),
       });
-      if (!res.ok) return { available: false, tags: [] };
+      if (!res.ok) return { available: false, text: '' };
       const data = (await res.json()) as any;
-      raw =
-        (engine === 'ollama' ? data?.message?.content : data?.choices?.[0]?.message?.content) || '';
+      raw = (engine === 'ollama' ? data?.message?.content : data?.choices?.[0]?.message?.content) || '';
     } else {
       const cliEntry = clis.find((c) => c.engineType === engine);
       const exe = settings.agentCliPath?.trim() || cliEntry?.executable;
-      if (!exe) return { available: false, tags: [] };
+      if (!exe) return { available: false, text: '' };
       const call = (async () => {
-        if (engine === 'codex') {
-          return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {});
-        }
+        if (engine === 'codex') return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {});
         if (engine === 'codebuddy') {
           const args = ['-p', '--output-format', 'text', '--tools', '', '--no-session-persistence'];
           if (settings.agentModel?.trim()) args.push('--model', settings.agentModel.trim());
-          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+          return runGenericCli(exe, args, prompt, paths.todoDir, timeoutMs);
         }
         if (engine === 'claude') {
           const args = ['-p', '--output-format', 'text'];
           if (settings.agentModel?.trim()) args.push('--model', settings.agentModel.trim());
-          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+          return runGenericCli(exe, args, prompt, paths.todoDir, timeoutMs);
         }
-        if (engine === 'dsh') {
-          return runGenericCli(exe, ['--profile', 'headless', '-'], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
-        }
-        return runGenericCli(exe, [], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        if (engine === 'dsh') return runGenericCli(exe, ['--profile', 'headless', '-'], prompt, paths.todoDir, timeoutMs);
+        return runGenericCli(exe, [], prompt, paths.todoDir, timeoutMs);
       })();
       const timeout = new Promise<string>((resolve) =>
-        setTimeout(() => resolve(''), TAG_SUGGEST_TIMEOUT_MS + 2000)
+        setTimeout(() => resolve(''), timeoutMs + 2000)
       );
       raw = await Promise.race([call, timeout]);
     }
-
-    const tags = parseSuggestedTags(raw || '', existing, limit);
-    if (tags.length > 0) {
-      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
-    }
-    return { available: tags.length > 0, engine, tags };
+    return { available: Boolean(raw.trim()), engine, text: raw };
   } catch {
-    return { available: false, tags: [] };
+    return { available: false, text: '' };
+  }
+}
+
+const POLISH_TIMEOUT_MS = 40000;
+
+/** Polish a task title or note with the configured AI engine. */
+export async function polishTextWithAi(
+  ctx: AgentServerContext,
+  payload: { text?: string; kind?: 'title' | 'note' }
+): Promise<{ available: boolean; text: string }> {
+  try {
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, text: '' };
+    const text = (payload.text || '').trim();
+    if (!text) return { available: false, text: '' };
+    const kind = payload.kind === 'note' ? 'note' : 'title';
+    const prompt = [
+      '你是中文任务文案润色助手。',
+      kind === 'title'
+        ? '请润色下面这条任务标题：更准确、简洁、可执行；保留原有的 #标签 原样，不要增删标签；只输出润色后的标题本身，不要解释、不要引号、不要 Markdown。'
+        : '请润色下面这段任务备注：更清晰、通顺、有条理；保留所有数字、日期、人名、链接和 #标签；只输出润色后的正文，不要解释、不要 Markdown 代码块。',
+      '----',
+      text.slice(0, 2000),
+    ].join('\n');
+    const result = await runOneShotPrompt(ctx, prompt, settings, POLISH_TIMEOUT_MS);
+    if (!result.available) return { available: false, text: '' };
+    const cleaned = result.text
+      .trim()
+      .replace(/^```[a-zA-Z]*\s*/i, '')
+      .replace(/```$/g, '')
+      .trim();
+    return { available: Boolean(cleaned), text: cleaned };
+  } catch {
+    return { available: false, text: '' };
   }
 }
 

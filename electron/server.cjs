@@ -2399,9 +2399,12 @@ async function suggestTagsWithAi(ctx, payload) {
     const body = (payload.body || "").trim();
     if (!title && !body) return { available: false, tags: [] };
     const cacheKey = tagSuggestionKey(title, body);
-    const cached = tagSuggestionCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
-      return { available: cached.tags.length > 0, tags: cached.tags };
+    const exclude = Array.isArray(payload.exclude) ? payload.exclude.filter((t) => typeof t === "string" && t.trim()) : [];
+    if (exclude.length === 0) {
+      const cached = tagSuggestionCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
+        return { available: cached.tags.length > 0, tags: cached.tags };
+      }
     }
     const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
     const prompt = [
@@ -2410,8 +2413,25 @@ async function suggestTagsWithAi(ctx, payload) {
       `\u4EFB\u52A1\u6807\u9898\uFF1A${title}`,
       body ? `\u4EFB\u52A1\u5907\u6CE8\uFF1A${body.slice(0, 800)}` : "",
       payload.listName ? `\u6240\u5C5E\u5217\u8868\uFF1A${payload.listName}` : "",
+      exclude.length > 0 ? `\u4E0D\u8981\u9009\u62E9\u8FD9\u4E9B\u5DF2\u7ECF\u7ED9\u8FC7\u7684\u6807\u7B7E\uFF1A${exclude.join("\u3001")}` : "",
       `\u8981\u6C42\uFF1A\u53EA\u4ECE\u300C\u5DF2\u6709\u6807\u7B7E\u300D\u4E2D\u9009\u62E9\u6700\u591A ${limit} \u4E2A\uFF0C\u6BCF\u884C\u8F93\u51FA\u4E00\u4E2A\u6807\u7B7E\uFF08\u4FDD\u6301\u539F\u6837\uFF0C\u5E26 #\uFF09\uFF0C\u4E0D\u8981\u8F93\u51FA\u89E3\u91CA\u3001\u7F16\u53F7\u6216\u5176\u4ED6\u4EFB\u4F55\u5185\u5BB9\u3002`
     ].filter(Boolean).join("\n");
+    const result = await runOneShotPrompt(ctx, prompt, settings, TAG_SUGGEST_TIMEOUT_MS);
+    if (!result.available) return { available: false, tags: [] };
+    const tags = parseSuggestedTags(result.text, existing, limit).filter(
+      (tag) => !exclude.some((x) => x.toLowerCase() === tag.toLowerCase())
+    );
+    if (tags.length > 0) {
+      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
+    }
+    return { available: tags.length > 0, engine: result.engine, tags };
+  } catch {
+    return { available: false, tags: [] };
+  }
+}
+async function runOneShotPrompt(ctx, prompt, settings, timeoutMs) {
+  try {
+    const paths = ctx.getStoragePaths();
     const order = normalizeCliOrder(settings.agentCliOrder);
     let clis;
     if (tagSuggestCliCache && Date.now() - tagSuggestCliCache.at < 5 * 60 * 1e3) {
@@ -2422,12 +2442,11 @@ async function suggestTagsWithAi(ctx, payload) {
     }
     let engine = settings.agentEngine || "auto";
     if (engine === "auto") {
-      if (settings.agentApiBaseUrl?.trim()) {
-        engine = "openai-api";
-      } else {
+      if (settings.agentApiBaseUrl?.trim()) engine = "openai-api";
+      else {
         const ready = order.map((eng) => clis.find((c) => c.engineType === eng && c.available)).find(Boolean);
         if (ready) engine = ready.engineType;
-        else return { available: false, tags: [] };
+        else return { available: false, text: "" };
       }
     }
     let raw = "";
@@ -2440,50 +2459,65 @@ async function suggestTagsWithAi(ctx, payload) {
       const res = await fetch(url, {
         method: "POST",
         headers,
-        signal: AbortSignal.timeout(TAG_SUGGEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify(
           engine === "ollama" ? { model, messages: [{ role: "user", content: prompt }], stream: false, options: { temperature: 0.2 } } : { model, messages: [{ role: "user", content: prompt }], temperature: 0.2 }
         )
       });
-      if (!res.ok) return { available: false, tags: [] };
+      if (!res.ok) return { available: false, text: "" };
       const data = await res.json();
       raw = (engine === "ollama" ? data?.message?.content : data?.choices?.[0]?.message?.content) || "";
     } else {
       const cliEntry = clis.find((c) => c.engineType === engine);
       const exe = settings.agentCliPath?.trim() || cliEntry?.executable;
-      if (!exe) return { available: false, tags: [] };
+      if (!exe) return { available: false, text: "" };
       const call = (async () => {
-        if (engine === "codex") {
-          return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {
-          });
-        }
+        if (engine === "codex") return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {
+        });
         if (engine === "codebuddy") {
           const args = ["-p", "--output-format", "text", "--tools", "", "--no-session-persistence"];
           if (settings.agentModel?.trim()) args.push("--model", settings.agentModel.trim());
-          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+          return runGenericCli(exe, args, prompt, paths.todoDir, timeoutMs);
         }
         if (engine === "claude") {
           const args = ["-p", "--output-format", "text"];
           if (settings.agentModel?.trim()) args.push("--model", settings.agentModel.trim());
-          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+          return runGenericCli(exe, args, prompt, paths.todoDir, timeoutMs);
         }
-        if (engine === "dsh") {
-          return runGenericCli(exe, ["--profile", "headless", "-"], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
-        }
-        return runGenericCli(exe, [], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        if (engine === "dsh") return runGenericCli(exe, ["--profile", "headless", "-"], prompt, paths.todoDir, timeoutMs);
+        return runGenericCli(exe, [], prompt, paths.todoDir, timeoutMs);
       })();
       const timeout = new Promise(
-        (resolve) => setTimeout(() => resolve(""), TAG_SUGGEST_TIMEOUT_MS + 2e3)
+        (resolve) => setTimeout(() => resolve(""), timeoutMs + 2e3)
       );
       raw = await Promise.race([call, timeout]);
     }
-    const tags = parseSuggestedTags(raw || "", existing, limit);
-    if (tags.length > 0) {
-      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
-    }
-    return { available: tags.length > 0, engine, tags };
+    return { available: Boolean(raw.trim()), engine, text: raw };
   } catch {
-    return { available: false, tags: [] };
+    return { available: false, text: "" };
+  }
+}
+var POLISH_TIMEOUT_MS = 4e4;
+async function polishTextWithAi(ctx, payload) {
+  try {
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, text: "" };
+    const text = (payload.text || "").trim();
+    if (!text) return { available: false, text: "" };
+    const kind = payload.kind === "note" ? "note" : "title";
+    const prompt = [
+      "\u4F60\u662F\u4E2D\u6587\u4EFB\u52A1\u6587\u6848\u6DA6\u8272\u52A9\u624B\u3002",
+      kind === "title" ? "\u8BF7\u6DA6\u8272\u4E0B\u9762\u8FD9\u6761\u4EFB\u52A1\u6807\u9898\uFF1A\u66F4\u51C6\u786E\u3001\u7B80\u6D01\u3001\u53EF\u6267\u884C\uFF1B\u4FDD\u7559\u539F\u6709\u7684 #\u6807\u7B7E \u539F\u6837\uFF0C\u4E0D\u8981\u589E\u5220\u6807\u7B7E\uFF1B\u53EA\u8F93\u51FA\u6DA6\u8272\u540E\u7684\u6807\u9898\u672C\u8EAB\uFF0C\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981\u5F15\u53F7\u3001\u4E0D\u8981 Markdown\u3002" : "\u8BF7\u6DA6\u8272\u4E0B\u9762\u8FD9\u6BB5\u4EFB\u52A1\u5907\u6CE8\uFF1A\u66F4\u6E05\u6670\u3001\u901A\u987A\u3001\u6709\u6761\u7406\uFF1B\u4FDD\u7559\u6240\u6709\u6570\u5B57\u3001\u65E5\u671F\u3001\u4EBA\u540D\u3001\u94FE\u63A5\u548C #\u6807\u7B7E\uFF1B\u53EA\u8F93\u51FA\u6DA6\u8272\u540E\u7684\u6B63\u6587\uFF0C\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981 Markdown \u4EE3\u7801\u5757\u3002",
+      "----",
+      text.slice(0, 2e3)
+    ].join("\n");
+    const result = await runOneShotPrompt(ctx, prompt, settings, POLISH_TIMEOUT_MS);
+    if (!result.available) return { available: false, text: "" };
+    const cleaned = result.text.trim().replace(/^```[a-zA-Z]*\s*/i, "").replace(/```$/g, "").trim();
+    return { available: Boolean(cleaned), text: cleaned };
+  } catch {
+    return { available: false, text: "" };
   }
 }
 async function handleAgentChatTurn(ctx, payload, onProgress) {
@@ -3823,6 +3857,14 @@ var agentContext = {
   resolveSafePathInDir,
   getTrashAttachmentsDir
 };
+app.post("/api/agent/polish", async (req, res) => {
+  try {
+    const result = await polishTextWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, text: "", error: err.message });
+  }
+});
 app.post("/api/agent/suggest-tags", async (req, res) => {
   try {
     const result = await suggestTagsWithAi(agentContext, req.body || {});
