@@ -215,15 +215,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   if (!menu) return null;
 
-  const itemCls = `w-full flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] ${
+  const itemCls = `w-full flex items-center gap-2.5 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out hover:translate-x-[2px] active:scale-[0.985] ${
     darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
   }`;
 
-  const subTriggerCls = `w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.985] ${
+  const subTriggerCls = `w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-[13px] text-left cursor-pointer transition-[background-color,color,transform] duration-150 ease-out hover:translate-x-[2px] active:scale-[0.985] ${
     darkMode ? 'hover:bg-[#323130] text-[#f3f2f1]' : 'hover:bg-[#f3f2f1] text-[#323130]'
   }`;
 
-  const panelCls = `fixed z-50 w-[236px] rounded-[4px] shadow-2xl border py-1 animate-fade-scale ${
+  const panelCls = `fixed z-50 w-[236px] rounded-[4px] shadow-2xl border py-1 animate-menu-in ${
     darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
   }`;
 

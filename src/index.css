@@ -202,7 +202,7 @@
 @keyframes subMenuIn {
   from {
     opacity: 0;
-    transform: translateX(-4px) scale(0.97);
+    transform: translateX(-8px) scale(0.95);
   }
   to {
     opacity: 1;
@@ -211,7 +211,24 @@
 }
 
 .animate-sub-menu {
-  animation: subMenuIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: subMenuIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: left center;
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-menu-in {
+  animation: menuIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top left;
 }
 
 @keyframes ringPop {

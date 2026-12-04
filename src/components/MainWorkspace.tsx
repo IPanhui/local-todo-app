@@ -1386,7 +1386,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                             key={field}
                             type="button"
                             onClick={() => setPrefs({ sortBy: field })}
-                            className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[13px] cursor-pointer ${
+                            className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-[13px] cursor-pointer transition-colors ${
                               darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                             } ${activePrefs.sortBy === field ? 'font-semibold text-[#2564cf] dark:text-[#78a5f2]' : ''}`}
                           >
@@ -1400,7 +1400,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         onClick={() =>
                           setPrefs({ sortDir: activePrefs.sortDir === 'asc' ? 'desc' : 'asc' })
                         }
-                        className={`mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] cursor-pointer ${
+                        className={`mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] cursor-pointer transition-colors ${
                           darkMode
                             ? 'hover:bg-[#323130] text-[#a19f9d]'
                             : 'hover:bg-[#f3f2f1] text-[#605e5c]'
@@ -1622,7 +1622,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                     onNotify?.(`已完成 ${selectedTaskIds.length} 项任务`);
                     onClearSelection();
                   }}
-                  className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#107c41]/12 text-[#107c41] dark:text-emerald-400 hover:bg-[#107c41]/20 cursor-pointer transition-all duration-150 ease-out active:scale-[0.97]"
                 >
                   完成
                 </button>
@@ -1633,7 +1633,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                     onNotify?.(`已将 ${selectedTaskIds.length} 项任务加入我的一天`);
                     onClearSelection();
                   }}
-                  className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#5c7cfa]/12 text-[#2564cf] dark:text-[#78a5f2] hover:bg-[#5c7cfa]/20 cursor-pointer transition-all duration-150 ease-out active:scale-[0.97]"
                 >
                   我的一天
                 </button>
@@ -1641,13 +1641,13 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setBulkDueOpen((v) => !v)}
-                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer transition-all duration-150 ease-out active:scale-[0.97]"
                   >
                     到期时间
                   </button>
                   {bulkDueOpen && (
                     <div
-                      className={`absolute right-0 top-7 z-40 w-40 rounded shadow-xl border py-1 ${
+                      className={`absolute right-0 top-7 z-40 w-40 rounded shadow-xl border py-1 animate-fade-scale origin-top-right ${
                         darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
                       }`}
                     >
@@ -1665,7 +1665,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                             setBulkDueOpen(false);
                             onClearSelection();
                           }}
-                          className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${
+                          className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer transition-colors ${
                             darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                           }`}
                         >
@@ -1678,7 +1678,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                           setBulkDueOpen(false);
                           setBulkDateAnchor({ x: e.clientX, y: e.clientY });
                         }}
-                        className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${
+                        className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer transition-colors ${
                           darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                         }`}
                       >
@@ -1692,13 +1692,13 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setBulkMoveOpen((v) => !v)}
-                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer"
+                    className="px-2 py-1 rounded hover:bg-black/8 cursor-pointer transition-all duration-150 ease-out active:scale-[0.97]"
                   >
                     移动到...
                   </button>
                   {bulkMoveOpen && (
                     <div
-                      className={`absolute right-0 top-7 z-40 w-44 rounded shadow-xl border py-1 max-h-56 overflow-y-auto ${
+                      className={`absolute right-0 top-7 z-40 w-44 rounded shadow-xl border py-1 max-h-56 overflow-y-auto animate-fade-scale origin-top-right ${
                         darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
                       }`}
                     >
@@ -1712,7 +1712,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                             setBulkMoveOpen(false);
                             onClearSelection();
                           }}
-                          className={`w-full text-left px-3 py-1.5 truncate cursor-pointer ${
+                          className={`w-full text-left px-3 py-1.5 truncate cursor-pointer transition-colors ${
                             darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                           }`}
                         >
@@ -1727,7 +1727,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onBulkDelete(selectedTaskIds)}
-                  className="px-2 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#d13438]/12 text-[#d13438] hover:bg-[#d13438]/20 cursor-pointer transition-all duration-150 ease-out active:scale-[0.97]"
                 >
                   删除
                 </button>

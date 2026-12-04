@@ -110,7 +110,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
               type="button"
               onClick={() => shiftMonth(-1)}
               title="上个月"
-              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer transition-colors active:scale-90"
             >
               <ChevronUp className="w-4 h-4" />
             </button>
@@ -118,7 +118,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
               type="button"
               onClick={() => shiftMonth(1)}
               title="下个月"
-              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer transition-colors active:scale-90"
             >
               <ChevronDown className="w-4 h-4" />
             </button>
@@ -141,7 +141,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
                 key={i}
                 type="button"
                 onClick={() => setSelected(c)}
-                className={`h-8 rounded text-[13px] flex items-center justify-center cursor-pointer transition-colors ${
+                className={`h-8 rounded text-[13px] flex items-center justify-center cursor-pointer transition-[background-color,color,transform] active:scale-90 ${
                   c.inMonth ? '' : 'text-[#8a8886]'
                 } ${chosen ? 'font-semibold' : 'hover:bg-black/8 dark:hover:bg-white/10'}`}
                 style={
@@ -162,7 +162,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className={`px-4 py-1.5 rounded text-[12px] cursor-pointer ${
+            className={`px-4 py-1.5 rounded text-[12px] cursor-pointer transition-all duration-150 ease-out active:scale-95 ${
               darkMode ? 'bg-[#3b3a39] hover:bg-[#484644]' : 'bg-[#f3f2f1] hover:bg-[#e1dfdd]'
             }`}
           >
@@ -173,7 +173,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
             onClick={() =>
               onSave(selected ? toKey(selected.y, selected.m, selected.d) : null)
             }
-            className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer"
+            className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer transition-all duration-150 ease-out hover:brightness-110 active:scale-95"
             style={{ backgroundColor: accentColor }}
           >
             保存
