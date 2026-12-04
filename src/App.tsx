@@ -24,6 +24,7 @@ import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection, getTodayStr } from './utils/helpers';
 import { collectTags } from './utils/tags';
+import { prefetchTagSuggestions } from './hooks/useTagAssist';
 import {
   buildMyDaySuggestionPrompt,
   parseAiSuggestionLines,
@@ -214,8 +215,23 @@ export function App() {
     liveContextMenu?.kind === 'task' ? ctxTargetIds(liveContextMenu.task.id).length : 1;
 
   // Handle search navigation
-  /** Jump to a task: switch to its list and open the detail panel. */
-  const handleOpenTask = (taskId: string) => {
+  /** Create a task and warm its AI tag suggestions in the background. */
+  const addTaskWithTagPrefetch = (params: Parameters<typeof store.addTask>[0]) => {
+    const created = store.addTask(params);
+    if (created) {
+      void prefetchTagSuggestions(
+        {
+          title: created.title,
+          body: created.body,
+          listName: db.lists.find((l) => l.id === created.listId)?.displayName,
+        },
+        allTags
+      );
+    }
+    return created;
+  };
+
+  /** Jump to a task: switch to its list and open the detail panel. */  const handleOpenTask = (taskId: string) => {
     const target = db.tasks.find((t) => t.id === taskId);
     if (!target) {
       showAppToast('该任务已不存在');
@@ -843,7 +859,7 @@ export function App() {
               const defaultListId =
                 (db.lists.find((l) => l.isDefault) || db.lists[0])?.id ||
                 'list_default_tasks';
-              store.addTask({
+              addTaskWithTagPrefetch({
                 title,
                 listId: defaultListId,
                 attachments: attachments && attachments.length > 0 ? attachments : undefined,
@@ -870,7 +886,7 @@ export function App() {
             onToggleComplete={(id) => store.toggleTaskComplete(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onSetTaskDueDate={(id, dueDate) => store.updateTask(id, { dueDate })}
-            onAddTask={(params) => store.addTask(params)}
+            onAddTask={addTaskWithTagPrefetch}
             onTaskContextMenu={(e, task) => {
               e.preventDefault();
               e.stopPropagation();
@@ -923,7 +939,7 @@ export function App() {
             onBulkMoveToList={store.bulkMoveToList}
             onBulkDelete={handleBulkDeleteWithConfirm}
             onNotify={showAppToast}
-            onAddTask={(params) => store.addTask(params)}
+            onAddTask={addTaskWithTagPrefetch}
             onCreateTaskFromFiles={async (files, params) => {
               if (!files.length) return;
               const stripExt = (name: string) => {

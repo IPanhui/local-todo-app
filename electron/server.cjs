@@ -2301,7 +2301,7 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
 }
 var TAG_SUGGEST_TIMEOUT_MS = 26e3;
 var tagSuggestCliCache = null;
-var TAG_SUGGEST_CACHE_TTL = 30 * 60 * 1e3;
+var TAG_SUGGEST_CACHE_TTL = 7 * 24 * 60 * 60 * 1e3;
 var tagSuggestionCache = /* @__PURE__ */ new Map();
 function tagSuggestionKey(title, body) {
   return `${(title || "").trim()}|${(body || "").trim().slice(0, 200)}`;
@@ -2318,40 +2318,55 @@ function collectTagNames(tasks) {
   return Array.from(seen.values());
 }
 var tagPrefetchStarted = false;
+var tagPrefetchLastDay = "";
+var TAG_PREFETCH_BUDGET_MS = 30 * 60 * 1e3;
 function startTagSuggestionPrefetcher(ctx) {
   if (tagPrefetchStarted) return;
   tagPrefetchStarted = true;
-  const run = async () => {
+  const runSweep = async () => {
+    const db = ctx.readCurrentDb();
+    const tagNames = collectTagNames(db.tasks);
+    if (tagNames.length === 0) return;
+    const startedAt = Date.now();
+    const pending = db.tasks.filter((t) => t.status !== "completed").sort((a, b) => (a.dueDate || "9999-12-31").localeCompare(b.dueDate || "9999-12-31"));
+    for (const task of pending) {
+      if (Date.now() - startedAt > TAG_PREFETCH_BUDGET_MS) break;
+      const key = tagSuggestionKey(task.title, task.body);
+      if (tagSuggestionCache.has(key)) continue;
+      try {
+        await suggestTagsWithAi(ctx, {
+          title: task.title,
+          body: task.body,
+          listName: db.lists.find((l) => l.id === task.listId)?.displayName || "",
+          existingTags: tagNames,
+          limit: 5
+        });
+      } catch {
+      }
+    }
+  };
+  const tick = async () => {
     try {
       const db = ctx.readCurrentDb();
       if (db.settings.aiEnabled === false) return;
-      const tagNames = collectTagNames(db.tasks);
-      if (tagNames.length === 0) return;
-      const pending = db.tasks.filter((t) => t.status !== "completed").sort((a, b) => (a.dueDate || "9999-12-31").localeCompare(b.dueDate || "9999-12-31")).slice(0, 40);
-      let computed = 0;
-      for (const task of pending) {
-        if (computed >= 3) break;
-        const key = tagSuggestionKey(task.title, task.body);
-        const cached = tagSuggestionCache.get(key);
-        if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) continue;
-        try {
-          await suggestTagsWithAi(ctx, {
-            title: task.title,
-            body: task.body,
-            listName: db.lists.find((l) => l.id === task.listId)?.displayName || "",
-            existingTags: tagNames,
-            limit: 5
-          });
-          computed += 1;
-        } catch {
-          computed += 1;
-        }
-      }
+      const target = (db.settings.tagPrefetchTime || "08:00").trim();
+      if (!/^\d{1,2}:\d{2}$/.test(target)) return;
+      const [th, tm] = target.split(":").map((n) => Number(n));
+      const now = /* @__PURE__ */ new Date();
+      const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const targetMinutes = th * 60 + tm;
+      if (nowMinutes < targetMinutes) return;
+      if (tagPrefetchLastDay === day) return;
+      tagPrefetchLastDay = day;
+      await runSweep();
     } catch {
     }
   };
-  setTimeout(run, 20 * 1e3);
-  const interval = setInterval(run, 10 * 60 * 1e3);
+  void tick();
+  const interval = setInterval(() => {
+    void tick();
+  }, 30 * 1e3);
   interval.unref?.();
 }
 function normalizeTagKey(value) {

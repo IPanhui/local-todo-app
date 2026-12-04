@@ -490,6 +490,7 @@ export function createInitialDatabase(): TodoDatabase {
       agentEngine: 'auto',
       agentCliOrder: ['codex', 'codebuddy', 'claude', 'dsh', 'antigravity'],
       agentConfirmMode: 'high-risk',
+      tagPrefetchTime: '08:00',
     },
     trash: [],
     smartListPrefs: {

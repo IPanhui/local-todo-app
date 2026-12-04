@@ -2083,7 +2083,8 @@ const TAG_SUGGEST_TIMEOUT_MS = 26000;
 let tagSuggestCliCache: { at: number; clis: DetectedCliInfo[] } | null = null;
 
 // AI tag-suggestion results, keyed by task content (title + note preview).
-const TAG_SUGGEST_CACHE_TTL = 30 * 60 * 1000;
+// Entries are kept for a week so unchanged tasks are never re-computed.
+const TAG_SUGGEST_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
 const tagSuggestionCache = new Map<string, { at: number; tags: string[] }>();
 
 function tagSuggestionKey(title: string, body: string): string {
@@ -2104,54 +2105,71 @@ function collectTagNames(tasks: { title: string }[]): string[] {
 }
 
 let tagPrefetchStarted = false;
+let tagPrefetchLastDay = '';
+const TAG_PREFETCH_BUDGET_MS = 30 * 60 * 1000;
 
 /**
- * Background job: pre-compute tag suggestions for upcoming incomplete tasks so the
- * dropdown is instant when the user opens them. Runs every 10 minutes.
+ * Background job: runs once a day at the time configured in settings
+ * (`tagPrefetchTime`, default 08:00) and pre-computes tag suggestions for every
+ * incomplete task. Tasks whose content already has a cached result are skipped.
  */
 export function startTagSuggestionPrefetcher(ctx: AgentServerContext): void {
   if (tagPrefetchStarted) return;
   tagPrefetchStarted = true;
 
-  const run = async () => {
+  const runSweep = async () => {
+    const db = ctx.readCurrentDb();
+    const tagNames = collectTagNames(db.tasks);
+    if (tagNames.length === 0) return;
+
+    const startedAt = Date.now();
+    const pending = db.tasks
+      .filter((t) => t.status !== 'completed')
+      .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'));
+
+    for (const task of pending) {
+      if (Date.now() - startedAt > TAG_PREFETCH_BUDGET_MS) break;
+      const key = tagSuggestionKey(task.title, task.body);
+      if (tagSuggestionCache.has(key)) continue;
+      try {
+        await suggestTagsWithAi(ctx, {
+          title: task.title,
+          body: task.body,
+          listName: db.lists.find((l) => l.id === task.listId)?.displayName || '',
+          existingTags: tagNames,
+          limit: 5,
+        });
+      } catch {
+        // keep sweeping
+      }
+    }
+  };
+
+  const tick = async () => {
     try {
       const db = ctx.readCurrentDb();
       if (db.settings.aiEnabled === false) return;
-      const tagNames = collectTagNames(db.tasks);
-      if (tagNames.length === 0) return;
-
-      const pending = db.tasks
-        .filter((t) => t.status !== 'completed')
-        .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'))
-        .slice(0, 40);
-
-      let computed = 0;
-      for (const task of pending) {
-        if (computed >= 3) break;
-        const key = tagSuggestionKey(task.title, task.body);
-        const cached = tagSuggestionCache.get(key);
-        if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) continue;
-        try {
-          await suggestTagsWithAi(ctx, {
-            title: task.title,
-            body: task.body,
-            listName: db.lists.find((l) => l.id === task.listId)?.displayName || '',
-            existingTags: tagNames,
-            limit: 5,
-          });
-          computed += 1;
-        } catch {
-          // one task failing should not stop the batch
-          computed += 1;
-        }
-      }
+      const target = (db.settings.tagPrefetchTime || '08:00').trim();
+      if (!/^\d{1,2}:\d{2}$/.test(target)) return;
+      const [th, tm] = target.split(':').map((n) => Number(n));
+      const now = new Date();
+      const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const targetMinutes = th * 60 + tm;
+      // Run at the configured time, or catch up once if the app starts later that day.
+      if (nowMinutes < targetMinutes) return;
+      if (tagPrefetchLastDay === day) return;
+      tagPrefetchLastDay = day;
+      await runSweep();
     } catch {
       // background job: ignore failures
     }
   };
 
-  setTimeout(run, 20 * 1000);
-  const interval = setInterval(run, 10 * 60 * 1000);
+  void tick();
+  const interval = setInterval(() => {
+    void tick();
+  }, 30 * 1000);
   interval.unref?.();
 }
 

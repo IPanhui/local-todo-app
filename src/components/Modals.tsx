@@ -1019,6 +1019,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className={`${inputCls} resize-y`}
                         />
                       </div>
+
+                      <div>
+                        <div className="text-[11.5px] text-[#8a8886] mb-1">
+                          每天定时预取 AI 标签建议
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            value={settings.tagPrefetchTime || '08:00'}
+                            onChange={(e) => onUpdateSettings({ tagPrefetchTime: e.target.value })}
+                            className={`${inputCls} !w-auto`}
+                          />
+                          <span className="text-[11px] text-[#8a8886] leading-snug">
+                            每天到这个时间，后台为全部未完成任务预先生成标签建议；内容没变的任务不会重复生成
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </>
                 )}

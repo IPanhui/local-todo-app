@@ -184,6 +184,8 @@ export interface AppSettings {
   agentApiBaseUrl?: string;
   agentApiKey?: string;
   agentConfirmMode?: AgentConfirmMode;
+  /** Daily time (HH:mm) for the background AI tag-suggestion prefetch. */
+  tagPrefetchTime?: string;
   agentSystemPrompt?: string;
 }
 
