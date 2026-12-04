@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp, Clock, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Clock, X } from 'lucide-react';
 import { getTodayStr } from '../utils/helpers';
 
 interface DatePickerPopoverProps {
@@ -20,7 +20,9 @@ const MINUTES = Array.from({ length: 60 }, (_v, i) => String(i).padStart(2, '0')
 const TIME_COLUMN_HEIGHT = 232;
 const TIME_ITEM_HEIGHT = 32;
 
-/** A scrollable number column that snaps to the highlighted center row. */
+/** A scrollable number column that loops endlessly and snaps to the center row. */
+const SCROLL_REPEATS = 3;
+
 const ScrollColumn: React.FC<{
   values: string[];
   value: string;
@@ -30,9 +32,11 @@ const ScrollColumn: React.FC<{
 }> = ({ values, value, onChange, darkMode, label }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const ignoreScroll = useRef(false);
+  const emitted = useRef<string | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
+  const period = values.length * TIME_ITEM_HEIGHT;
   const [spacer, setSpacer] = useState((TIME_COLUMN_HEIGHT - TIME_ITEM_HEIGHT) / 2);
 
   useEffect(() => {
@@ -47,11 +51,16 @@ const ScrollColumn: React.FC<{
     return () => observer.disconnect();
   }, []);
 
+  // Center the middle copy on the current value (skip when the user scrolled it there).
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (emitted.current === value) {
+      emitted.current = null;
+      return;
+    }
     const index = Math.max(0, values.indexOf(value));
-    const target = index * TIME_ITEM_HEIGHT;
+    const target = period + index * TIME_ITEM_HEIGHT;
     if (Math.abs(el.scrollTop - target) > 1) {
       ignoreScroll.current = true;
       el.scrollTop = target;
@@ -60,29 +69,48 @@ const ScrollColumn: React.FC<{
       }, 160);
       return () => window.clearTimeout(timer);
     }
-  }, [value, values, spacer]);
+  }, [value, values, period, spacer]);
 
   const handleScroll = () => {
-    if (ignoreScroll.current) return;
     const el = scrollRef.current;
     if (!el) return;
-    const index = Math.round(el.scrollTop / TIME_ITEM_HEIGHT);
-    const next = values[Math.max(0, Math.min(values.length - 1, index))];
-    if (next && next !== value) onChangeRef.current(next);
+    // Keep the scroll inside the middle copy so the list feels endless.
+    if (el.scrollTop < period * 0.5 || el.scrollTop > period * 1.5) {
+      ignoreScroll.current = true;
+      el.scrollTop = period + (((el.scrollTop % period) + period) % period);
+      window.setTimeout(() => {
+        ignoreScroll.current = false;
+      }, 120);
+    }
+    if (ignoreScroll.current) return;
+    const offset = (((el.scrollTop % period) + period) % period);
+    const index = Math.round(offset / TIME_ITEM_HEIGHT) % values.length;
+    const next = values[index];
+    if (next && next !== value) {
+      emitted.current = next;
+      onChangeRef.current(next);
+    }
   };
 
-  return (
-    <div
-      ref={scrollRef}
-      onScroll={handleScroll}
-      aria-label={label}
-      className="flex-1 h-full overflow-y-auto snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      <div style={{ height: spacer }} />
-      {values.map((item) => (
+  const items: React.ReactNode[] = [];
+  for (let copy = 0; copy < SCROLL_REPEATS; copy++) {
+    values.forEach((item) => {
+      items.push(
         <div
-          key={item}
-          onClick={() => onChangeRef.current(item)}
+          key={`${copy}-${item}`}
+          onClick={() => {
+            const el = scrollRef.current;
+            const index = values.indexOf(item);
+            if (el) {
+              ignoreScroll.current = true;
+              el.scrollTop = period + index * TIME_ITEM_HEIGHT;
+              window.setTimeout(() => {
+                ignoreScroll.current = false;
+              }, 160);
+            }
+            emitted.current = item;
+            onChangeRef.current(item);
+          }}
           className={`flex items-center justify-center text-[15px] cursor-pointer snap-center transition-colors ${
             item === value
               ? darkMode
@@ -94,7 +122,19 @@ const ScrollColumn: React.FC<{
         >
           {item}
         </div>
-      ))}
+      );
+    });
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={handleScroll}
+      aria-label={label}
+      className="flex-1 h-full overflow-y-auto snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <div style={{ height: spacer }} />
+      {items}
       <div style={{ height: spacer }} />
     </div>
   );
@@ -340,16 +380,11 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
                 />
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 mt-2">
-              <button
-                type="button"
-                onClick={() => setTimeOpen(false)}
-                className={`px-4 py-1.5 rounded text-[12px] cursor-pointer transition-all duration-150 ease-out active:scale-95 ${
-                  darkMode ? 'bg-[#3b3a39] hover:bg-[#484644]' : 'bg-[#f3f2f1] hover:bg-[#e1dfdd]'
-                }`}
-              >
-                取消
-              </button>
+            <div
+              className={`flex items-center mt-2 border-t ${
+                darkMode ? 'border-[#484644]' : 'border-[#e1dfdd]'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -357,10 +392,23 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
                   setMinute(draftMinute);
                   setTimeOpen(false);
                 }}
-                className="px-4 py-1.5 rounded text-[12px] font-medium text-white cursor-pointer transition-all duration-150 ease-out hover:brightness-110 active:scale-95"
-                style={{ backgroundColor: accentColor }}
+                title="确定"
+                className={`flex-1 flex items-center justify-center py-2.5 cursor-pointer transition-colors ${
+                  darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                }`}
               >
-                确定
+                <Check className="w-5 h-5" />
+              </button>
+              <div className={`w-px h-5 ${darkMode ? 'bg-[#484644]' : 'bg-[#e1dfdd]'}`} />
+              <button
+                type="button"
+                onClick={() => setTimeOpen(false)}
+                title="取消"
+                className={`flex-1 flex items-center justify-center py-2.5 cursor-pointer transition-colors ${
+                  darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                }`}
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
