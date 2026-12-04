@@ -12,6 +12,53 @@ export interface TagCorrection {
   suggestion: string;
 }
 
+// Cache AI tag suggestions per task content so repeat `#` typing is instant.
+const AI_SUGGEST_CACHE = new Map<string, { at: number; tags: string[] }>();
+const AI_SUGGEST_TTL = 5 * 60 * 1000;
+
+function aiCacheKey(ctx: { title?: string; body?: string } | undefined): string {
+  return `${(ctx?.title || '').trim()}|${(ctx?.body || '').trim().slice(0, 300)}`;
+}
+
+async function requestTagSuggestions(
+  ctx: { title?: string; body?: string; listName?: string } | undefined,
+  tags: TagSummary[],
+  signal?: AbortSignal
+): Promise<string[]> {
+  try {
+    const res = await fetch('/api/agent/suggest-tags', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        title: ctx?.title || '',
+        body: ctx?.body || '',
+        listName: ctx?.listName || '',
+        existingTags: tags.map((t) => t.tag),
+        limit: 5,
+      }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { available?: boolean; tags?: string[] };
+    return Array.isArray(data?.tags) ? data.tags : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Warm the cache when a task opens so the first `#` is instant. */
+export async function prefetchTagSuggestions(
+  ctx: { title?: string; body?: string; listName?: string },
+  tags: TagSummary[]
+): Promise<void> {
+  if (tags.length === 0) return;
+  const key = aiCacheKey(ctx);
+  const cached = AI_SUGGEST_CACHE.get(key);
+  if (cached && Date.now() - cached.at < AI_SUGGEST_TTL) return;
+  const result = await requestTagSuggestions(ctx, tags);
+  AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: result });
+}
+
 /** Finds the `#token` right before the caret, if any (a lone `#` counts). */
 function getTagToken(value: string, caret: number): TagToken | null {
   const before = value.slice(0, caret);
@@ -151,7 +198,7 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     return () => window.clearTimeout(timer);
   }, [value, tags, treatAsTagInput]);
 
-  // AI suggestions (existing tags only), debounced; skipped when AI is off.
+  // AI suggestions (existing tags only). Cached per task content; prefetched on task open.
   useEffect(() => {
     setAiItems([]);
     setAiAvailable(false);
@@ -159,33 +206,24 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
       setAiLoading(false);
       return;
     }
+    const ctx = aiContextRef.current || {};
+    const key = aiCacheKey(ctx);
+    const cached = AI_SUGGEST_CACHE.get(key);
+    if (cached && Date.now() - cached.at < AI_SUGGEST_TTL) {
+      setAiItems(cached.tags);
+      setAiAvailable(cached.tags.length > 0);
+      setAiLoading(false);
+      return;
+    }
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setAiLoading(true);
-      try {
-        const ctx = aiContextRef.current || {};
-        const res = await fetch('/api/agent/suggest-tags', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            title: ctx.title || '',
-            body: ctx.body || '',
-            listName: ctx.listName || '',
-            existingTags: tags.map((t) => t.tag),
-            limit: 5,
-          }),
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as { available?: boolean; tags?: string[] };
-        const suggested = Array.isArray(data?.tags) ? data.tags : [];
-        setAiAvailable(Boolean(data?.available) || suggested.length > 0);
-        setAiItems(suggested);
-      } catch {
-        // ignore (aborted / offline)
-      } finally {
-        setAiLoading(false);
-      }
+      const suggested = await requestTagSuggestions(ctx, tags, controller.signal);
+      if (controller.signal.aborted) return;
+      AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      setAiAvailable(suggested.length > 0);
+      setAiItems(suggested);
+      setAiLoading(false);
     }, 350);
     return () => {
       window.clearTimeout(timer);

@@ -2082,6 +2082,79 @@ const TAG_SUGGEST_TIMEOUT_MS = 26000;
 // CLI detection is slow (~several seconds); reuse the result for tag suggestions.
 let tagSuggestCliCache: { at: number; clis: DetectedCliInfo[] } | null = null;
 
+// AI tag-suggestion results, keyed by task content (title + note preview).
+const TAG_SUGGEST_CACHE_TTL = 30 * 60 * 1000;
+const tagSuggestionCache = new Map<string, { at: number; tags: string[] }>();
+
+function tagSuggestionKey(title: string, body: string): string {
+  return `${(title || '').trim()}|${(body || '').trim().slice(0, 200)}`;
+}
+
+/** Distinct hashtags used across task titles. */
+function collectTagNames(tasks: { title: string }[]): string[] {
+  const re = /(#[\w\u4e00-\u9fa5_-]+)/g;
+  const seen = new Map<string, string>();
+  for (const task of tasks) {
+    for (const match of task.title.matchAll(re)) {
+      const tag = match[1];
+      if (tag && tag.length > 1 && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+let tagPrefetchStarted = false;
+
+/**
+ * Background job: pre-compute tag suggestions for upcoming incomplete tasks so the
+ * dropdown is instant when the user opens them. Runs every 10 minutes.
+ */
+export function startTagSuggestionPrefetcher(ctx: AgentServerContext): void {
+  if (tagPrefetchStarted) return;
+  tagPrefetchStarted = true;
+
+  const run = async () => {
+    try {
+      const db = ctx.readCurrentDb();
+      if (db.settings.aiEnabled === false) return;
+      const tagNames = collectTagNames(db.tasks);
+      if (tagNames.length === 0) return;
+
+      const pending = db.tasks
+        .filter((t) => t.status !== 'completed')
+        .sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'))
+        .slice(0, 40);
+
+      let computed = 0;
+      for (const task of pending) {
+        if (computed >= 3) break;
+        const key = tagSuggestionKey(task.title, task.body);
+        const cached = tagSuggestionCache.get(key);
+        if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) continue;
+        try {
+          await suggestTagsWithAi(ctx, {
+            title: task.title,
+            body: task.body,
+            listName: db.lists.find((l) => l.id === task.listId)?.displayName || '',
+            existingTags: tagNames,
+            limit: 5,
+          });
+          computed += 1;
+        } catch {
+          // one task failing should not stop the batch
+          computed += 1;
+        }
+      }
+    } catch {
+      // background job: ignore failures
+    }
+  };
+
+  setTimeout(run, 20 * 1000);
+  const interval = setInterval(run, 10 * 60 * 1000);
+  interval.unref?.();
+}
+
 function normalizeTagKey(value: string): string {
   return value
     .trim()
@@ -2136,6 +2209,12 @@ export async function suggestTagsWithAi(
     const title = (payload.title || '').trim();
     const body = (payload.body || '').trim();
     if (!title && !body) return { available: false, tags: [] };
+
+    const cacheKey = tagSuggestionKey(title, body);
+    const cached = tagSuggestionCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
+      return { available: cached.tags.length > 0, tags: cached.tags };
+    }
     const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
 
     const prompt = [
@@ -2159,13 +2238,16 @@ export async function suggestTagsWithAi(
     }
     let engine: AgentEngineType = settings.agentEngine || 'auto';
     if (engine === 'auto') {
-      const ready = order
-        .map((eng) => clis.find((c) => c.engineType === eng && c.available))
-        .find(Boolean);
-      if (ready) engine = ready.engineType;
-      else if (settings.agentApiBaseUrl?.trim() && settings.agentApiKey?.trim()) engine = 'openai-api';
-      else if (settings.agentApiBaseUrl?.trim()) engine = 'openai-api';
-      else return { available: false, tags: [] };
+      // The HTTP API answers much faster than a local CLI, so prefer it when configured.
+      if (settings.agentApiBaseUrl?.trim()) {
+        engine = 'openai-api';
+      } else {
+        const ready = order
+          .map((eng) => clis.find((c) => c.engineType === eng && c.available))
+          .find(Boolean);
+        if (ready) engine = ready.engineType;
+        else return { available: false, tags: [] };
+      }
     }
 
     let raw = '';
@@ -2219,6 +2301,9 @@ export async function suggestTagsWithAi(
     }
 
     const tags = parseSuggestedTags(raw || '', existing, limit);
+    if (tags.length > 0) {
+      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
+    }
     return { available: tags.length > 0, engine, tags };
   } catch {
     return { available: false, tags: [] };

@@ -39,7 +39,7 @@ import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
-import { useTagAssist } from '../hooks/useTagAssist';
+import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
 import {
   addTagToTitle,
   extractTags,
@@ -220,6 +220,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     aiEnabled,
     aiContext: { title: task.title, body: task.body, listName: list?.displayName },
   });
+
+  // Warm the AI tag-suggestion cache when a task opens, so the first `#` is instant.
+  useEffect(() => {
+    if (!aiEnabled) return;
+    const timer = window.setTimeout(() => {
+      prefetchTagSuggestions(
+        { title: task.title, body: task.body, listName: list?.displayName },
+        allTags ?? []
+      );
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [aiEnabled, task.id, task.title, task.body, list?.displayName, allTags]);
 
   useEffect(() => {
     const el = titleTextareaRef.current;

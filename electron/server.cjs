@@ -2301,6 +2301,59 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
 }
 var TAG_SUGGEST_TIMEOUT_MS = 26e3;
 var tagSuggestCliCache = null;
+var TAG_SUGGEST_CACHE_TTL = 30 * 60 * 1e3;
+var tagSuggestionCache = /* @__PURE__ */ new Map();
+function tagSuggestionKey(title, body) {
+  return `${(title || "").trim()}|${(body || "").trim().slice(0, 200)}`;
+}
+function collectTagNames(tasks) {
+  const re = /(#[\w\u4e00-\u9fa5_-]+)/g;
+  const seen = /* @__PURE__ */ new Map();
+  for (const task of tasks) {
+    for (const match of task.title.matchAll(re)) {
+      const tag = match[1];
+      if (tag && tag.length > 1 && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+    }
+  }
+  return Array.from(seen.values());
+}
+var tagPrefetchStarted = false;
+function startTagSuggestionPrefetcher(ctx) {
+  if (tagPrefetchStarted) return;
+  tagPrefetchStarted = true;
+  const run = async () => {
+    try {
+      const db = ctx.readCurrentDb();
+      if (db.settings.aiEnabled === false) return;
+      const tagNames = collectTagNames(db.tasks);
+      if (tagNames.length === 0) return;
+      const pending = db.tasks.filter((t) => t.status !== "completed").sort((a, b) => (a.dueDate || "9999-12-31").localeCompare(b.dueDate || "9999-12-31")).slice(0, 40);
+      let computed = 0;
+      for (const task of pending) {
+        if (computed >= 3) break;
+        const key = tagSuggestionKey(task.title, task.body);
+        const cached = tagSuggestionCache.get(key);
+        if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) continue;
+        try {
+          await suggestTagsWithAi(ctx, {
+            title: task.title,
+            body: task.body,
+            listName: db.lists.find((l) => l.id === task.listId)?.displayName || "",
+            existingTags: tagNames,
+            limit: 5
+          });
+          computed += 1;
+        } catch {
+          computed += 1;
+        }
+      }
+    } catch {
+    }
+  };
+  setTimeout(run, 20 * 1e3);
+  const interval = setInterval(run, 10 * 60 * 1e3);
+  interval.unref?.();
+}
 function normalizeTagKey(value) {
   return value.trim().replace(/^[-*•\d.、\s]+/, "").replace(/^#+/, "").trim().toLowerCase();
 }
@@ -2330,6 +2383,11 @@ async function suggestTagsWithAi(ctx, payload) {
     const title = (payload.title || "").trim();
     const body = (payload.body || "").trim();
     if (!title && !body) return { available: false, tags: [] };
+    const cacheKey = tagSuggestionKey(title, body);
+    const cached = tagSuggestionCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < TAG_SUGGEST_CACHE_TTL) {
+      return { available: cached.tags.length > 0, tags: cached.tags };
+    }
     const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
     const prompt = [
       "\u4F60\u662F\u4EFB\u52A1\u6807\u7B7E\u52A9\u624B\u3002\u8BF7\u4ECE\u300C\u5DF2\u6709\u6807\u7B7E\u300D\u4E2D\u6311\u9009\u4E0E\u4EFB\u52A1\u6700\u76F8\u5173\u7684\u6807\u7B7E\u3002",
@@ -2349,11 +2407,13 @@ async function suggestTagsWithAi(ctx, payload) {
     }
     let engine = settings.agentEngine || "auto";
     if (engine === "auto") {
-      const ready = order.map((eng) => clis.find((c) => c.engineType === eng && c.available)).find(Boolean);
-      if (ready) engine = ready.engineType;
-      else if (settings.agentApiBaseUrl?.trim() && settings.agentApiKey?.trim()) engine = "openai-api";
-      else if (settings.agentApiBaseUrl?.trim()) engine = "openai-api";
-      else return { available: false, tags: [] };
+      if (settings.agentApiBaseUrl?.trim()) {
+        engine = "openai-api";
+      } else {
+        const ready = order.map((eng) => clis.find((c) => c.engineType === eng && c.available)).find(Boolean);
+        if (ready) engine = ready.engineType;
+        else return { available: false, tags: [] };
+      }
     }
     let raw = "";
     if (engine === "openai-api" || engine === "ollama") {
@@ -2403,6 +2463,9 @@ async function suggestTagsWithAi(ctx, payload) {
       raw = await Promise.race([call, timeout]);
     }
     const tags = parseSuggestedTags(raw || "", existing, limit);
+    if (tags.length > 0) {
+      tagSuggestionCache.set(cacheKey, { at: Date.now(), tags });
+    }
     return { available: tags.length > 0, engine, tags };
   } catch {
     return { available: false, tags: [] };
@@ -3902,6 +3965,7 @@ app.listen(PORT, "127.0.0.1", () => {
   console.log(`[Local To Do] Server listening on http://127.0.0.1:${PORT}`);
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
   startDbFileWatcher();
+  startTagSuggestionPrefetcher(agentContext);
   try {
     if (import_node_fs4.default.existsSync(storagePaths.dbFile)) {
       const db = readCurrentDb();

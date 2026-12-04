@@ -34,6 +34,7 @@ import {
   confirmPendingAgentActions,
   handleAgentChatTurn,
   suggestTagsWithAi,
+  startTagSuggestionPrefetcher,
   loadAgentHistory,
   saveAgentHistory,
   scanLocalAgentClis,
@@ -1486,6 +1487,8 @@ app.listen(PORT, '127.0.0.1', () => {
   console.log(`[Local To Do] Server listening on http://127.0.0.1:${PORT}`);
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
   startDbFileWatcher();
+  // Warm AI tag suggestions for upcoming incomplete tasks in the background.
+  startTagSuggestionPrefetcher(agentContext);
 
   // Heal any attachment whose DB storedName is in a subfolder while the file is still sitting at attachments root
   try {
