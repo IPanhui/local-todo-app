@@ -116,6 +116,7 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [previewAttachment, setPreviewAttachment] = useState<TaskAttachment | null>(null);
   const [noteModalTaskId, setNoteModalTaskId] = useState<string | null>(null);
+  const [noteModalOrigin, setNoteModalOrigin] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [emojiModalList, setEmojiModalList] = useState<TodoList | null>(null);
   const [renameModalList, setRenameModalList] = useState<TodoList | null>(null);
   const [renameModalGroup, setRenameModalGroup] = useState<ListGroup | null>(null);
@@ -1108,7 +1109,10 @@ export function App() {
                 }
                 onRemoveAttachment={(att) => store.removeAttachmentFromTask(activeDetailTask.id, att)}
                 onPreviewAttachment={(att) => setPreviewAttachment(att)}
-                onExpandNote={() => setNoteModalTaskId(activeDetailTask.id)}
+                onExpandNote={(rect) => {
+                  setNoteModalOrigin(rect ?? null);
+                  setNoteModalTaskId(activeDetailTask.id);
+                }}
                 taskAgentConversation={
                   aiEnabled
                     ? agent.conversations.find((c) => c.taskId === activeDetailTask.id) || null
@@ -1427,6 +1431,7 @@ export function App() {
         task={noteModalTask}
         darkMode={db.settings.darkMode}
         accentColor={activeAccent}
+        originRect={noteModalOrigin}
         onClose={() => setNoteModalTaskId(null)}
         onUpdateBody={(body) => {
           if (noteModalTask) {

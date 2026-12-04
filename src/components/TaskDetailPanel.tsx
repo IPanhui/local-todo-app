@@ -88,7 +88,7 @@ aiEnabled?: boolean;
   onApplyAttachmentUpload?: (added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => void;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
-  onExpandNote?: () => void;
+  onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
   taskAgentConversation?: AgentConversation | null;
   agentSending?: boolean;
   agentProgress?: string;
@@ -1376,7 +1376,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 {onExpandNote && (
                   <button
                     type="button"
-                    onClick={onExpandNote}
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      onExpandNote({ x: r.left, y: r.top, width: r.width, height: r.height });
+                    }}
                     title="弹出放大编辑备注"
                     aria-label="弹出放大编辑备注"
                     className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"

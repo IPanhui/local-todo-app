@@ -286,6 +286,36 @@
    animations are short and subtle, and users expect them to play even when
    the OS "show animations" switch is off. */
 
+@keyframes noteZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.16);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes noteZoomOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.16);
+  }
+}
+
+.animate-note-zoom-in {
+  animation: noteZoomIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-note-zoom-out {
+  animation: noteZoomOut 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 .app-drag {
   -webkit-app-region: drag;
 }

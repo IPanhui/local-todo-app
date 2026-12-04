@@ -2061,6 +2061,8 @@ interface NoteEditorModalProps {
   task: TodoTask | null;
   darkMode: boolean;
   accentColor?: string;
+  /** Bounding box of the button that opened the editor; used as the zoom origin. */
+  originRect?: { x: number; y: number; width: number; height: number } | null;
   onClose: () => void;
   onUpdateBody: (body: string) => void;
 }
@@ -2069,14 +2071,36 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   task,
   darkMode,
   accentColor = '#2564cf',
+  originRect,
   onClose,
   onUpdateBody,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [panelOrigin, setPanelOrigin] = useState('50% 50%');
+  const [closing, setClosing] = useState(false);
   const [initialBody, setInitialBody] = useState('');
   const [copied, setCopied] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [polishBackup, setPolishBackup] = useState<string | null>(null);
+
+  // Zoom from (and back to) the button that opened the editor.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || !originRect) return;
+    const rect = panel.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const x = ((originRect.x + originRect.width / 2 - rect.left) / rect.width) * 100;
+    const y = ((originRect.y + originRect.height / 2 - rect.top) / rect.height) * 100;
+    setPanelOrigin(`${Math.max(-20, Math.min(120, x))}% ${Math.max(-20, Math.min(120, y))}%`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
+
+  const requestClose = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(() => onClose(), 190);
+  };
 
   useEffect(() => {
     if (!task) return;
@@ -2125,10 +2149,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 animate-modal-backdrop"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
-        className={`w-full max-w-[780px] h-[76vh] max-h-[680px] rounded-xl shadow-2xl border flex flex-col overflow-hidden animate-modal-panel ${
+        ref={panelRef}
+        style={{ transformOrigin: panelOrigin }}
+        className={`w-full max-w-[780px] h-[76vh] max-h-[680px] rounded-xl shadow-2xl border flex flex-col overflow-hidden ${
+          closing ? 'animate-note-zoom-out' : 'animate-note-zoom-in'
+        } ${
           darkMode
             ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
             : 'bg-white border-[#edebe9] text-[#323130]'
@@ -2225,7 +2253,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               title="关闭 (Esc)"
               className={`p-1.5 rounded-md transition-colors cursor-pointer ${
                 darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
@@ -2245,10 +2273,10 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation();
-                onClose();
+                requestClose();
               } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
-                onClose();
+                requestClose();
               }
             }}
             placeholder="在这里输入详细备注、会议记录、清单或链接…"
@@ -2300,7 +2328,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="px-4 py-1.5 rounded-md text-[13px] font-medium text-white hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer shrink-0"
             style={{ backgroundColor: accentColor }}
           >
