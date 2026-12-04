@@ -9,9 +9,11 @@ interface TagSuggestListProps {
   accentColor: string;
   onPick: (tag: string) => void;
   placement?: 'below' | 'above';
+  aiTags?: string[];
+  aiLoading?: boolean;
 }
 
-/** Dropdown of matching tags while typing `#` in a title input. */
+/** Dropdown of matching tags while typing `#` in a title input, plus AI picks. */
 export const TagSuggestList: React.FC<TagSuggestListProps> = ({
   items,
   activeIndex,
@@ -19,8 +21,13 @@ export const TagSuggestList: React.FC<TagSuggestListProps> = ({
   accentColor,
   onPick,
   placement = 'below',
+  aiTags,
+  aiLoading,
 }) => {
-  if (items.length === 0) return null;
+  const aiList = (aiTags || []).filter(
+    (tag) => !items.some((item) => item.tag.toLowerCase() === tag.toLowerCase())
+  );
+  if (items.length === 0 && aiList.length === 0 && !aiLoading) return null;
   return (
     <div
       className={`absolute left-0 right-0 z-50 rounded-lg border shadow-xl py-1 animate-fade-scale ${
@@ -52,6 +59,31 @@ export const TagSuggestList: React.FC<TagSuggestListProps> = ({
           <span className="text-[11px] text-[#8a8886] shrink-0">{item.count}</span>
         </button>
       ))}
+
+      {(aiLoading || aiList.length > 0) && (
+        <div className={`${items.length > 0 ? 'mt-1 pt-1 border-t' : ''} ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
+          <div className="px-2.5 py-1 flex items-center gap-1.5 text-[10.5px] text-[#8a8886]">
+            <Sparkles className="w-3 h-3" style={{ color: accentColor }} />
+            {aiLoading ? 'AI 正在挑选相关标签…' : 'AI 建议'}
+          </div>
+          {aiList.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onPick(tag);
+              }}
+              className={`w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] text-left cursor-pointer transition-colors ${
+                darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#faf9f8]'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+              <span className="truncate">{tag}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

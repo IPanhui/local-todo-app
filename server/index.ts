@@ -33,6 +33,7 @@ import {
 import {
   confirmPendingAgentActions,
   handleAgentChatTurn,
+  suggestTagsWithAi,
   loadAgentHistory,
   saveAgentHistory,
   scanLocalAgentClis,
@@ -1312,6 +1313,15 @@ const agentContext: AgentServerContext = {
   resolveSafePathInDir,
   getTrashAttachmentsDir,
 };
+
+app.post('/api/agent/suggest-tags', async (req, res) => {
+  try {
+    const result = await suggestTagsWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, tags: [], error: (err as Error).message });
+  }
+});
 
 app.get('/api/agent/scan-clis', async (_req, res) => {
   try {

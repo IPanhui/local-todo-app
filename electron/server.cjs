@@ -2259,7 +2259,7 @@ function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
     child.stdin.end();
   });
 }
-function runGenericCli(executable, args, prompt, cwd) {
+function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
   return new Promise((resolve, reject) => {
     const inv = resolveWindowsSafeInvocation(executable, args);
     const child = (0, import_node_child_process.spawn)(inv.bin, inv.args, {
@@ -2275,8 +2275,8 @@ function runGenericCli(executable, args, prompt, cwd) {
         child.kill();
       } catch {
       }
-      reject(new Error("\u5916\u90E8 CLI \u8C03\u7528\u8D85\u65F6\uFF0890\u79D2\uFF09"));
-    }, 9e4);
+      reject(new Error(`\u5916\u90E8 CLI \u8C03\u7528\u8D85\u65F6\uFF08${Math.round(timeoutMs / 1e3)}\u79D2\uFF09`));
+    }, timeoutMs);
     child.stdout.on("data", (c) => {
       stdout += c.toString("utf8");
     });
@@ -2298,6 +2298,115 @@ function runGenericCli(executable, args, prompt, cwd) {
     child.stdin.write(prompt, "utf8");
     child.stdin.end();
   });
+}
+var TAG_SUGGEST_TIMEOUT_MS = 26e3;
+var tagSuggestCliCache = null;
+function normalizeTagKey(value) {
+  return value.trim().replace(/^[-*•\d.、\s]+/, "").replace(/^#+/, "").trim().toLowerCase();
+}
+function parseSuggestedTags(text, existing, limit) {
+  const known = new Map(existing.map((tag) => [normalizeTagKey(tag), tag]));
+  const found = [];
+  const pieces = text.split(/[\n\r,，、;；]+/);
+  for (const piece of pieces) {
+    const key = normalizeTagKey(piece);
+    if (!key) continue;
+    const hit = known.get(key);
+    if (hit && !found.includes(hit)) found.push(hit);
+    if (found.length >= limit) break;
+  }
+  return found;
+}
+async function suggestTagsWithAi(ctx, payload) {
+  try {
+    const paths = ctx.getStoragePaths();
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, tags: [] };
+    const existing = Array.from(
+      new Set((payload.existingTags || []).map((t) => t.trim()).filter((t) => t.replace(/^#+/, "").length >= 1))
+    );
+    if (existing.length === 0) return { available: false, tags: [] };
+    const title = (payload.title || "").trim();
+    const body = (payload.body || "").trim();
+    if (!title && !body) return { available: false, tags: [] };
+    const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
+    const prompt = [
+      "\u4F60\u662F\u4EFB\u52A1\u6807\u7B7E\u52A9\u624B\u3002\u8BF7\u4ECE\u300C\u5DF2\u6709\u6807\u7B7E\u300D\u4E2D\u6311\u9009\u4E0E\u4EFB\u52A1\u6700\u76F8\u5173\u7684\u6807\u7B7E\u3002",
+      `\u5DF2\u6709\u6807\u7B7E\uFF1A${existing.join("\u3001")}`,
+      `\u4EFB\u52A1\u6807\u9898\uFF1A${title}`,
+      body ? `\u4EFB\u52A1\u5907\u6CE8\uFF1A${body.slice(0, 800)}` : "",
+      payload.listName ? `\u6240\u5C5E\u5217\u8868\uFF1A${payload.listName}` : "",
+      `\u8981\u6C42\uFF1A\u53EA\u4ECE\u300C\u5DF2\u6709\u6807\u7B7E\u300D\u4E2D\u9009\u62E9\u6700\u591A ${limit} \u4E2A\uFF0C\u6BCF\u884C\u8F93\u51FA\u4E00\u4E2A\u6807\u7B7E\uFF08\u4FDD\u6301\u539F\u6837\uFF0C\u5E26 #\uFF09\uFF0C\u4E0D\u8981\u8F93\u51FA\u89E3\u91CA\u3001\u7F16\u53F7\u6216\u5176\u4ED6\u4EFB\u4F55\u5185\u5BB9\u3002`
+    ].filter(Boolean).join("\n");
+    const order = normalizeCliOrder(settings.agentCliOrder);
+    let clis;
+    if (tagSuggestCliCache && Date.now() - tagSuggestCliCache.at < 5 * 60 * 1e3) {
+      clis = tagSuggestCliCache.clis;
+    } else {
+      clis = await scanLocalAgentClis(order);
+      tagSuggestCliCache = { at: Date.now(), clis };
+    }
+    let engine = settings.agentEngine || "auto";
+    if (engine === "auto") {
+      const ready = order.map((eng) => clis.find((c) => c.engineType === eng && c.available)).find(Boolean);
+      if (ready) engine = ready.engineType;
+      else if (settings.agentApiBaseUrl?.trim() && settings.agentApiKey?.trim()) engine = "openai-api";
+      else if (settings.agentApiBaseUrl?.trim()) engine = "openai-api";
+      else return { available: false, tags: [] };
+    }
+    let raw = "";
+    if (engine === "openai-api" || engine === "ollama") {
+      const baseUrl = (settings.agentApiBaseUrl?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+      const model = settings.agentModel?.trim() || (engine === "ollama" ? "qwen2.5" : "gpt-4o-mini");
+      const headers = { "Content-Type": "application/json" };
+      if (settings.agentApiKey?.trim()) headers.Authorization = `Bearer ${settings.agentApiKey.trim()}`;
+      const url = engine === "ollama" ? `${baseUrl.replace(/\/v1$/, "")}/api/chat` : `${baseUrl}/chat/completions`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        signal: AbortSignal.timeout(TAG_SUGGEST_TIMEOUT_MS),
+        body: JSON.stringify(
+          engine === "ollama" ? { model, messages: [{ role: "user", content: prompt }], stream: false, options: { temperature: 0.2 } } : { model, messages: [{ role: "user", content: prompt }], temperature: 0.2 }
+        )
+      });
+      if (!res.ok) return { available: false, tags: [] };
+      const data = await res.json();
+      raw = (engine === "ollama" ? data?.message?.content : data?.choices?.[0]?.message?.content) || "";
+    } else {
+      const cliEntry = clis.find((c) => c.engineType === engine);
+      const exe = settings.agentCliPath?.trim() || cliEntry?.executable;
+      if (!exe) return { available: false, tags: [] };
+      const call = (async () => {
+        if (engine === "codex") {
+          return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {
+          });
+        }
+        if (engine === "codebuddy") {
+          const args = ["-p", "--output-format", "text", "--tools", "", "--no-session-persistence"];
+          if (settings.agentModel?.trim()) args.push("--model", settings.agentModel.trim());
+          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        if (engine === "claude") {
+          const args = ["-p", "--output-format", "text"];
+          if (settings.agentModel?.trim()) args.push("--model", settings.agentModel.trim());
+          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        if (engine === "dsh") {
+          return runGenericCli(exe, ["--profile", "headless", "-"], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        return runGenericCli(exe, [], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+      })();
+      const timeout = new Promise(
+        (resolve) => setTimeout(() => resolve(""), TAG_SUGGEST_TIMEOUT_MS + 2e3)
+      );
+      raw = await Promise.race([call, timeout]);
+    }
+    const tags = parseSuggestedTags(raw || "", existing, limit);
+    return { available: tags.length > 0, engine, tags };
+  } catch {
+    return { available: false, tags: [] };
+  }
 }
 async function handleAgentChatTurn(ctx, payload, onProgress) {
   const userAttachments = Array.isArray(payload.attachments) ? payload.attachments.filter((a) => a && a.name && a.storedName) : [];
@@ -3636,6 +3745,14 @@ var agentContext = {
   resolveSafePathInDir,
   getTrashAttachmentsDir
 };
+app.post("/api/agent/suggest-tags", async (req, res) => {
+  try {
+    const result = await suggestTagsWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, tags: [], error: err.message });
+  }
+});
 app.get("/api/agent/scan-clis", async (_req, res) => {
   try {
     const db = readCurrentDb();

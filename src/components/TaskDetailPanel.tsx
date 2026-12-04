@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -81,6 +81,7 @@ interface TaskDetailPanelProps {
   onPromoteStep: (stepId: string) => void;
   onStepContextMenu?: (e: React.MouseEvent, step: ChecklistItem) => void;
   allTags?: TagSummary[];
+aiEnabled?: boolean;
   onAddAttachment: (att: TaskAttachment) => void;
   onApplyAttachmentUpload?: (added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => void;
   onRemoveAttachment: (att: TaskAttachment) => void;
@@ -119,6 +120,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onPromoteStep,
   onStepContextMenu,
   allTags,
+  aiEnabled = true,
   onAddAttachment,
   onApplyAttachmentUpload,
   onRemoveAttachment,
@@ -180,14 +182,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   // `#` autocomplete + typo suggestion for the title.
   // Exclude tags that are already in the title: editing saves immediately, so the tag being typed
   // would otherwise look "known" and never be flagged as a typo.
-  const tagsForTitle = (allTags ?? []).filter(
-    (t) => !titleTags.some((x) => x.toLowerCase() === t.tag.toLowerCase())
+  const tagsForTitle = useMemo(
+    () =>
+      (allTags ?? []).filter(
+        (t) => !titleTags.some((x) => x.toLowerCase() === t.tag.toLowerCase())
+      ),
+    [allTags, task.title]
   );
   const tagAssist = useTagAssist({
     value: task.title,
     tags: tagsForTitle,
     onChange: (title) => onUpdateTask({ title }),
     inputRef: titleTextareaRef,
+    aiEnabled,
+    aiContext: { title: task.title, body: task.body, listName: list?.displayName },
   });
 
   // Typo suggestion for the "new tag" input.
@@ -197,6 +205,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     onChange: (next) => setNewTagInput(next),
     inputRef: newTagInputRef,
     treatAsTagInput: true,
+    aiEnabled: aiEnabled && openMenu === 'category',
+    aiAlways: true,
+    aiContext: { title: task.title, body: task.body, listName: list?.displayName },
   });
 
   useEffect(() => {
@@ -604,6 +615,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   darkMode={darkMode}
                   accentColor={accentColor}
                   onPick={tagAssist.applyTag}
+                  aiTags={tagAssist.aiItems}
+                  aiLoading={tagAssist.aiLoading}
                 />
               )}
               {tagAssist.correction && (
@@ -1064,6 +1077,28 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   onApply={newTagAssist.applyCorrection}
                   onDismiss={newTagAssist.dismissCorrection}
                 />
+              )}
+              {aiEnabled && (newTagAssist.aiLoading || newTagAssist.aiItems.length > 0) && (
+                <div className="flex flex-wrap items-center gap-1 px-0.5">
+                  <span
+                    className="text-[10.5px] flex items-center gap-1"
+                    style={{ color: accentColor }}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {newTagAssist.aiLoading ? 'AI 正在挑选…' : 'AI 建议'}
+                  </span>
+                  {newTagAssist.aiItems.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleTag(tag)}
+                      className="px-1.5 py-0.5 rounded text-[11px] cursor-pointer"
+                      style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
+                    >
+                      + {tag}
+                    </button>
+                  ))}
+                </div>
               )}
               <div className="max-h-56 overflow-y-auto space-y-0.5">
                 {(allTags ?? []).length === 0 && (

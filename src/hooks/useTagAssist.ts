@@ -34,12 +34,31 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
   inputRef: React.RefObject<T | null>;
   /** True for a dedicated "new tag" input: the whole value is treated as one tag. */
   treatAsTagInput?: boolean;
+  /** Ask the local AI for relevant existing tags (only used when enabled). */
+  aiEnabled?: boolean;
+  aiContext?: { title?: string; body?: string; listName?: string };
+  /** Run the AI suggestion even without a `#` token (tag pickers). */
+  aiAlways?: boolean;
 }) {
-  const { value, tags, onChange, inputRef, treatAsTagInput = false } = options;
+  const {
+    value,
+    tags,
+    onChange,
+    inputRef,
+    treatAsTagInput = false,
+    aiEnabled = false,
+    aiContext,
+    aiAlways = false,
+  } = options;
   const [token, setToken] = useState<TagToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [correction, setCorrection] = useState<TagCorrection | null>(null);
   const dismissed = useRef<Set<string>>(new Set());
+  const [aiItems, setAiItems] = useState<string[]>([]);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const aiContextRef = useRef(aiContext);
+  aiContextRef.current = aiContext;
 
   const items = useMemo(() => {
     if (!token) return [];
@@ -132,8 +151,49 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     return () => window.clearTimeout(timer);
   }, [value, tags, treatAsTagInput]);
 
-  const applyCorrection = useCallback(() => {
-    if (!correction) return;
+  // AI suggestions (existing tags only), debounced; skipped when AI is off.
+  useEffect(() => {
+    setAiItems([]);
+    setAiAvailable(false);
+    if (!aiEnabled || (!aiAlways && !token)) {
+      setAiLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setAiLoading(true);
+      try {
+        const ctx = aiContextRef.current || {};
+        const res = await fetch('/api/agent/suggest-tags', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            title: ctx.title || '',
+            body: ctx.body || '',
+            listName: ctx.listName || '',
+            existingTags: tags.map((t) => t.tag),
+            limit: 5,
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { available?: boolean; tags?: string[] };
+        const suggested = Array.isArray(data?.tags) ? data.tags : [];
+        setAiAvailable(Boolean(data?.available) || suggested.length > 0);
+        setAiItems(suggested);
+      } catch {
+        // ignore (aborted / offline)
+      } finally {
+        setAiLoading(false);
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [token, aiEnabled, aiAlways, tags]);
+
+  const applyCorrection = useCallback(() => {    if (!correction) return;
     if (treatAsTagInput) {
       onChange(correction.suggestion);
       setCorrection(null);
@@ -161,5 +221,8 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     correction,
     applyCorrection,
     dismissCorrection,
+    aiItems,
+    aiLoading,
+    aiAvailable,
   };
 }

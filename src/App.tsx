@@ -1085,6 +1085,7 @@ export function App() {
                   });
                 }}
                 allTags={allTags}
+                aiEnabled={aiEnabled}
                 onAddAttachment={(att) => store.addAttachmentToTask(activeDetailTask.id, att)}
                 onApplyAttachmentUpload={(added, updatedExisting) =>
                   store.applyAttachmentUpload(activeDetailTask.id, added, updatedExisting)

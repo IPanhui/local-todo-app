@@ -2030,7 +2030,8 @@ function runGenericCli(
   executable: string,
   args: string[],
   prompt: string,
-  cwd: string
+  cwd: string,
+  timeoutMs = 90000
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const inv = resolveWindowsSafeInvocation(executable, args);
@@ -2048,8 +2049,8 @@ function runGenericCli(
       } catch {
         // ignore
       }
-      reject(new Error('外部 CLI 调用超时（90秒）'));
-    }, 90000);
+      reject(new Error(`外部 CLI 调用超时（${Math.round(timeoutMs / 1000)}秒）`));
+    }, timeoutMs);
 
     child.stdout.on('data', (c: Buffer) => {
       stdout += c.toString('utf8');
@@ -2072,6 +2073,156 @@ function runGenericCli(
     child.stdin.write(prompt, 'utf8');
     child.stdin.end();
   });
+}
+
+// --- AI tag suggestions ---
+
+const TAG_SUGGEST_TIMEOUT_MS = 26000;
+
+// CLI detection is slow (~several seconds); reuse the result for tag suggestions.
+let tagSuggestCliCache: { at: number; clis: DetectedCliInfo[] } | null = null;
+
+function normalizeTagKey(value: string): string {
+  return value
+    .trim()
+    .replace(/^[-*•\d.、\s]+/, '')
+    .replace(/^#+/, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** Keep only tags that already exist, in the order the model returned them. */
+function parseSuggestedTags(text: string, existing: string[], limit: number): string[] {
+  const known = new Map(existing.map((tag) => [normalizeTagKey(tag), tag]));
+  const found: string[] = [];
+  const pieces = text.split(/[\n\r,，、;；]+/);
+  for (const piece of pieces) {
+    const key = normalizeTagKey(piece);
+    if (!key) continue;
+    const hit = known.get(key);
+    if (hit && !found.includes(hit)) found.push(hit);
+    if (found.length >= limit) break;
+  }
+  return found;
+}
+
+export interface TagSuggestionRequest {
+  title?: string;
+  body?: string;
+  listName?: string;
+  existingTags?: string[];
+  limit?: number;
+}
+
+/**
+ * Ask the configured AI engine to pick existing tags that fit a task.
+ * Returns `{ available: false }` when AI is disabled/unavailable so callers can fall back to local matching.
+ */
+export async function suggestTagsWithAi(
+  ctx: AgentServerContext,
+  payload: TagSuggestionRequest
+): Promise<{ available: boolean; engine?: string; tags: string[] }> {
+  try {
+    const paths = ctx.getStoragePaths();
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, tags: [] };
+
+    const existing = Array.from(
+      new Set((payload.existingTags || []).map((t) => t.trim()).filter((t) => t.replace(/^#+/, '').length >= 1))
+    );
+    if (existing.length === 0) return { available: false, tags: [] };
+
+    const title = (payload.title || '').trim();
+    const body = (payload.body || '').trim();
+    if (!title && !body) return { available: false, tags: [] };
+    const limit = Math.min(Math.max(payload.limit ?? 5, 1), 8);
+
+    const prompt = [
+      '你是任务标签助手。请从「已有标签」中挑选与任务最相关的标签。',
+      `已有标签：${existing.join('、')}`,
+      `任务标题：${title}`,
+      body ? `任务备注：${body.slice(0, 800)}` : '',
+      payload.listName ? `所属列表：${payload.listName}` : '',
+      `要求：只从「已有标签」中选择最多 ${limit} 个，每行输出一个标签（保持原样，带 #），不要输出解释、编号或其他任何内容。`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const order = normalizeCliOrder(settings.agentCliOrder);
+    let clis: DetectedCliInfo[];
+    if (tagSuggestCliCache && Date.now() - tagSuggestCliCache.at < 5 * 60 * 1000) {
+      clis = tagSuggestCliCache.clis;
+    } else {
+      clis = await scanLocalAgentClis(order);
+      tagSuggestCliCache = { at: Date.now(), clis };
+    }
+    let engine: AgentEngineType = settings.agentEngine || 'auto';
+    if (engine === 'auto') {
+      const ready = order
+        .map((eng) => clis.find((c) => c.engineType === eng && c.available))
+        .find(Boolean);
+      if (ready) engine = ready.engineType;
+      else if (settings.agentApiBaseUrl?.trim() && settings.agentApiKey?.trim()) engine = 'openai-api';
+      else if (settings.agentApiBaseUrl?.trim()) engine = 'openai-api';
+      else return { available: false, tags: [] };
+    }
+
+    let raw = '';
+    if (engine === 'openai-api' || engine === 'ollama') {
+      const baseUrl = (settings.agentApiBaseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const model = settings.agentModel?.trim() || (engine === 'ollama' ? 'qwen2.5' : 'gpt-4o-mini');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (settings.agentApiKey?.trim()) headers.Authorization = `Bearer ${settings.agentApiKey.trim()}`;
+      const url = engine === 'ollama' ? `${baseUrl.replace(/\/v1$/, '')}/api/chat` : `${baseUrl}/chat/completions`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(TAG_SUGGEST_TIMEOUT_MS),
+        body: JSON.stringify(
+          engine === 'ollama'
+            ? { model, messages: [{ role: 'user', content: prompt }], stream: false, options: { temperature: 0.2 } }
+            : { model, messages: [{ role: 'user', content: prompt }], temperature: 0.2 }
+        ),
+      });
+      if (!res.ok) return { available: false, tags: [] };
+      const data = (await res.json()) as any;
+      raw =
+        (engine === 'ollama' ? data?.message?.content : data?.choices?.[0]?.message?.content) || '';
+    } else {
+      const cliEntry = clis.find((c) => c.engineType === engine);
+      const exe = settings.agentCliPath?.trim() || cliEntry?.executable;
+      if (!exe) return { available: false, tags: [] };
+      const call = (async () => {
+        if (engine === 'codex') {
+          return runCodexCli(exe, prompt, settings.agentModel, paths.todoDir, () => {});
+        }
+        if (engine === 'codebuddy') {
+          const args = ['-p', '--output-format', 'text', '--tools', '', '--no-session-persistence'];
+          if (settings.agentModel?.trim()) args.push('--model', settings.agentModel.trim());
+          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        if (engine === 'claude') {
+          const args = ['-p', '--output-format', 'text'];
+          if (settings.agentModel?.trim()) args.push('--model', settings.agentModel.trim());
+          return runGenericCli(exe, args, prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        if (engine === 'dsh') {
+          return runGenericCli(exe, ['--profile', 'headless', '-'], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+        }
+        return runGenericCli(exe, [], prompt, paths.todoDir, TAG_SUGGEST_TIMEOUT_MS);
+      })();
+      const timeout = new Promise<string>((resolve) =>
+        setTimeout(() => resolve(''), TAG_SUGGEST_TIMEOUT_MS + 2000)
+      );
+      raw = await Promise.race([call, timeout]);
+    }
+
+    const tags = parseSuggestedTags(raw || '', existing, limit);
+    return { available: tags.length > 0, engine, tags };
+  } catch {
+    return { available: false, tags: [] };
+  }
 }
 
 // --- Main Chat Orchestrator ---

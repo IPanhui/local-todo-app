@@ -198,6 +198,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     tags: allTags ?? [],
     onChange: (next) => setNewTitle(next),
     inputRef: addInputRef,
+    aiEnabled: settings.aiEnabled !== false,
+    aiContext: { title: newTitle, listName: '' },
   });
   const [draftDueDate, setDraftDueDate] = useState<string | null>(null);
   const [draftReminder, setDraftReminder] = useState<string | null>(null);
@@ -1890,6 +1892,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   accentColor={accentColor}
                   onPick={tagAssist.applyTag}
                   placement="above"
+                  aiTags={tagAssist.aiItems}
+                  aiLoading={tagAssist.aiLoading}
                 />
               )}
               {tagAssist.correction && (
