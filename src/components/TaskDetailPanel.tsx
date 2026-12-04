@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -150,6 +150,17 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     el.style.height = `${Math.min(180, Math.max(44, el.scrollHeight))}px`;
   }, [task.id, task.title]);
 
+  // Scroll the detail body just enough to keep the whole input row (not just the input) visible.
+  const keepAiInputVisible = useCallback(() => {
+    const body = aiCardRef.current?.parentElement;
+    const row = aiInputRef.current?.parentElement;
+    if (!body || !row) return;
+    const bodyRect = body.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    const overflow = rowRect.bottom - (bodyRect.bottom - 8);
+    if (overflow > 0) body.scrollTop += overflow;
+  }, []);
+
   // AI card: collapse when clicking outside it or pressing Esc (draft text is kept).
   useEffect(() => {
     if (!aiExpanded) return;
@@ -178,31 +189,28 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     setAiExpanded(false);
   }, [task.id]);
 
-  // Keep the expanded AI card in view while it animates open (and make sure the input stays above the footer).
+  // Keep the input row visible through the whole expand animation (and after it).
   useEffect(() => {
     if (!aiExpanded) return;
-    const timers = [
-      window.setTimeout(() => {
-        aiCardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }, 90),
-      window.setTimeout(() => {
-        aiInputRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-      }, 380),
-    ];
-    return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [aiExpanded]);
+    let raf = 0;
+    const start = performance.now();
+    const tick = () => {
+      keepAiInputVisible();
+      if (performance.now() - start < 420) raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [aiExpanded, keepAiInputVisible]);
 
   // Keep the input visible while a long/streaming reply grows the card.
   useEffect(() => {
     if (!aiExpanded) return;
     const card = aiCardRef.current;
     if (!card || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      aiInputRef.current?.scrollIntoView({ block: 'nearest' });
-    });
+    const observer = new ResizeObserver(() => keepAiInputVisible());
     observer.observe(card);
     return () => observer.disconnect();
-  }, [aiExpanded]);
+  }, [aiExpanded, keepAiInputVisible]);
 
   // Auto-scroll the message list to the newest content while expanded.
   const aiMessages = taskAgentConversation?.messages ?? [];
