@@ -7,6 +7,7 @@ import {
   CornerDownLeft,
   ChevronDown,
   ArrowUp,
+  ArrowUpRight,
   FileText,
   ListTodo,
   Loader2,
@@ -46,6 +47,7 @@ interface AgentWorkspaceProps {
   tasks: TodoTask[];
   focusedTaskId: string | null;
   onChangeFocusedTaskId: (taskId: string | null) => void;
+  onOpenTask?: (taskId: string) => void;
   conversations: AgentConversation[];
   activeConversation: AgentConversation | null;
   onSelectConversation: (id: string | null) => void;
@@ -112,6 +114,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   tasks,
   focusedTaskId,
   onChangeFocusedTaskId,
+  onOpenTask,
   conversations,
   activeConversation,
   onSelectConversation,
@@ -776,17 +779,32 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                         })}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteConversation(conv.id);
-                      }}
-                      title="删除会话"
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center shrink-0">
+                      {conv.taskId && onOpenTask && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (conv.taskId) onOpenTask(conv.taskId);
+                          }}
+                          title="回到任务"
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] cursor-pointer"
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteConversation(conv.id);
+                        }}
+                        title="删除会话"
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 );
               })

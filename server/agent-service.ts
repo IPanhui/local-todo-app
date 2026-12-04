@@ -2117,20 +2117,21 @@ export async function handleAgentChatTurn(
     : undefined;
   const nowIso = new Date().toISOString();
 
+  const focusedTask = payload.focusedTaskId
+    ? db.tasks.find((t) => t.id === payload.focusedTaskId)
+    : undefined;
+
   if (!conv) {
     conv = {
       id: uid('conv'),
-      title: (rawUserText || userAttachments[0]?.name || '附件分析').slice(0, 28),
+      // Task-linked conversations are named after the task; others use the first message.
+      title: (focusedTask?.title || rawUserText || userAttachments[0]?.name || '附件分析').slice(0, 40),
       taskId: payload.focusedTaskId || null,
       createdAt: nowIso,
       updatedAt: nowIso,
       messages: [],
     };
   }
-
-  const focusedTask = payload.focusedTaskId
-    ? db.tasks.find((t) => t.id === payload.focusedTaskId)
-    : undefined;
 
   const userMsg: AgentChatMessage = {
     id: uid('msg'),

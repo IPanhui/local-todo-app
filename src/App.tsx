@@ -813,6 +813,15 @@ export function App() {
             tasks={db.tasks}
             focusedTaskId={agentFocusedTaskId}
             onChangeFocusedTaskId={setAgentFocusedTaskId}
+            onOpenTask={(taskId) => {
+              const target = db.tasks.find((t) => t.id === taskId);
+              if (!target) {
+                showAppToast('该任务已不存在');
+                return;
+              }
+              handleSelectView({ type: 'list', id: target.listId });
+              setSelectedTaskId(taskId);
+            }}
             conversations={agent.conversations}
             activeConversation={agent.activeConversation}
             onSelectConversation={agent.setActiveConversationId}

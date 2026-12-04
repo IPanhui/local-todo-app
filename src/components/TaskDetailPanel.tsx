@@ -177,13 +177,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     setAiExpanded(false);
   }, [task.id]);
 
-  // Keep the expanded AI card in view while it animates open.
+  // Keep the expanded AI card in view while it animates open (and make sure the input stays above the footer).
   useEffect(() => {
     if (!aiExpanded) return;
-    const timer = window.setTimeout(() => {
-      aiCardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, 90);
-    return () => window.clearTimeout(timer);
+    const timers = [
+      window.setTimeout(() => {
+        aiCardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 90),
+      window.setTimeout(() => {
+        aiInputRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+      }, 380),
+    ];
+    return () => timers.forEach((id) => window.clearTimeout(id));
   }, [aiExpanded]);
 
   useEffect(() => {

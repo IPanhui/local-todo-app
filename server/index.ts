@@ -1325,7 +1325,13 @@ app.get('/api/agent/scan-clis', async (_req, res) => {
 
 app.get('/api/agent/history', (_req, res) => {
   try {
-    const conversations = loadAgentHistory(storagePaths.todoDir);
+    const db = readCurrentDb();
+    // Task-linked conversations always show their task's current title.
+    const conversations = loadAgentHistory(storagePaths.todoDir).map((conv) => {
+      if (!conv.taskId) return conv;
+      const task = db.tasks.find((t) => t.id === conv.taskId);
+      return task ? { ...conv, title: task.title.slice(0, 40) } : conv;
+    });
     res.json({ conversations });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

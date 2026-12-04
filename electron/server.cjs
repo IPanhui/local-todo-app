@@ -2317,17 +2317,18 @@ async function handleAgentChatTurn(ctx, payload, onProgress) {
   const history = loadAgentHistory(paths.todoDir);
   let conv = payload.conversationId ? history.find((c) => c.id === payload.conversationId) : void 0;
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const focusedTask = payload.focusedTaskId ? db.tasks.find((t) => t.id === payload.focusedTaskId) : void 0;
   if (!conv) {
     conv = {
       id: uid("conv"),
-      title: (rawUserText || userAttachments[0]?.name || "\u9644\u4EF6\u5206\u6790").slice(0, 28),
+      // Task-linked conversations are named after the task; others use the first message.
+      title: (focusedTask?.title || rawUserText || userAttachments[0]?.name || "\u9644\u4EF6\u5206\u6790").slice(0, 40),
       taskId: payload.focusedTaskId || null,
       createdAt: nowIso,
       updatedAt: nowIso,
       messages: []
     };
   }
-  const focusedTask = payload.focusedTaskId ? db.tasks.find((t) => t.id === payload.focusedTaskId) : void 0;
   const userMsg = {
     id: uid("msg"),
     role: "user",
@@ -3646,7 +3647,12 @@ app.get("/api/agent/scan-clis", async (_req, res) => {
 });
 app.get("/api/agent/history", (_req, res) => {
   try {
-    const conversations = loadAgentHistory(storagePaths.todoDir);
+    const db = readCurrentDb();
+    const conversations = loadAgentHistory(storagePaths.todoDir).map((conv) => {
+      if (!conv.taskId) return conv;
+      const task = db.tasks.find((t) => t.id === conv.taskId);
+      return task ? { ...conv, title: task.title.slice(0, 40) } : conv;
+    });
     res.json({ conversations });
   } catch (err) {
     res.status(500).json({ error: err.message });
