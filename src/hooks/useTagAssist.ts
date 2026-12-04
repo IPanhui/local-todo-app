@@ -228,7 +228,7 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     const ctx = stripTokenFromContext(rawCtx, token?.text || '');
     const key = aiCacheKey(ctx);
     const cached = AI_SUGGEST_CACHE.get(key);
-    if (cached && Date.now() - cached.at < AI_SUGGEST_TTL) {
+    if (cached && cached.tags.length > 0 && Date.now() - cached.at < AI_SUGGEST_TTL) {
       setAiItems(cached.tags);
       setAiAvailable(cached.tags.length > 0);
       setAiLoading(false);
@@ -239,7 +239,9 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
       setAiLoading(true);
       const suggested = await requestTagSuggestions(ctx, tags, controller.signal);
       if (controller.signal.aborted) return;
-      AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      if (suggested.length > 0) {
+        AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      }
       setAiAvailable(suggested.length > 0);
       setAiItems(suggested);
       setAiLoading(false);
@@ -259,7 +261,11 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
     AI_SUGGEST_CACHE.delete(key);
     setAiLoading(true);
     void requestTagSuggestions(ctx, tags, undefined, exclude).then((suggested) => {
-      AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      if (suggested.length > 0) {
+        AI_SUGGEST_CACHE.set(key, { at: Date.now(), tags: suggested });
+      } else {
+        AI_SUGGEST_CACHE.delete(key);
+      }
       setAiItems(suggested);
       setAiAvailable(suggested.length > 0);
       setAiLoading(false);

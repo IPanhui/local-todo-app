@@ -1160,15 +1160,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   onDismiss={newTagAssist.dismissCorrection}
                 />
               )}
-              {aiEnabled && (newTagAssist.aiLoading || newTagAssist.aiItems.length > 0) && (
+              {aiEnabled && openMenu === 'category' && (
                 <div className="flex flex-wrap items-center gap-1 px-0.5">
-                  <span
-                    className="text-[10.5px] flex items-center gap-1"
+                  <button
+                    type="button"
+                    onClick={() => newTagAssist.refreshAi()}
+                    disabled={newTagAssist.aiLoading}
+                    title="点一下换一批 AI 标签"
+                    className="text-[10.5px] flex items-center gap-1 cursor-pointer disabled:cursor-default transition-opacity hover:opacity-80"
                     style={{ color: accentColor }}
                   >
                     <Sparkles className="w-3 h-3" />
                     {newTagAssist.aiLoading ? 'AI 正在挑选…' : 'AI 建议'}
-                  </span>
+                    {!newTagAssist.aiLoading && <span className="opacity-70">换一批</span>}
+                  </button>
                   {newTagAssist.aiItems.map((tag) => (
                     <button
                       key={tag}

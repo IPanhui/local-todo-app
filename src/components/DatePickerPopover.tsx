@@ -15,47 +15,76 @@ interface DatePickerPopoverProps {
 }
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
-const TIME_INPUT_CLASS = (darkMode: boolean) =>
-  `flex-1 h-11 rounded-lg border text-center text-[20px] font-semibold outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-    darkMode ? 'bg-[#201f1e] border-[#484644] text-white' : 'bg-white border-[#c8c6c4] text-[#323130]'
-  }`;
+const HOURS = Array.from({ length: 24 }, (_v, i) => String(i).padStart(2, '0'));
+const MINUTES = Array.from({ length: 60 }, (_v, i) => String(i).padStart(2, '0'));
+const TIME_COLUMN_HEIGHT = 232;
+const TIME_ITEM_HEIGHT = 32;
 
-/** Large hour/minute field; typing or mouse wheel adjusts the value. */
-const TimeNumberInput: React.FC<{
+/** A scrollable number column that snaps to the highlighted center row. */
+const ScrollColumn: React.FC<{
+  values: string[];
   value: string;
-  max: number;
-  label: string;
   onChange: (value: string) => void;
-  className: string;
-}> = ({ value, max, label, onChange, className }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  darkMode: boolean;
+  label: string;
+}> = ({ values, value, onChange, darkMode, label }) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const ignoreScroll = useRef(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
   useEffect(() => {
-    const el = inputRef.current;
+    const el = scrollRef.current;
     if (!el) return;
-    const handler = (event: WheelEvent) => {
-      event.preventDefault();
-      const current = Number(el.value) || 0;
-      const next = Math.min(max, Math.max(0, current + (event.deltaY < 0 ? 1 : -1)));
-      onChangeRef.current(String(next).padStart(2, '0'));
-    };
-    el.addEventListener('wheel', handler, { passive: false });
-    return () => el.removeEventListener('wheel', handler);
-  }, [max]);
+    const index = Math.max(0, values.indexOf(value));
+    const target = index * TIME_ITEM_HEIGHT;
+    if (Math.abs(el.scrollTop - target) > 1) {
+      ignoreScroll.current = true;
+      el.scrollTop = target;
+      const timer = window.setTimeout(() => {
+        ignoreScroll.current = false;
+      }, 160);
+      return () => window.clearTimeout(timer);
+    }
+  }, [value, values]);
+
+  const handleScroll = () => {
+    if (ignoreScroll.current) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const index = Math.round(el.scrollTop / TIME_ITEM_HEIGHT);
+    const next = values[Math.max(0, Math.min(values.length - 1, index))];
+    if (next && next !== value) onChangeRef.current(next);
+  };
+
+  const spacer = (TIME_COLUMN_HEIGHT - TIME_ITEM_HEIGHT) / 2;
 
   return (
-    <input
-      ref={inputRef}
-      type="number"
-      min={0}
-      max={max}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
+    <div
+      ref={scrollRef}
+      onScroll={handleScroll}
       aria-label={label}
-      className={className}
-    />
+      className="flex-1 h-full overflow-y-auto snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <div style={{ height: spacer }} />
+      {values.map((item) => (
+        <div
+          key={item}
+          onClick={() => onChangeRef.current(item)}
+          className={`flex items-center justify-center text-[15px] cursor-pointer snap-center transition-colors ${
+            item === value
+              ? darkMode
+                ? 'text-white font-semibold'
+                : 'text-[#323130] font-semibold'
+              : 'text-[#8a8886]'
+          }`}
+          style={{ height: TIME_ITEM_HEIGHT, scrollSnapAlign: 'center' }}
+        >
+          {item}
+        </div>
+      ))}
+      <div style={{ height: spacer }} />
+    </div>
   );
 };
 const PANEL_WIDTH = 296;
@@ -228,28 +257,33 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
             <div className={`text-[11.5px] mb-1 px-1 ${darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}`}>
               时间
             </div>
-            <div className="flex items-stretch gap-2 px-1">
-              <TimeNumberInput
-                value={hour}
-                max={23}
-                label="小时"
-                onChange={(v) => setHour(normalizeTimePart(v, 23, '09'))}
-                className={TIME_INPUT_CLASS(darkMode)}
-              />
-              <span
-                className={`flex items-center text-[20px] font-semibold ${
-                  darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'
+            <div
+              className={`relative rounded-lg border overflow-hidden ${
+                darkMode ? 'border-[#484644]' : 'border-[#c8c6c4]'
+              }`}
+            >
+              <div
+                className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 z-0 ${
+                  darkMode ? 'bg-white/10' : 'bg-black/[0.06]'
                 }`}
-              >
-                :
-              </span>
-              <TimeNumberInput
-                value={minute}
-                max={59}
-                label="分钟"
-                onChange={(v) => setMinute(normalizeTimePart(v, 59, '00'))}
-                className={TIME_INPUT_CLASS(darkMode)}
               />
+              <div className="relative z-10 flex h-[232px]">
+                <ScrollColumn
+                  values={HOURS}
+                  value={hour}
+                  onChange={setHour}
+                  darkMode={darkMode}
+                  label="小时"
+                />
+                <div className={`w-px shrink-0 ${darkMode ? 'bg-[#484644]' : 'bg-[#e1dfdd]'}`} />
+                <ScrollColumn
+                  values={MINUTES}
+                  value={minute}
+                  onChange={setMinute}
+                  darkMode={darkMode}
+                  label="分钟"
+                />
+              </div>
             </div>
           </div>
         )}
