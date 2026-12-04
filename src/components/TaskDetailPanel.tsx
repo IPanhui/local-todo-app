@@ -124,6 +124,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [taskAgentInput, setTaskAgentInput] = useState('');
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiMenuUp, setAiMenuUp] = useState(false);
+  const [aiExpanded, setAiExpanded] = useState(false);
   const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
   const [stepMenuId, setStepMenuId] = useState<string | null>(null);
   const [customInterval, setCustomInterval] = useState<number>(2);
@@ -137,6 +138,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const taskAttachmentsRef = useRef<TaskAttachment[]>(task.attachments || []);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const aiMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const aiCardRef = useRef<HTMLDivElement | null>(null);
+  const aiInputRef = useRef<HTMLInputElement | null>(null);
   const noteLinks = extractUrls(task.body);
 
   useEffect(() => {
@@ -145,6 +148,43 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     el.style.height = 'auto';
     el.style.height = `${Math.min(180, Math.max(44, el.scrollHeight))}px`;
   }, [task.id, task.title]);
+
+  // AI card: collapse when clicking outside it or pressing Esc (draft text is kept).
+  useEffect(() => {
+    if (!aiExpanded) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (aiCardRef.current && !aiCardRef.current.contains(e.target as Node)) {
+        setAiExpanded(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        setAiExpanded(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [aiExpanded]);
+
+  // Collapse the AI card when switching to another task.
+  useEffect(() => {
+    setAiExpanded(false);
+  }, [task.id]);
+
+  // Keep the expanded AI card in view while it animates open.
+  useEffect(() => {
+    if (!aiExpanded) return;
+    const timer = window.setTimeout(() => {
+      aiCardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [aiExpanded]);
 
   useEffect(() => {
     taskAttachmentsRef.current = task.attachments || [];
@@ -1075,7 +1115,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
         {/* Inline AI Task Assistant */}
         {onSendTaskAgentMessage && (
-          <div className={`${cardCls} p-3 space-y-2.5`}>
+          <div
+            ref={aiCardRef}
+            className={`${cardCls} p-3 space-y-2.5 transition-shadow duration-300 ${
+              aiExpanded ? 'shadow-lg' : ''
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                 <Bot className="w-3.5 h-3.5" style={{ color: accentColor }} />
@@ -1156,41 +1201,63 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             </div>
 
-            {taskAgentConversation && taskAgentConversation.messages.length > 0 && (
-              <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5 pt-1 border-t border-[#edebe9] dark:border-[#3b3a39]">
-                {taskAgentConversation.messages.slice(-4).map((msg) => (
-                  <div key={msg.id} className="text-[12px] space-y-1">
-                    {msg.role === 'user' ? (
-                      <div className="text-right">
-                        <span
-                          className="inline-block px-2.5 py-1 rounded-xl text-white text-[11.5px] max-w-[90%] text-left whitespace-pre-wrap break-words"
-                          style={{ backgroundColor: accentColor }}
+            {aiExpanded && (
+              <div className="text-[11px] text-[#8a8886]">
+                点击面板外任意位置或按 Esc 收起
+              </div>
+            )}
+
+            {(aiExpanded ||
+              (taskAgentConversation && taskAgentConversation.messages.length > 0)) && (
+              <div
+                className={`space-y-2 overflow-y-auto pr-0.5 pt-1 border-t border-[#edebe9] dark:border-[#3b3a39] transition-[max-height,min-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  aiExpanded ? 'min-h-[160px] max-h-[min(56vh,520px)]' : 'min-h-0 max-h-[240px]'
+                }`}
+              >
+                {(() => {
+                  const allMessages = taskAgentConversation?.messages ?? [];
+                  const visibleMessages = aiExpanded ? allMessages : allMessages.slice(-4);
+                  if (visibleMessages.length === 0) {
+                    return (
+                      <div className="text-[11.5px] text-[#8a8886] py-8 text-center">
+                        输入指令开始对话，例如「把这个任务拆解成步骤」
+                      </div>
+                    );
+                  }
+                  return visibleMessages.map((msg) => (
+                    <div key={msg.id} className="text-[12px] space-y-1">
+                      {msg.role === 'user' ? (
+                        <div className="text-right">
+                          <span
+                            className="inline-block px-2.5 py-1 rounded-xl text-white text-[11.5px] max-w-[90%] text-left whitespace-pre-wrap break-words"
+                            style={{ backgroundColor: accentColor }}
+                          >
+                            {msg.content}
+                          </span>
+                        </div>
+                      ) : (
+                        <div
+                          className={`p-2 rounded-lg border text-[12px] leading-relaxed whitespace-pre-wrap break-words ${
+                            darkMode
+                              ? 'bg-[#1b1a19] border-[#3b3a39]'
+                              : 'bg-[#faf9f8] border-[#edebe9]'
+                          }`}
                         >
-                          {msg.content}
-                        </span>
-                      </div>
-                    ) : (
-                      <div
-                        className={`p-2 rounded-lg border text-[12px] leading-relaxed whitespace-pre-wrap break-words ${
-                          darkMode
-                            ? 'bg-[#1b1a19] border-[#3b3a39]'
-                            : 'bg-[#faf9f8] border-[#edebe9]'
-                        }`}
-                      >
-                        {stripMarkdownToPlainText(msg.content)}
-                        {onConfirmTaskAgentActions && (
-                          <AgentActionCards
-                            actions={msg.actions}
-                            conversationId={taskAgentConversation.id}
-                            messageId={msg.id}
-                            darkMode={darkMode}
-                            onConfirm={onConfirmTaskAgentActions}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                          {stripMarkdownToPlainText(msg.content)}
+                          {onConfirmTaskAgentActions && (
+                            <AgentActionCards
+                              actions={msg.actions}
+                              conversationId={taskAgentConversation?.id || ''}
+                              messageId={msg.id}
+                              darkMode={darkMode}
+                              onConfirm={onConfirmTaskAgentActions}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ));
+                })()}
               </div>
             )}
 
@@ -1216,8 +1283,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             >
               <Sparkles className="w-3.5 h-3.5 text-[#8a8886] shrink-0" />
               <input
+                ref={aiInputRef}
                 type="text"
                 value={taskAgentInput}
+                onFocus={() => setAiExpanded(true)}
+                onClick={() => setAiExpanded(true)}
                 onChange={(e) => setTaskAgentInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
