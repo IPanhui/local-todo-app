@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { extractTags, tagDistance, TagSummary } from '../utils/tags';
+import { extractTags, normalizeTag, tagDistance, TagSummary } from '../utils/tags';
 
 export interface TagToken {
   start: number;
@@ -32,8 +32,10 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
   tags: TagSummary[];
   onChange: (next: string) => void;
   inputRef: React.RefObject<T | null>;
+  /** True for a dedicated "new tag" input: the whole value is treated as one tag. */
+  treatAsTagInput?: boolean;
 }) {
-  const { value, tags, onChange, inputRef } = options;
+  const { value, tags, onChange, inputRef, treatAsTagInput = false } = options;
   const [token, setToken] = useState<TagToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [correction, setCorrection] = useState<TagCorrection | null>(null);
@@ -104,7 +106,14 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const known = new Map(tags.map((t) => [t.tag.toLowerCase(), t.tag]));
-      const unknowns = extractTags(value).filter(
+      const candidates = extractTags(value);
+      if (treatAsTagInput) {
+        const whole = normalizeTag(value);
+        if (whole.length >= 2 && !candidates.some((t) => t.toLowerCase() === whole.toLowerCase())) {
+          candidates.push(whole);
+        }
+      }
+      const unknowns = candidates.filter(
         (t) => !known.has(t.toLowerCase()) && !dismissed.current.has(t.toLowerCase())
       );
       let best: { correction: TagCorrection; distance: number } | null = null;
@@ -121,15 +130,20 @@ export function useTagAssist<T extends HTMLInputElement | HTMLTextAreaElement>(o
       setCorrection(best ? best.correction : null);
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [value, tags]);
+  }, [value, tags, treatAsTagInput]);
 
   const applyCorrection = useCallback(() => {
     if (!correction) return;
+    if (treatAsTagInput) {
+      onChange(correction.suggestion);
+      setCorrection(null);
+      return;
+    }
     const escaped = correction.original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(^|\\s)${escaped}(?=\\s|$)`, 'gi');
     onChange(value.replace(re, (_match, prefix: string) => `${prefix}${correction.suggestion}`));
     setCorrection(null);
-  }, [correction, value, onChange]);
+  }, [correction, value, onChange, treatAsTagInput]);
 
   const dismissCorrection = useCallback(() => {
     if (correction) dismissed.current.add(correction.original.toLowerCase());

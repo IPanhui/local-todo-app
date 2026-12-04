@@ -155,6 +155,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const taskAttachmentsRef = useRef<TaskAttachment[]>(task.attachments || []);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const aiMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const newTagInputRef = useRef<HTMLInputElement | null>(null);
   const aiCardRef = useRef<HTMLDivElement | null>(null);
   const aiInputRef = useRef<HTMLInputElement | null>(null);
   const aiMessagesRef = useRef<HTMLDivElement | null>(null);
@@ -177,11 +178,25 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   };
 
   // `#` autocomplete + typo suggestion for the title.
+  // Exclude tags that are already in the title: editing saves immediately, so the tag being typed
+  // would otherwise look "known" and never be flagged as a typo.
+  const tagsForTitle = (allTags ?? []).filter(
+    (t) => !titleTags.some((x) => x.toLowerCase() === t.tag.toLowerCase())
+  );
   const tagAssist = useTagAssist({
     value: task.title,
-    tags: allTags ?? [],
+    tags: tagsForTitle,
     onChange: (title) => onUpdateTask({ title }),
     inputRef: titleTextareaRef,
+  });
+
+  // Typo suggestion for the "new tag" input.
+  const newTagAssist = useTagAssist({
+    value: newTagInput,
+    tags: allTags ?? [],
+    onChange: (next) => setNewTagInput(next),
+    inputRef: newTagInputRef,
+    treatAsTagInput: true,
   });
 
   useEffect(() => {
@@ -1014,6 +1029,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             >
               <div className="flex items-center gap-1.5 px-0.5">
                 <input
+                  ref={newTagInputRef}
                   value={newTagInput}
                   onChange={(e) => setNewTagInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -1039,6 +1055,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   添加
                 </button>
               </div>
+              {newTagAssist.correction && (
+                <TagCorrectionBubble
+                  original={newTagAssist.correction.original}
+                  suggestion={newTagAssist.correction.suggestion}
+                  darkMode={darkMode}
+                  accentColor={accentColor}
+                  onApply={newTagAssist.applyCorrection}
+                  onDismiss={newTagAssist.dismissCorrection}
+                />
+              )}
               <div className="max-h-56 overflow-y-auto space-y-0.5">
                 {(allTags ?? []).length === 0 && (
                   <div className="text-[12px] text-[#8a8886] px-2 py-1.5">
