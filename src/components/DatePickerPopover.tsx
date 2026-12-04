@@ -296,7 +296,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
     <div className="fixed inset-0 z-[80]" onClick={onCancel}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`absolute rounded-lg shadow-2xl border p-3 ${
+        className={`absolute rounded-lg shadow-2xl border p-3 animate-menu-in ${
           darkMode
             ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
             : 'bg-white border-[#e1dfdd] text-[#323130]'
@@ -416,7 +416,7 @@ export const DatePickerPopover: React.FC<DatePickerPopoverProps> = ({
 
         {withTime && timeOpen && (
           <div
-            className={`absolute inset-0 z-20 rounded-lg flex flex-col p-3 ${
+            className={`absolute inset-0 z-20 rounded-lg flex flex-col p-3 animate-fade-scale ${
               darkMode ? 'bg-[#252423]' : 'bg-white'
             }`}
           >

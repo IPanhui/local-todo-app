@@ -282,27 +282,9 @@
   min-height: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-slide-in-right,
-  .animate-fade-scale,
-  .animate-popover-up,
-  .animate-modal-backdrop,
-  .animate-modal-panel,
-  .animate-toast-up,
-  .animate-view-enter,
-  .animate-check-pop,
-  .animate-task-enter,
-  .animate-pill-in,
-  .animate-tab-enter,
-  .animate-sub-menu,
-  .animate-ring-pop {
-    animation: none !important;
-  }
-
-  .collapsible-grid {
-    transition: none !important;
-  }
-}
+/* Intentionally no `prefers-reduced-motion` suppression: this app's micro
+   animations are short and subtle, and users expect them to play even when
+   the OS "show animations" switch is off. */
 
 .app-drag {
   -webkit-app-region: drag;

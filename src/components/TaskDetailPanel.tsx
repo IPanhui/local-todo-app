@@ -791,7 +791,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
                 {stepMenuId === step.id && (
                   <div
-                    className={`absolute right-1 top-8 z-30 w-40 rounded shadow-lg border py-1 text-[12px] animate-fade-scale ${
+                    className={`absolute right-1 top-8 z-30 w-40 rounded shadow-lg border py-1 text-[12px] animate-menu-in ${
                       darkMode
                         ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
                         : 'bg-white border-[#edebe9] text-[#323130]'
@@ -895,7 +895,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'reminder' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
+                className={`p-2 border-t space-y-1 text-[12px] animate-menu-in ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -975,7 +975,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'due' && (
               <div
-                className={`p-1.5 border-t animate-fade-scale ${
+                className={`p-1.5 border-t animate-menu-in ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -1023,7 +1023,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {openMenu === 'repeat' && (
               <div
-                className={`p-2 border-t space-y-1 text-[12px] animate-fade-scale ${
+                className={`p-2 border-t space-y-1 text-[12px] animate-menu-in ${
                   darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
                 }`}
               >
@@ -1118,7 +1118,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
           {openMenu === 'category' && (
             <div
-              className={`p-2 border-t space-y-1.5 animate-fade-scale ${
+              className={`p-2 border-t space-y-1.5 animate-menu-in ${
                 darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
               }`}
             >
@@ -1492,7 +1492,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   {aiMenuOpen && (
                     <div
                       className={`absolute right-0 z-40 w-48 rounded-lg border shadow-xl py-1 ${
-                        aiMenuUp ? 'bottom-full mb-1 animate-popover-up' : 'top-8 animate-fade-scale'
+                        aiMenuUp ? 'bottom-full mb-1 animate-popover-up' : 'top-8 animate-menu-in'
                       } ${
                         darkMode
                           ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
