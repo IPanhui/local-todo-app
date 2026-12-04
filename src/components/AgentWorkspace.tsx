@@ -14,6 +14,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Paperclip,
+  PanelLeft,
   Plus,
   RotateCcw,
   Send,
@@ -139,6 +140,13 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [selectedConvIds, setSelectedConvIds] = useState<string[]>([]);
+  const [historyCollapsed, setHistoryCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ms_todo_agent_history_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [contextMenu, setContextMenu] = useState<AgentContextMenuState>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const virtuosoRef = useRef<VirtuosoHandle>(null);
@@ -155,6 +163,15 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
     const idSet = new Set(conversations.map((c) => c.id));
     setSelectedConvIds((prev) => prev.filter((id) => idSet.has(id)));
   }, [conversations]);
+
+  // Remember whether the history column is collapsed.
+  useEffect(() => {
+    try {
+      localStorage.setItem('ms_todo_agent_history_collapsed', historyCollapsed ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [historyCollapsed]);
 
   // Task linked to the active conversation (for the "back to task" shortcut).
   const linkedTask = activeConversation?.taskId
@@ -534,6 +551,18 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setHistoryCollapsed((v) => !v)}
+            title={historyCollapsed ? '展开历史会话' : '收起历史会话'}
+            className={`hidden md:inline-flex p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
+              darkMode
+                ? 'text-[#a19f9d] hover:bg-[#323130] hover:text-white'
+                : 'text-[#605e5c] hover:bg-[#edebe9] hover:text-[#323130]'
+            }`}
+          >
+            <PanelLeft className="w-[18px] h-[18px]" />
+          </button>
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
             style={{ backgroundColor: accentColor }}
@@ -649,10 +678,17 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
       <div className="flex-1 min-h-0 flex">
         {/* Conversation History Sidebar */}
         <aside
-          className={`hidden md:flex w-[244px] shrink-0 border-r flex-col ${
-            darkMode ? 'bg-[#201f1e]/85 border-[#323130]' : 'bg-[#f6f6f5] border-[#edebe9]'
+          className={`hidden md:flex shrink-0 flex-col overflow-hidden transition-[width,opacity] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            historyCollapsed ? 'w-0 opacity-0' : 'w-[244px] opacity-100 border-r'
+          } ${
+            historyCollapsed
+              ? ''
+              : darkMode
+              ? 'bg-[#201f1e]/85 border-[#323130]'
+              : 'bg-[#f6f6f5] border-[#edebe9]'
           }`}
         >
+          <div className="w-[244px] h-full flex flex-col">
           <div className="p-3 border-b border-[#edebe9] dark:border-[#323130]">
             <button
               type="button"
@@ -814,6 +850,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                 );
               })
             )}
+          </div>
           </div>
         </aside>
 
