@@ -47,7 +47,7 @@
         }
       ],
       "icon": "electron/icon.ico",
-      "signAndEditExecutable": false
+      "signExecutable": false
     }
   },
   "dependencies": {
