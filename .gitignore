@@ -4,3 +4,6 @@ dist/
 data/
 Todo/
 *.log
+build-msix/
+*.msix
+*.cer

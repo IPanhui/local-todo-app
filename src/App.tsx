@@ -428,13 +428,28 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  // Theme: `themeMode` wins; fall back to the legacy boolean `darkMode`.
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!media) return;
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, []);
+  const themeMode: 'light' | 'dark' | 'system' =
+    db.settings.themeMode ?? (db.settings.darkMode ? 'dark' : 'light');
+  const darkMode = themeMode === 'system' ? systemDark : themeMode === 'dark';
+
   // Sync dark mode class on <html> and Electron native titlebar overlay
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', db.settings.darkMode);
+    document.documentElement.classList.toggle('dark', darkMode);
     const api = (window as unknown as { electronAPI?: { setDarkMode?: (d: boolean) => void } })
       .electronAPI;
-    api?.setDarkMode?.(db.settings.darkMode);
-  }, [db.settings.darkMode]);
+    api?.setDarkMode?.(darkMode);
+  }, [darkMode]);
 
   // Sync mini-window state to the Electron main process (resizes the window).
   useEffect(() => {
@@ -737,14 +752,14 @@ export function App() {
       : activeView.type === 'smart'
       ? db.smartListPrefs[activeView.id].themeId
       : 'blue';
-  const activeAccent = db.settings.darkMode
+  const activeAccent = darkMode
     ? LIST_THEMES[activeThemeId]?.accentDark || '#78a5f2'
     : LIST_THEMES[activeThemeId]?.accent || '#2564cf';
 
   // Android hardware back button: close overlays before letting the app exit.
   // 启动时先显示加载态，避免闪现种子默认数据（“欢迎使用…”等）再被真实数据替换。
   if (!store.ready) {
-    const dark = db.settings.darkMode;
+    const dark = darkMode;
     return (
       <div
         className={`h-screen w-screen flex flex-col items-center justify-center gap-3 ${
@@ -763,7 +778,7 @@ export function App() {
   return (
     <div
       className={`h-screen w-screen flex flex-col overflow-hidden print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-[#1b1a19] ${
-        db.settings.darkMode ? 'bg-[#1b1a19] text-[#f3f2f1]' : 'bg-[#faf9f8] text-[#323130]'
+        darkMode ? 'bg-[#1b1a19] text-[#f3f2f1]' : 'bg-[#faf9f8] text-[#323130]'
       }`}
     >
       <div className="print:hidden">
@@ -771,8 +786,8 @@ export function App() {
           searchQuery={searchQuery}
           onSearchChange={handleSearchChange}
           searchInputRef={searchInputRef}
-          darkMode={db.settings.darkMode}
-          onToggleDarkMode={() => store.updateSettings({ darkMode: !db.settings.darkMode })}
+          darkMode={darkMode}
+          onToggleDarkMode={() => store.updateSettings({ themeMode: darkMode ? 'light' : 'dark' })}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
           onOpenSettings={() => openSettingsTab('general')}
           onExportBackup={handleExportBackup}
@@ -795,7 +810,7 @@ export function App() {
           )}
           <Sidebar
             isOpen={sidebarOpen}
-            darkMode={db.settings.darkMode}
+            darkMode={darkMode}
             activeView={activeView}
             onSelectView={handleSelectView}
             lists={db.lists}
@@ -835,7 +850,7 @@ export function App() {
 
         {aiEnabled && activeView.type === 'agent' ? (
           <AgentWorkspace
-            darkMode={db.settings.darkMode}
+            darkMode={darkMode}
             accentColor={activeAccent}
             settings={db.settings}
             onUpdateSettings={store.updateSettings}
@@ -901,7 +916,7 @@ export function App() {
             tags={allTags}
             tasks={db.tasks}
             lists={db.lists}
-            darkMode={db.settings.darkMode}
+            darkMode={darkMode}
             accentColor={activeAccent}
             onTagClick={(tag) => handleSearchChange(tag)}
             onOpenTask={handleOpenTask}
@@ -1039,7 +1054,7 @@ export function App() {
               <MyDaySuggestionsDrawer
                 tasks={db.tasks}
                 lists={db.lists}
-                darkMode={db.settings.darkMode}
+                darkMode={darkMode}
                 accentColor={activeAccent}
                 onClose={() => setSuggestionsOpen(false)}
                 onAddToMyDay={(taskId) => store.toggleTaskMyDay(taskId)}
@@ -1076,7 +1091,7 @@ export function App() {
               <TaskDetailPanel
                 task={activeDetailTask}
                 list={db.lists.find((l) => l.id === activeDetailTask.listId)}
-                darkMode={db.settings.darkMode}
+                darkMode={darkMode}
                 accentColor={activeAccent}
                 onClose={() => setSelectedTaskId(null)}
                 onUpdateTask={(patch) => store.updateTask(activeDetailTask.id, patch)}
@@ -1159,7 +1174,7 @@ export function App() {
             <div
               key={remTask.id}
               className={`p-3 rounded-[6px] shadow-2xl border animate-fade-scale ${
-                db.settings.darkMode
+                darkMode
                   ? 'bg-[#292827] border-[#78a5f2] text-[#f3f2f1]'
                   : 'bg-white border-[#2564cf] text-[#323130]'
               }`}
@@ -1213,7 +1228,7 @@ export function App() {
                     dismissReminder(remTask.id);
                   }}
                   className={`flex items-center gap-1 px-2 py-1 rounded border cursor-pointer ${
-                    db.settings.darkMode
+                    darkMode
                       ? 'border-[#3b3a39] hover:bg-[#323130]'
                       : 'border-[#c8c6c4] hover:bg-[#f3f2f1]'
                   }`}
@@ -1231,7 +1246,7 @@ export function App() {
       {store.undoEntry && (
         <div
           className={`print:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-[4px] shadow-xl text-[13px] animate-toast-up ${
-            db.settings.darkMode
+            darkMode
               ? 'bg-[#323130] text-white border border-[#484644]'
               : 'bg-[#323130] text-white'
           }`}
@@ -1258,7 +1273,7 @@ export function App() {
       {/* Context Menus */}
       <ContextMenu
         menu={liveContextMenu}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         accentColor={activeAccent}
         lists={db.lists}
         groups={db.groups}
@@ -1409,7 +1424,7 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         settings={db.settings}
         dbPath={store.dbPath}
         onClose={() => {
@@ -1423,13 +1438,13 @@ export function App() {
 
       <AttachmentPreviewModal
         attachment={previewAttachment}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         onClose={() => setPreviewAttachment(null)}
       />
 
       <NoteEditorModal
         task={noteModalTask}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         accentColor={activeAccent}
         originRect={noteModalOrigin}
         onClose={() => setNoteModalTaskId(null)}
@@ -1442,21 +1457,21 @@ export function App() {
 
       <ListEmojiModal
         list={emojiModalList}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         onClose={() => setEmojiModalList(null)}
         onSelectEmoji={(lid, emoji) => store.updateList(lid, { emoji })}
       />
 
       <RenameListModal
         list={renameModalList}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         onClose={() => setRenameModalList(null)}
         onConfirm={(lid, newName) => store.updateList(lid, { displayName: newName })}
       />
 
       <RenameListModal
         list={renameModalGroup}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         modalTitle="重命名任务组"
         placeholder="输入任务组名称"
         onClose={() => setRenameModalGroup(null)}
@@ -1468,7 +1483,7 @@ export function App() {
         title={confirmModal?.title || ''}
         message={confirmModal?.message || ''}
         confirmText={confirmModal?.confirmText}
-        darkMode={db.settings.darkMode}
+        darkMode={darkMode}
         onCancel={() => setConfirmModal(null)}
         onConfirm={() => confirmModal?.onConfirm()}
       />

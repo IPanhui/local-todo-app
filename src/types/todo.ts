@@ -162,6 +162,8 @@ export interface AgentConversation {
 
 export interface AppSettings {
   darkMode: boolean;
+  /** Preferred theme; `system` follows the OS light/dark setting. */
+  themeMode?: 'light' | 'dark' | 'system';
   completionSound: boolean;
   notificationsEnabled: boolean;
   minimizeToTray: boolean;

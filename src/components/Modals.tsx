@@ -395,9 +395,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="divide-y divide-[#edebe9] dark:divide-[#3b3a39]">
               <div className="pb-2">
                 <div className="text-[12px] font-semibold text-[#2564cf] uppercase mb-1">常规设置</div>
-                {toggleRow('深色模式', '切换深色护眼主题', settings.darkMode, (v) =>
-                  onUpdateSettings({ darkMode: v })
-                )}
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium">主题</div>
+                    <div className="text-[11.5px] text-[#8a8886] mt-0.5">
+                      跟随系统会随 Windows 的浅色/深色设置自动切换
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(['light', 'dark', 'system'] as const).map((mode) => {
+                      const current = settings.themeMode ?? (settings.darkMode ? 'dark' : 'light');
+                      const active = current === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => onUpdateSettings({ themeMode: mode })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {mode === 'light' ? '浅色' : mode === 'dark' ? '深色' : '跟随系统'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 {toggleRow('完成提示音', '完成任务时播放微软 To Do 清脆铃声', settings.completionSound, (v) =>
                   onUpdateSettings({ completionSound: v })
                 )}
