@@ -1,26 +1,35 @@
 # 安装 MSIX 版本
 
+> ⚠️ MSIX 是自签名包，Windows 的部署服务会**以 SYSTEM 身份**校验证书链，
+> 因此证书必须装进「**本地计算机** \ 受信任的根证书颁发机构」（需要管理员权限）。
+> 只装到「当前用户」会报 `0x800B0109`。
+>
+> 如果不想折腾证书，可直接用 NSIS 安装包（`release\Microsoft To Do 本地版 Setup x.y.z.exe`），
+> 双击即可安装到 `%LOCALAPPDATA%\Programs\local-todo-app`，无需管理员权限。
+
 ## 安装步骤
 
-1. **信任签名证书（只需一次）**
-   双击 `Todo-Local-Publisher.cer` → 点「安装证书」→ 选择「当前用户」
-   → 选「将所有的证书都放入下列存储」→ 浏览 → **受信任的根证书颁发机构**
-   → 确定 → 弹出安全警告时点「是」。
+1. **以管理员身份**打开 PowerShell，信任签名证书：
 
-   > 这一步是必须的：MSIX 是自签名包，Windows 要求签名链的根证书受信任。
-   > 也可以命令行执行（会弹一次确认框）：
-   > `certutil -user -addstore Root Todo-Local-Publisher.cer`
+   ```powershell
+   certutil -addstore -f Root "<路径>\Todo-Local-Publisher.cer"
+   ```
 
-2. **安装应用**
-   双击 `Todo v1.2.12-x64.msix` → 在安装窗口中点「安装」。
+2. 同一窗口安装应用：
+
+   ```powershell
+   Add-AppxPackage "<路径>\Todo v1.2.12-x64.msix"
+   ```
+
+   也可以在这两步之后直接双击 `.msix` 安装。
 
 3. 从开始菜单打开「Microsoft To Do 本地版」。
 
 ## 卸载
 
 - 设置 → 应用 → 「Microsoft To Do 本地版」→ 卸载。
-- 删除证书（可选）：`certmgr.msc` → 受信任的根证书颁发机构 → 证书 →
-  删除签发者为 `Panhui Local Todo` 的条目。
+- 删除证书（可选，管理员）：`certutil -delstore Root "<证书指纹>"`，
+  或在 `certmgr.msc` 的「受信任的根证书颁发机构」中删除 `Panhui Local Todo`。
 
 ## 说明
 
