@@ -102,4 +102,7 @@ $sizeMb = [math]::Round((Get-Item $finalMsix).Length / 1MB, 1)
 Write-Host ''
 Write-Host "MSIX : $finalMsix ($sizeMb MB)"
 Write-Host "CERT : $finalCer"
-Write-Host 'Install: open the .cer -> install certificate -> Local Machine -> Trusted People, then open the .msix.'
+Write-Host 'Install (admin PowerShell required for the cert):'
+Write-Host "  certutil -addstore -f Root `"$finalCer`""
+Write-Host "  Add-AppxPackage `"$finalMsix`""
+Write-Host 'The root cert MUST go to LocalMachine\Root: the AppX deployment service validates as SYSTEM.'
