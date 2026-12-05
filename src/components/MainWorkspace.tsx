@@ -74,6 +74,7 @@ interface MainWorkspaceProps {
   tasks: TodoTask[];
   trash?: TrashedTask[];
   settings: AppSettings;
+  darkMode: boolean;
   smartListPrefs: Record<SmartListId, ViewPrefs>;
   selectedTaskId: string | null;
   selectedTaskIds: string[];
@@ -152,6 +153,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   tasks,
   trash = [],
   settings,
+  darkMode,
   smartListPrefs,
   selectedTaskId,
   selectedTaskIds,
@@ -250,7 +252,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     return () => window.clearTimeout(id);
   }, [printMode]);
 
-  const darkMode = settings.darkMode;
+  // darkMode comes from App so ollow system and manual overrides apply everywhere.
   const today = getTodayStr();
   const tomorrow = getTomorrowStr();
   const listMap = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists]);

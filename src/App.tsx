@@ -894,6 +894,7 @@ export function App() {
             lists={db.lists}
             tasks={db.tasks}
             settings={db.settings}
+            darkMode={darkMode}
             prefs={db.smartListPrefs.calendar}
             selectedTaskId={selectedTaskId}
             onSelectTask={(id) => {
@@ -929,6 +930,7 @@ export function App() {
             tasks={db.tasks}
             trash={db.trash || []}
             settings={db.settings}
+            darkMode={darkMode}
             smartListPrefs={db.smartListPrefs}
             selectedTaskId={selectedTaskId}
             selectedTaskIds={selectedTaskIds}

@@ -42,6 +42,7 @@ interface CalendarViewProps {
   lists: TodoList[];
   tasks: TodoTask[];
   settings: AppSettings;
+  darkMode: boolean;
   prefs: {
     themeId: ListThemeId;
     showCompleted: boolean;
@@ -123,6 +124,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   lists,
   tasks,
   settings,
+  darkMode,
   prefs,
   selectedTaskId,
   onSelectTask,
@@ -135,7 +137,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   miniMode,
 }) => {
   const today = getTodayStr();
-  const darkMode = settings.darkMode;
+  // darkMode comes from App so ollow system and manual overrides apply everywhere.
   const theme = LIST_THEMES[prefs.themeId] || LIST_THEMES.blue;
   const accentColor = darkMode ? theme.accentDark : theme.accent;
 
