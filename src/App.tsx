@@ -140,7 +140,8 @@ export function App() {
 
   const { dueReminders, dismissReminder } = useReminderNotifier(
     db.tasks,
-    db.settings.notificationsEnabled ?? true
+    db.settings.notificationsEnabled ?? true,
+    db.settings.reminderSnooze ?? '1h'
   );
 
   const selectedTask = db.tasks.find((t) => t.id === selectedTaskId) || null;

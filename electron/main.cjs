@@ -386,11 +386,124 @@ if (!gotLock) {
     app.quit();
   });
 } else {
+/** Escape a string for the toast XML body. */
+function escapeToastXml(value) {
+  return String(value == null ? '' : value).replace(/[<>&"']/g, (ch) => {
+    switch (ch) {
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '&':
+        return '&amp;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&apos;';
+    }
+  });
+}
+
+const SNOOZE_LABELS = { '15m': '15 分钟', '1h': '1 小时', tomorrow: '明天上午' };
+
+/** Toast with 完成 / 推迟 buttons (Electron toastXml, Windows only). */
+function buildReminderToastXml(title, body, snooze) {
+  const snoozeLabel = SNOOZE_LABELS[snooze] || SNOOZE_LABELS['1h'];
+  return [
+    '<toast activationType="foreground" launch="action=open">',
+    '  <visual>',
+    '    <binding template="ToastGeneric">',
+    '      <text>' + escapeToastXml(title) + '</text>',
+    '      <text>' + escapeToastXml(body) + '</text>',
+    '    </binding>',
+    '  </visual>',
+    '  <actions>',
+    '    <action content="完成" arguments="action=complete" activationType="foreground" />',
+    '    <action content="推迟' + escapeToastXml(snoozeLabel) + '" arguments="action=snooze" activationType="foreground" />',
+    '  </actions>',
+    '</toast>',
+  ].join('\n');
+}
+
+/** Local ISO-ish timestamp the app stores for reminders: YYYY-MM-DDTHH:mm:00 */
+function formatReminderStamp(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    date.getFullYear() +
+    '-' +
+    pad(date.getMonth() + 1) +
+    '-' +
+    pad(date.getDate()) +
+    'T' +
+    pad(date.getHours()) +
+    ':' +
+    pad(date.getMinutes()) +
+    ':00'
+  );
+}
+
+function snoozeDate(kind) {
+  const now = new Date();
+  if (kind === 'tomorrow') {
+    const next = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    next.setHours(9, 0, 0, 0);
+    return formatReminderStamp(next);
+  }
+  const minutes = kind === '15m' ? 15 : 60;
+  return formatReminderStamp(new Date(now.getTime() + minutes * 60 * 1000));
+}
+
+async function patchTaskViaApi(taskId, patch) {
+  const response = await fetch('http://127.0.0.1:3456/api/v1/tasks/' + encodeURIComponent(taskId), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+}
+
+/** Complete / snooze a task straight from the Windows toast buttons. */
+async function handleToastAction(taskId, actionIndex, snooze) {
+  if (!taskId) {
+    logDebug('toast action ignored (no taskId)');
+    return;
+  }
+  try {
+    if (actionIndex === 0) {
+      await patchTaskViaApi(taskId, { status: 'completed', progress: 100 });
+      logDebug('toast action: completed ' + taskId);
+    } else if (actionIndex === 1) {
+      const when = snoozeDate(snooze);
+      await patchTaskViaApi(taskId, { reminderDateTime: when });
+      logDebug('toast action: snoozed ' + taskId + ' -> ' + when);
+    } else {
+      logDebug('toast action: unknown index ' + actionIndex);
+    }
+  } catch (err) {
+    logDebug('toast action failed: ' + (err && err.message));
+  }
+}
   ipcMain.on('notify-reminder', (_ev, payload) => {
   try {
     const title = (payload && payload.title) || '任务提醒';
     const body = (payload && payload.body) || '';
-    const notification = new Notification({ title, body, silent: true });
+    const taskId = (payload && payload.taskId) || '';
+    const snooze = (payload && payload.snooze) || '1h';
+    let notification;
+    try {
+      notification = new Notification({
+        toastXml: buildReminderToastXml(title, body, snooze),
+        silent: true,
+      });
+    } catch (xmlErr) {
+      logDebug('toastXml failed, falling back: ' + (xmlErr && xmlErr.message));
+      notification = new Notification({ title, body, silent: true });
+    }
+    notification.on('action', (details, legacyIndex) => {
+      const index =
+        details && typeof details.actionIndex === 'number' ? details.actionIndex : legacyIndex;
+      void handleToastAction(taskId, index, snooze);
+    });
     notification.on('click', () => {
       void showMainWindow(false);
     });
@@ -398,7 +511,7 @@ if (!gotLock) {
       logDebug('notify-reminder failed event: ' + (error || ''));
     });
     notification.show();
-    logDebug('notify-reminder: ' + title + ' | ' + body);
+    logDebug('notify-reminder: ' + title + ' | ' + body + ' | task=' + taskId + ' snooze=' + snooze);
   } catch (err) {
     logDebug('notify-reminder failed: ' + (err && err.message));
   }

@@ -474,6 +474,7 @@ export function createInitialDatabase(): TodoDatabase {
       darkMode: false,
       themeMode: 'system',
       showProgress: true,
+      reminderSnooze: '1h',
       completionSound: true,
       notificationsEnabled: true,
       minimizeToTray: true,

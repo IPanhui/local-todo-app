@@ -426,6 +426,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     })}
                   </div>
                 </div>
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium">通知上的「推迟」时长</div>
+                    <div className="text-[11.5px] text-[#8a8886] mt-0.5">
+                      Windows 通知里点「推迟」时，提醒往后顺延多久
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(
+                      [
+                        { value: '15m', label: '15 分钟' },
+                        { value: '1h', label: '1 小时' },
+                        { value: 'tomorrow', label: '明天上午' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (settings.reminderSnooze ?? '1h') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onUpdateSettings({ reminderSnooze: opt.value })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 {toggleRow('显示任务进度条', '在任务列表、详情与右键菜单中显示四档进度（0/25/50/75/100）', settings.showProgress !== false, (v) =>
                   onUpdateSettings({ showProgress: v })
                 )}

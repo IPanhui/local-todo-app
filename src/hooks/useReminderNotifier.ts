@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { TodoTask } from '../types/todo';
 import { playReminderChime } from '../utils/helpers';
 
-export function useReminderNotifier(tasks: TodoTask[], enabled: boolean) {
+export function useReminderNotifier(
+  tasks: TodoTask[],
+  enabled: boolean,
+  snooze: '15m' | '1h' | 'tomorrow' = '1h'
+) {
   const [dueReminders, setDueReminders] = useState<TodoTask[]>([]);
   const notifiedKeysRef = useRef<Set<string>>(new Set());
 
@@ -44,13 +48,25 @@ export function useReminderNotifier(tasks: TodoTask[], enabled: boolean) {
         // Prefer a native Windows toast (also lands in the Action Center).
         const api = (
           window as unknown as {
-            electronAPI?: { notifyReminder?: (payload: { title: string; body: string }) => void };
+            electronAPI?: {
+              notifyReminder?: (payload: {
+                title: string;
+                body: string;
+                taskId?: string;
+                snooze?: string;
+              }) => void;
+            };
           }
         ).electronAPI;
         for (const task of newlyDue) {
           try {
             if (api?.notifyReminder) {
-              api.notifyReminder({ title: '任务提醒', body: task.title });
+              api.notifyReminder({
+                title: '任务提醒',
+                body: task.title,
+                taskId: task.id,
+                snooze,
+              });
             } else if (
               typeof Notification !== 'undefined' &&
               Notification.permission === 'granted'
@@ -70,7 +86,7 @@ export function useReminderNotifier(tasks: TodoTask[], enabled: boolean) {
     check();
     const timer = window.setInterval(check, 15000);
     return () => window.clearInterval(timer);
-  }, [tasks, enabled]);
+  }, [tasks, enabled, snooze]);
 
   const dismissReminder = (taskId: string) => {
     setDueReminders((prev) => prev.filter((t) => t.id !== taskId));

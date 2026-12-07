@@ -173,6 +173,8 @@ export interface AppSettings {
   darkMode: boolean;
   /** Show the four-level progress bar in lists and task details. */
   showProgress?: boolean;
+  /** Snooze duration used by the Windows toast buttons. */
+  reminderSnooze?: '15m' | '1h' | 'tomorrow';
   /** Preferred theme; `system` follows the OS light/dark setting. */
   themeMode?: 'light' | 'dark' | 'system';
   completionSound: boolean;
