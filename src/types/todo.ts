@@ -34,6 +34,8 @@ export interface TodoTask {
   title: string;
   status: 'notStarted' | 'completed';
   importance: Importance;
+  /** Manual progress: 0 / 25 / 50 / 75 / 100. */
+  progress?: number;
   isStarred?: boolean;
   myDayDate: string | null; // YYYY-MM-DD when added to "My Day"
   dueDate: string | null;   // YYYY-MM-DD

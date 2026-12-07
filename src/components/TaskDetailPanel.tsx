@@ -25,6 +25,7 @@ import {
   Sun,
   Tag,
   Trash2,
+  TrendingUp,
   Upload,
   X,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import {
 import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { polishText } from '../utils/aiPolish';
+import { PROGRESS_STEPS, normalizeProgress, progressColor } from '../utils/progress';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -142,10 +144,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiMenuUp, setAiMenuUp] = useState(false);
   const [aiExpanded, setAiExpanded] = useState(false);
-  const [openMenu, setOpenMenu] = useState<'reminder' | 'due' | 'repeat' | 'category' | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'reminder' | 'due' | 'repeat' | 'category' | 'progress' | null
+  >(null);
   const [newTagInput, setNewTagInput] = useState('');
   const [polishing, setPolishing] = useState<'title' | 'note' | null>(null);
   const [titleBackup, setTitleBackup] = useState<string | null>(null);
+  const taskProgress = normalizeProgress(task.progress);
   const [noteBackup, setNoteBackup] = useState<string | null>(null);
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
@@ -1106,6 +1111,89 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Progress (0 / 25 / 50 / 75 / 100) */}
+        <div className={cardCls}>
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'progress' ? null : 'progress')}
+            className={rowBtnCls}
+          >
+            <span
+              className="flex items-center gap-3"
+              style={taskProgress > 0 ? { color: progressColor(taskProgress), fontWeight: 500 } : undefined}
+            >
+              <TrendingUp className="w-4 h-4" />
+              {taskProgress > 0 ? `进度：${taskProgress}%` : '进度'}
+            </span>
+            {taskProgress > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="inline-block w-[64px] h-[6px] rounded-full overflow-hidden"
+                  style={{ backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.10)' }}
+                >
+                  <span
+                    className="block h-full rounded-full"
+                    style={{ width: `${taskProgress}%`, backgroundColor: progressColor(taskProgress) }}
+                  />
+                </span>
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUpdateTask({ progress: 0 });
+                  }}
+                  title="清除进度"
+                  className="p-0.5 rounded hover:bg-black/10 text-[#8a8886]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </span>
+              </span>
+            )}
+          </button>
+
+          {openMenu === 'progress' && (
+            <div
+              className={`p-2 border-t animate-menu-in ${
+                darkMode ? 'bg-[#252423] border-[#3b3a39]' : 'bg-[#faf9f8] border-[#edebe9]'
+              }`}
+            >
+              <div className="flex items-center gap-1">
+                {PROGRESS_STEPS.map((value) => {
+                  const active = taskProgress === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        onUpdateTask({ progress: value });
+                        setOpenMenu(null);
+                      }}
+                      className={`flex-1 py-1.5 rounded text-[12px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'text-white'
+                          : darkMode
+                          ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                          : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                      }`}
+                      style={active ? { backgroundColor: progressColor(value) } : undefined}
+                    >
+                      {value}%
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                className="mt-2 h-[6px] rounded-full overflow-hidden"
+                style={{ backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.10)' }}
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-300"
+                  style={{ width: `${taskProgress}%`, backgroundColor: progressColor(taskProgress) }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Tags (#hashtags in the title) */}

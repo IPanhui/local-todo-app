@@ -10,6 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { TodoList, TodoTask } from '../types/todo';
+import { normalizeProgress, progressColor } from '../utils/progress';
 import {
   formatDueDateLabel,
   formatRecurrenceLabel,
@@ -60,6 +61,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   animateEnter = true,
 }) => {
   const isCompleted = task.status === 'completed';
+  const taskProgress = normalizeProgress(task.progress);
   const isImportant = task.importance === 'high';
   const isInMyDay = task.myDayDate === getTodayStr();
   const dueInfo = formatDueDateLabel(task.dueDate);
@@ -168,6 +170,27 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           }`}
         >
           {renderTitleWithTags(task.title)}
+          {taskProgress > 0 && (
+            <span className="inline-flex items-center gap-1.5 ml-2 align-middle whitespace-nowrap">
+              <span
+                className="inline-block w-[56px] h-[6px] rounded-full overflow-hidden align-middle"
+                style={{
+                  backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.10)',
+                }}
+              >
+                <span
+                  className="block h-full rounded-full transition-[width] duration-300 ease-out"
+                  style={{ width: `${taskProgress}%`, backgroundColor: progressColor(taskProgress) }}
+                />
+              </span>
+              <span
+                className="text-[11px] font-medium tabular-nums"
+                style={{ color: progressColor(taskProgress) }}
+              >
+                {taskProgress}%
+              </span>
+            </span>
+          )}
         </div>
 
         {hasMeta && (

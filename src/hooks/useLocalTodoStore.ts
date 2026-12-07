@@ -272,6 +272,25 @@ export function useLocalTodoStore() {
         if (patch.body !== undefined && patch.body !== t.body) {
           next.bodyLastModifiedDateTime = new Date().toISOString();
         }
+        // Progress and completion stay in sync (100% ⇄ completed).
+        if (patch.progress !== undefined) {
+          const progress = Math.max(0, Math.min(100, Number(patch.progress) || 0));
+          next.progress = progress;
+          if (progress >= 100 && t.status !== 'completed') {
+            next.status = 'completed';
+            next.completedDateTime = new Date().toISOString();
+          } else if (progress < 100 && t.status === 'completed') {
+            next.status = 'notStarted';
+            next.completedDateTime = null;
+          }
+        }
+        if (patch.status !== undefined) {
+          if (patch.status === 'completed') {
+            next.progress = 100;
+          } else if (patch.status === 'notStarted' && (t.progress ?? 0) >= 100) {
+            next.progress = 75;
+          }
+        }
         return next;
       }),
     }));
@@ -294,6 +313,8 @@ export function useLocalTodoStore() {
               ...t,
               status: completing ? ('completed' as const) : ('notStarted' as const),
               completedDateTime: completing ? nowIso : null,
+              // Completing a task fills the progress bar; reopening drops it back a step.
+              progress: completing ? 100 : (t.progress ?? 0) >= 100 ? 75 : t.progress,
             }
           : t
       );
