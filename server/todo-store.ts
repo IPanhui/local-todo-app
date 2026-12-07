@@ -145,8 +145,54 @@ export function normalizeDb(raw: Partial<TodoDatabase>): TodoDatabase {
   };
 }
 
+/**
+ * Cloud-synced folders (iCloud Drive / OneDrive) occasionally rename or hide the main
+ * DB file, leaving numbered copies or `.tmp.*` snapshots behind. Restore the newest
+ * valid snapshot so the app never opens with an empty database.
+ */
+export function recoverDbFileIfMissing(dbFile: string): boolean {
+  try {
+    if (fs.existsSync(dbFile)) return false;
+    const dir = path.dirname(dbFile);
+    if (!fs.existsSync(dir)) return false;
+    const base = path.basename(dbFile);
+    const stem = base.replace(/\.json$/i, '');
+    const isCandidate = (name: string) =>
+      name.startsWith(`${base}.tmp.`) ||
+      new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( \\d+)?\\.json$`, 'i').test(name);
+    const candidates = fs
+      .readdirSync(dir)
+      .filter((name) => isCandidate(name))
+      .map((name) => {
+        let mtime = 0;
+        try {
+          mtime = fs.statSync(path.join(dir, name)).mtimeMs;
+        } catch {
+          // ignore
+        }
+        return { name, mtime };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+
+    for (const candidate of candidates) {
+      const full = path.join(dir, candidate.name);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(full, 'utf8')) as Partial<TodoDatabase>;
+        if (!parsed || !Array.isArray(parsed.tasks) || !Array.isArray(parsed.lists)) continue;
+        fs.copyFileSync(full, dbFile);
+        return true;
+      } catch {
+        // try the next snapshot
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function loadDb(dbFile: string): TodoDatabase {
-  if (!fs.existsSync(dbFile)) {
+  if (!fs.existsSync(dbFile) && !recoverDbFileIfMissing(dbFile)) {
     return createEmptyDatabase();
   }
   const raw = fs.readFileSync(dbFile, 'utf8');
@@ -161,7 +207,17 @@ export function saveDbAtomic(dbFile: string, db: TodoDatabase): TodoDatabase {
   };
   const tmpFile = `${dbFile}.tmp.${process.pid}.${Date.now()}`;
   fs.writeFileSync(tmpFile, JSON.stringify(updated, null, 2), 'utf8');
-  fs.renameSync(tmpFile, dbFile);
+  try {
+    fs.renameSync(tmpFile, dbFile);
+  } catch {
+    // Cloud-sync clients can lock the rename target; fall back to a copy.
+    fs.copyFileSync(tmpFile, dbFile);
+    try {
+      fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup failure
+    }
+  }
   return updated;
 }
 

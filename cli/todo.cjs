@@ -242,8 +242,39 @@ function normalizeDb(raw) {
     lastUpdated: typeof raw.lastUpdated === "string" ? raw.lastUpdated : base.lastUpdated
   };
 }
+function recoverDbFileIfMissing(dbFile) {
+  try {
+    if (import_node_fs2.default.existsSync(dbFile)) return false;
+    const dir = import_node_path2.default.dirname(dbFile);
+    if (!import_node_fs2.default.existsSync(dir)) return false;
+    const base = import_node_path2.default.basename(dbFile);
+    const stem = base.replace(/\.json$/i, "");
+    const isCandidate = (name) => name.startsWith(`${base}.tmp.`) || new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( \\d+)?\\.json$`, "i").test(name);
+    const candidates = import_node_fs2.default.readdirSync(dir).filter((name) => isCandidate(name)).map((name) => {
+      let mtime = 0;
+      try {
+        mtime = import_node_fs2.default.statSync(import_node_path2.default.join(dir, name)).mtimeMs;
+      } catch {
+      }
+      return { name, mtime };
+    }).sort((a, b) => b.mtime - a.mtime);
+    for (const candidate of candidates) {
+      const full = import_node_path2.default.join(dir, candidate.name);
+      try {
+        const parsed = JSON.parse(import_node_fs2.default.readFileSync(full, "utf8"));
+        if (!parsed || !Array.isArray(parsed.tasks) || !Array.isArray(parsed.lists)) continue;
+        import_node_fs2.default.copyFileSync(full, dbFile);
+        return true;
+      } catch {
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 function loadDb(dbFile) {
-  if (!import_node_fs2.default.existsSync(dbFile)) {
+  if (!import_node_fs2.default.existsSync(dbFile) && !recoverDbFileIfMissing(dbFile)) {
     return createEmptyDatabase();
   }
   const raw = import_node_fs2.default.readFileSync(dbFile, "utf8");
@@ -257,7 +288,15 @@ function saveDbAtomic(dbFile, db) {
   };
   const tmpFile = `${dbFile}.tmp.${process.pid}.${Date.now()}`;
   import_node_fs2.default.writeFileSync(tmpFile, JSON.stringify(updated, null, 2), "utf8");
-  import_node_fs2.default.renameSync(tmpFile, dbFile);
+  try {
+    import_node_fs2.default.renameSync(tmpFile, dbFile);
+  } catch {
+    import_node_fs2.default.copyFileSync(tmpFile, dbFile);
+    try {
+      import_node_fs2.default.unlinkSync(tmpFile);
+    } catch {
+    }
+  }
   return updated;
 }
 function resolveList(db, listIdOrName) {
