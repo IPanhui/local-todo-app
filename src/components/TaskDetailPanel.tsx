@@ -68,6 +68,12 @@ import {
   getTomorrowStr,
 } from '../utils/helpers';
 
+/** Grow a step textarea so long sub-task text wraps instead of being cut off. */
+function autoResizeStepTextarea(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+
 interface TaskDetailPanelProps {
   task: TodoTask;
   list?: TodoList;
@@ -778,15 +784,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   setStepMenuId(null);
                   onStepContextMenu?.(e, step);
                 }}
-                className={`group relative flex items-center gap-2 py-1.5 px-1 rounded animate-task-enter transition-colors duration-150 ${
+                className={`group relative flex items-start gap-2 py-1.5 px-1 rounded animate-task-enter transition-colors duration-150 ${
                   darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                 }`}
               >
-                <GripVertical className="w-3.5 h-3.5 text-[#8a8886] opacity-0 group-hover:opacity-70 transition-opacity duration-150 cursor-grab shrink-0" />
+                <GripVertical className="mt-0.5 w-3.5 h-3.5 text-[#8a8886] opacity-0 group-hover:opacity-70 transition-opacity duration-150 cursor-grab shrink-0" />
                 <button
                   type="button"
                   onClick={() => onToggleStep(step.id)}
-                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
+                  className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
                     step.isChecked
                       ? 'border-transparent text-white'
                       : 'border-[#8a8886] text-transparent'
@@ -795,16 +801,27 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 >
                   <Check className={`w-2.5 h-2.5 stroke-[2.8] ${step.isChecked ? 'animate-check-pop' : ''}`} />
                 </button>
-                <input
+                <textarea
                   data-step-input={step.id}
-                  type="text"
+                  rows={1}
                   value={step.displayName}
-                  onChange={(e) => onUpdateStep(step.id, e.target.value)}
-                  className={`flex-1 bg-transparent text-[13px] outline-none transition-colors duration-150 ${
+                  ref={(el) => {
+                    if (el) autoResizeStepTextarea(el);
+                  }}
+                  onChange={(e) => {
+                    onUpdateStep(step.id, e.target.value);
+                    autoResizeStepTextarea(e.currentTarget);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  className={`flex-1 min-w-0 resize-none bg-transparent text-[13px] leading-snug outline-none break-words whitespace-pre-wrap overflow-hidden ${
                     step.isChecked ? 'line-through text-[#8a8886]' : ''
                   }`}
-                />
-                <button
+                />                <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();

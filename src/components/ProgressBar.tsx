@@ -90,7 +90,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       aria-valuemax={interactive ? 100 : undefined}
       title={title}
       className={`relative inline-block rounded-full overflow-hidden align-middle ${
-        interactive ? 'cursor-ew-resize touch-none select-none' : ''
+        interactive ? 'cursor-grab active:cursor-grabbing touch-none select-none' : ''
       } ${className}`}
       style={{
         height,
