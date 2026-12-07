@@ -25,9 +25,6 @@
     "productName": "Microsoft To Do 本地版",
     "electronDist": "node_modules/electron/dist",
     "compression": "maximum",
-    "asarUnpack": [
-      "node_modules/node-notifier/vendor/**"
-    ],
     "electronLanguages": [
       "zh-CN",
       "en-US"
@@ -58,7 +55,6 @@
     "express": "^5.1.0",
     "mammoth": "^1.13.0",
     "multer": "^2.0.1",
-    "node-notifier": "^10.0.1",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

@@ -4350,4 +4350,40 @@ app.listen(PORT, "127.0.0.1", () => {
   };
   runAutoPurge();
   setInterval(runAutoPurge, 30 * 60 * 1e3);
+  const pruneDbClutter = () => {
+    try {
+      const dir = storagePaths.todoDir;
+      const mainName = import_node_path4.default.basename(storagePaths.dbFile);
+      const stem = mainName.replace(/\.json$/i, "");
+      const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const conflictRe = new RegExp(`^${escapeRe(stem)}( ?\\(\\d+\\)| \\d+)\\.json$`, "i");
+      const now = Date.now();
+      let removed = 0;
+      let freed = 0;
+      for (const name of import_node_fs4.default.readdirSync(dir)) {
+        if (name === mainName) continue;
+        const isTemp = name.startsWith(`${mainName}.tmp.`);
+        if (!isTemp && !conflictRe.test(name)) continue;
+        const full = import_node_path4.default.join(dir, name);
+        try {
+          const stat = import_node_fs4.default.statSync(full);
+          if (!stat.isFile()) continue;
+          if (isTemp && now - stat.mtimeMs < 5 * 60 * 1e3) continue;
+          freed += stat.size;
+          import_node_fs4.default.unlinkSync(full);
+          removed += 1;
+        } catch {
+        }
+      }
+      if (removed > 0) {
+        console.log(
+          `[Local To Do] Cleaned ${removed} sync conflict copy(ies), freed ${(freed / 1024 / 1024).toFixed(1)} MB.`
+        );
+      }
+    } catch (err) {
+      console.error("[Local To Do] DB cleanup error:", err);
+    }
+  };
+  pruneDbClutter();
+  setInterval(pruneDbClutter, 2 * 60 * 1e3);
 });

@@ -1220,7 +1220,15 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    const dt = new Date(Date.now() + 15 * 60 * 1000);
+                    const kind = db.settings.reminderSnooze ?? '1h';
+                    const dt = new Date();
+                    if (kind === 'tomorrow') {
+                      dt.setDate(dt.getDate() + 1);
+                      dt.setHours(9, 0, 0, 0);
+                    } else {
+                      const minutes = kind === '15m' ? 15 : 60;
+                      dt.setTime(Date.now() + minutes * 60 * 1000);
+                    }
                     const nextIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
                       2,
                       '0'
@@ -1238,7 +1246,10 @@ export function App() {
                   }`}
                 >
                   <Clock className="w-3 h-3" />
-                  推迟15分钟
+                  {(() => {
+                    const kind = db.settings.reminderSnooze ?? '1h';
+                    return kind === 'tomorrow' ? '推迟到明天' : kind === '15m' ? '推迟15分钟' : '推迟1小时';
+                  })()}
                 </button>
               </div>
             </div>

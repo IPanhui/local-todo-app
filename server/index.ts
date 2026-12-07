@@ -1844,4 +1844,46 @@ app.listen(PORT, '127.0.0.1', () => {
   };
   runAutoPurge();
   setInterval(runAutoPurge, 30 * 60 * 1000);
+
+  // Cloud-sync folders turn every atomic save into a "todo-db N.json" conflict copy.
+  // Keep the todo folder from ballooning: drop copies older than a few minutes.
+  const pruneDbClutter = () => {
+    try {
+      const dir = storagePaths.todoDir;
+      const mainName = path.basename(storagePaths.dbFile);
+      const stem = mainName.replace(/\.json$/i, '');
+      const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const conflictRe = new RegExp(`^${escapeRe(stem)}( ?\\(\\d+\\)| \\d+)\\.json$`, 'i');
+      const now = Date.now();
+      let removed = 0;
+      let freed = 0;
+      for (const name of fs.readdirSync(dir)) {
+        if (name === mainName) continue;
+        const isTemp = name.startsWith(`${mainName}.tmp.`);
+        if (!isTemp && !conflictRe.test(name)) continue;
+        const full = path.join(dir, name);
+        try {
+          const stat = fs.statSync(full);
+          if (!stat.isFile()) continue;
+          // `.tmp.*` files may be mid-write, so leave very fresh ones alone.
+          // Conflict copies are never written by the app, so they can go right away.
+          if (isTemp && now - stat.mtimeMs < 5 * 60 * 1000) continue;
+          freed += stat.size;
+          fs.unlinkSync(full);
+          removed += 1;
+        } catch {
+          // ignore individual failures
+        }
+      }
+      if (removed > 0) {
+        console.log(
+          `[Local To Do] Cleaned ${removed} sync conflict copy(ies), freed ${(freed / 1024 / 1024).toFixed(1)} MB.`
+        );
+      }
+    } catch (err) {
+      console.error('[Local To Do] DB cleanup error:', err);
+    }
+  };
+  pruneDbClutter();
+  setInterval(pruneDbClutter, 2 * 60 * 1000);
 });

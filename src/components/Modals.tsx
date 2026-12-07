@@ -460,25 +460,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </button>
                       );
                     })}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const api = (
-                          window as unknown as {
-                            electronAPI?: { testNotification?: () => void };
-                          }
-                        ).electronAPI;
-                        api?.testNotification?.();
-                      }}
-                      title="发一条带按钮的测试通知"
-                      className={`ml-1 px-2 py-1 rounded-md text-[12px] cursor-pointer border ${
-                        darkMode
-                          ? 'border-[#3b3a39] text-[#c8c6c4] hover:bg-[#3b3a39]'
-                          : 'border-[#edebe9] text-[#605e5c] hover:bg-[#f3f2f1]'
-                      }`}
-                    >
-                      测试通知
-                    </button>
                   </div>
                 </div>
                 {toggleRow('显示任务进度条', '在任务列表、详情与右键菜单中显示四档进度（0/25/50/75/100）', settings.showProgress !== false, (v) =>
