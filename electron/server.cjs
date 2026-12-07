@@ -3848,6 +3848,28 @@ function syncTaskAttachmentFolders() {
         attachments = result.attachments;
         if (result.changed) taskChanged = true;
       }
+      if (folders.length === 1) {
+        const current = folders[0];
+        const desired = sanitizeSegment(task.title, "\u672A\u547D\u540D\u4EFB\u52A1", 48);
+        if (desired && current !== desired) {
+          const oldAbs = import_node_path4.default.join(storagePaths.attachmentsDir, current);
+          const newAbs = import_node_path4.default.join(storagePaths.attachmentsDir, desired);
+          if (import_node_fs4.default.existsSync(oldAbs) && !import_node_fs4.default.existsSync(newAbs)) {
+            try {
+              import_node_fs4.default.renameSync(oldAbs, newAbs);
+              attachments = attachments.map((att) => {
+                if (!att.storedName) return att;
+                const rel = toPosixRel(att.storedName);
+                if (!rel.startsWith(`${current}/`)) return att;
+                const storedName = `${desired}/${rel.slice(current.length + 1)}`;
+                return { ...att, storedName, url: buildAttachmentUrl(storedName) };
+              });
+              taskChanged = true;
+            } catch {
+            }
+          }
+        }
+      }
       if (!taskChanged) return task;
       changed = true;
       return { ...task, attachments };

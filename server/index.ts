@@ -1311,6 +1311,31 @@ function syncTaskAttachmentFolders(): void {
         attachments = result.attachments;
         if (result.changed) taskChanged = true;
       }
+      // Keep the folder name in sync with the task title (rename in place).
+      if (folders.length === 1) {
+        const current = folders[0];
+        const desired = sanitizeSegment(task.title, '未命名任务', 48);
+        if (desired && current !== desired) {
+          const oldAbs = path.join(storagePaths.attachmentsDir, current);
+          const newAbs = path.join(storagePaths.attachmentsDir, desired);
+          if (fs.existsSync(oldAbs) && !fs.existsSync(newAbs)) {
+            try {
+              fs.renameSync(oldAbs, newAbs);
+              attachments = attachments.map((att) => {
+                if (!att.storedName) return att;
+                const rel = toPosixRel(att.storedName);
+                if (!rel.startsWith(`${current}/`)) return att;
+                const storedName = `${desired}/${rel.slice(current.length + 1)}`;
+                return { ...att, storedName, url: buildAttachmentUrl(storedName) };
+              });
+              taskChanged = true;
+            } catch {
+              // keep the old folder name when renaming fails
+            }
+          }
+        }
+      }
+
       if (!taskChanged) return task;
       changed = true;
       return { ...task, attachments };
