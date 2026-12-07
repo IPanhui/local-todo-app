@@ -1319,6 +1319,9 @@ export function App() {
         onSetRecurrence={(id, rec) => {
           ctxTargetIds(id).forEach((x) => store.updateTask(x, { recurrence: rec }));
         }}
+        onSetProgress={(id, progress) => {
+          ctxTargetIds(id).forEach((x) => store.updateTask(x, { progress }));
+        }}
         onMoveTask={(id, listId) => {
           const ids = ctxTargetIds(id);
           if (ids.length === 1) {

@@ -27,6 +27,7 @@ import {
   Sun,
   Tag,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
 import {
   ChecklistItem,
@@ -36,6 +37,7 @@ import {
   TodoTask,
 } from '../types/todo';
 import { DatePickerPopover } from './DatePickerPopover';
+import { PROGRESS_STEPS, normalizeProgress, progressColor } from '../utils/progress';
 import {
   getNextWeekMondayStr,
   getTodayStr,
@@ -53,6 +55,7 @@ type SubMenuId =
   | 'dueCustom'
   | 'reminder'
   | 'repeat'
+  | 'progress'
   | 'category'
   | 'move'
   | 'copyTo'
@@ -76,6 +79,7 @@ interface ContextMenuProps {
   onSetDueDate: (taskId: string, date: string | null) => void;
   onSetReminder: (taskId: string, reminderDateTime: string | null) => void;
   onSetRecurrence: (taskId: string, recurrence: RecurrencePattern | null) => void;
+  onSetProgress: (taskId: string, progress: number) => void;
   onMoveTask: (taskId: string, listId: string) => void;
   onCopyTaskToList: (taskId: string, listId: string) => void;
   onDuplicateTask: (taskId: string) => void;
@@ -122,6 +126,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onSetDueDate,
   onSetReminder,
   onSetRecurrence,
+  onSetProgress,
   onMoveTask,
   onCopyTaskToList,
   onDuplicateTask,
@@ -516,6 +521,48 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   </button>
                 </>
               )}
+            </div>
+          )}
+        </div>
+
+        {/* 7. Progress Submenu */}
+        <div className="relative" onMouseEnter={() => setOpenSub('progress')}>
+          <button
+            type="button"
+            onClick={() => setOpenSub(openSub === 'progress' ? null : 'progress')}
+            className={subTriggerCls}
+          >
+            <span className="flex items-center gap-2.5">
+              <TrendingUp className="w-4 h-4 text-[#8a8886]" />
+              <span>进度</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#8a8886]" />
+          </button>
+
+          {openSub === 'progress' && (
+            <div className={subPanelCls}>
+              {PROGRESS_STEPS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    onSetProgress(task.id, value);
+                    onClose();
+                  }}
+                  className={`${itemCls} justify-between`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="inline-block w-2 h-2 rounded-full"
+                      style={{ backgroundColor: progressColor(value) }}
+                    />
+                    <span>{value}%</span>
+                  </span>
+                  {normalizeProgress(task.progress) === value && (
+                    <Check className="w-3.5 h-3.5 text-[#2564cf]" />
+                  )}
+                </button>
+              ))}
             </div>
           )}
         </div>
