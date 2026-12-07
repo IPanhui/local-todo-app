@@ -970,10 +970,14 @@ app.post('/api/attachments', upload.any(), (req, res) => {
     const existingAttachments: TaskAttachment[] = Array.from(mergedExistingMap.values());
 
     const totalCount = existingAttachments.length + uploadedFiles.length;
-    const useSubfolder = totalCount >= 2;
+    // Prefer one dedicated folder per task so the "打开文件夹" button lands in the right place.
+    const useSubfolder = Boolean(taskId) || totalCount >= 2;
     let folderName = '';
 
-    if (useSubfolder) {
+    if (useSubfolder && taskId) {
+      folderName = sanitizeSegment(taskId, 'task', 80) || taskId;
+      fs.mkdirSync(path.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+    } else if (useSubfolder) {
       const existingInDir = existingAttachments.find(
         (a) => a.storedName && toPosixRel(a.storedName).includes('/')
       );
@@ -1051,7 +1055,10 @@ app.post('/api/attachments', upload.any(), (req, res) => {
     for (const file of uploadedFiles) {
       const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
       const safeOrig = sanitizeSegment(originalName, 'file', 100);
-      const prefixedName = safeOrig.startsWith(`${safeTitle}_`)
+      // In a per-task folder keep the plain file name; flat/title folders keep the task prefix.
+      const prefixedName = taskId
+        ? safeOrig
+        : safeOrig.startsWith(`${safeTitle}_`)
         ? safeOrig
         : `${safeTitle}_${safeOrig}`;
       const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
@@ -1103,9 +1110,173 @@ app.post('/api/attachments', upload.any(), (req, res) => {
   }
 });
 
+// --- Per-task attachment folders (auto-sync from disk) ---
+
+function guessMimeType(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  const map: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.pdf': 'application/pdf',
+    '.txt': 'text/plain',
+    '.md': 'text/markdown',
+    '.csv': 'text/csv',
+    '.json': 'application/json',
+    '.html': 'text/html',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.zip': 'application/zip',
+    '.rar': 'application/vnd.rar',
+    '.7z': 'application/x-7z-compressed',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'video/mp4',
+    '.mov': 'video/quicktime',
+    '.avi': 'video/x-msvideo',
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+/**
+ * Keep each task's `<attachmentsDir>/<taskId>/` folder and its attachments in sync:
+ * new files are attached, renames are detected by size, deleted files are removed.
+ */
+function syncTaskAttachmentFolders(): void {
+  try {
+    if (!fs.existsSync(storagePaths.attachmentsDir)) return;
+    const db = readCurrentDb();
+    let changed = false;
+
+    const nextTasks = db.tasks.map((task) => {
+      const folderAbs = path.join(storagePaths.attachmentsDir, task.id);
+      if (!fs.existsSync(folderAbs)) return task;
+
+      let fileNames: string[];
+      try {
+        fileNames = fs
+          .readdirSync(folderAbs, { withFileTypes: true })
+          .filter((e) => e.isFile())
+          .map((e) => e.name);
+      } catch {
+        return task;
+      }
+
+      const prefix = `${task.id}/`;
+      const all = task.attachments || [];
+      const scoped = all.filter((a) => a.storedName && toPosixRel(a.storedName).startsWith(prefix));
+      const others = all.filter((a) => !(a.storedName && toPosixRel(a.storedName).startsWith(prefix)));
+
+      const unmatched = new Map<string, TaskAttachment>();
+      for (const att of scoped) {
+        unmatched.set(toPosixRel(att.storedName).slice(prefix.length), att);
+      }
+
+      const nextScoped: TaskAttachment[] = [];
+      const newFiles: string[] = [];
+
+      for (const fileName of fileNames) {
+        const existing = unmatched.get(fileName);
+        if (!existing) {
+          newFiles.push(fileName);
+          continue;
+        }
+        unmatched.delete(fileName);
+        let size = existing.size;
+        try {
+          size = fs.statSync(path.join(folderAbs, fileName)).size;
+        } catch {
+          // keep known size
+        }
+        if (size !== existing.size) changed = true;
+        nextScoped.push(size === existing.size ? existing : { ...existing, size });
+      }
+
+      for (const fileName of newFiles) {
+        let size = 0;
+        try {
+          size = fs.statSync(path.join(folderAbs, fileName)).size;
+        } catch {
+          continue;
+        }
+        // A file with the same size as a vanished attachment is treated as a rename.
+        const renameCandidate = Array.from(unmatched.entries()).find(([, att]) => att.size === size);
+        if (renameCandidate) {
+          const [oldName, att] = renameCandidate;
+          unmatched.delete(oldName);
+          const storedName = `${task.id}/${fileName}`;
+          nextScoped.push({
+            ...att,
+            name: fileName,
+            storedName,
+            size,
+            url: buildAttachmentUrl(storedName),
+          });
+        } else {
+          const storedName = `${task.id}/${fileName}`;
+          nextScoped.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            name: fileName,
+            storedName,
+            size,
+            mimeType: guessMimeType(fileName),
+            url: buildAttachmentUrl(storedName),
+            createdAt: new Date().toISOString(),
+          });
+        }
+        changed = true;
+      }
+
+      if (unmatched.size > 0) changed = true; // deleted on disk
+      if (nextScoped.length !== scoped.length) changed = true;
+      if (!changed && others.length + nextScoped.length === all.length) {
+        // no structural change; still return same reference so React sees equality
+        const same = scoped.every((att, i) => nextScoped[i]?.id === att.id && nextScoped[i]?.size === att.size);
+        if (same) return task;
+      }
+      return { ...task, attachments: [...others, ...nextScoped] };
+    });
+
+    if (!changed) return;
+    persistAndBroadcast({ ...db, tasks: nextTasks });
+  } catch {
+    // background sync: ignore failures
+  }
+}
+
+app.post('/api/v1/tasks/:id/attachments/folder', (req, res) => {
+  try {
+    const db = readCurrentDb();
+    const task = db.tasks.find((t) => t.id === req.params.id);
+    if (!task) {
+      res.status(404).json({ error: '未找到任务' });
+      return;
+    }
+    const folderAbs = path.join(storagePaths.attachmentsDir, task.id);
+    fs.mkdirSync(folderAbs, { recursive: true });
+    try {
+      spawn('explorer.exe', [folderAbs], { detached: true, stdio: 'ignore' }).unref();
+    } catch {
+      // opening the folder is best-effort
+    }
+    res.json({ ok: true, folder: folderAbs });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 // Attachments may live in the main folder or (after deletion) in the trash folder.
-function resolveExistingAttachment(rel: string): string | null {
-  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
+function resolveExistingAttachment(rel: string): string | null {  for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
     const target = resolveSafePathInDir(root, rel);
     if (target && fs.existsSync(target)) return target;
   }
@@ -1499,6 +1670,9 @@ app.listen(PORT, '127.0.0.1', () => {
   startDbFileWatcher();
   // Warm AI tag suggestions for upcoming incomplete tasks in the background.
   startTagSuggestionPrefetcher(agentContext);
+  // Keep per-task attachment folders and the database in sync.
+  const attachmentSyncTimer = setInterval(syncTaskAttachmentFolders, 2000);
+  attachmentSyncTimer.unref?.();
 
   // Heal any attachment whose DB storedName is in a subfolder while the file is still sitting at attachments root
   try {

@@ -13,6 +13,7 @@ import {
   Loader2,
   Maximize2,
   MoreHorizontal,
+  FolderOpen,
   Paperclip,
   PanelRightClose,
   Plus,
@@ -155,8 +156,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [customUnit, setCustomUnit] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
   const [uploading, setUploading] = useState(false);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
-  const fileDragDepthRef = useRef(0);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);  const fileDragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -484,6 +484,23 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
     if (fileDragDepthRef.current === 0) {
       setIsFileDragOver(false);
+    }
+  };
+
+  /** Open (and create if needed) this task's own attachment folder. */
+  const openAttachmentsFolder = async () => {
+    try {
+      const res = await fetch(`/api/v1/tasks/${encodeURIComponent(task.id)}/attachments/folder`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setUploadNotice(data?.error || '打开附件文件夹失败');
+        window.setTimeout(() => setUploadNotice(null), 3000);
+      }
+    } catch {
+      setUploadNotice('打开附件文件夹失败');
+      window.setTimeout(() => setUploadNotice(null), 3000);
     }
   };
 
@@ -1241,32 +1258,47 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               : undefined
           }
         >
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className={`w-full flex items-center gap-3 text-[13px] cursor-pointer py-0.5 transition-colors ${
-              isFileDragOver
-                ? 'font-medium'
-                : darkMode
-                ? 'hover:text-white'
-                : 'hover:text-[#2564cf]'
-            }`}
-            style={isFileDragOver ? { color: accentColor } : undefined}
-          >
-            {isFileDragOver ? (
-              <Upload className="w-4 h-4 shrink-0 animate-bounce" style={{ color: accentColor }} />
-            ) : (
-              <Paperclip className="w-4 h-4 text-[#8a8886] shrink-0" />
-            )}
-            <span className="truncate">
-              {uploading
-                ? '正在保存到本地...'
-                : isFileDragOver
-                ? '松开鼠标即可上传附件到此任务'
-                : '添加文件'}
-            </span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className={`flex-1 min-w-0 flex items-center gap-3 text-[13px] cursor-pointer py-0.5 transition-colors ${
+                isFileDragOver
+                  ? 'font-medium'
+                  : darkMode
+                  ? 'hover:text-white'
+                  : 'hover:text-[#2564cf]'
+              }`}
+              style={isFileDragOver ? { color: accentColor } : undefined}
+            >
+              {isFileDragOver ? (
+                <Upload className="w-4 h-4 shrink-0 animate-bounce" style={{ color: accentColor }} />
+              ) : (
+                <Paperclip className="w-4 h-4 text-[#8a8886] shrink-0" />
+              )}
+              <span className="truncate">
+                {uploading
+                  ? '正在保存到本地...'
+                  : isFileDragOver
+                  ? '松开鼠标即可上传附件到此任务'
+                  : '添加文件'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={openAttachmentsFolder}
+              title="打开该任务的附件文件夹（放入文件会自动同步）"
+              aria-label="打开附件文件夹"
+              className={`p-1 rounded shrink-0 cursor-pointer transition-colors ${
+                darkMode
+                  ? 'text-[#a19f9d] hover:text-white hover:bg-[#3b3a39]'
+                  : 'text-[#605e5c] hover:text-[#323130] hover:bg-[#f3f2f1]'
+              }`}
+            >
+              <FolderOpen className="w-4 h-4" />
+            </button>
+          </div>
           {uploadNotice && (
             <div className="text-[11.5px] text-amber-600 dark:text-amber-400 px-1">
               {uploadNotice}

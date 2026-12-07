@@ -3569,9 +3569,12 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     }
     const existingAttachments = Array.from(mergedExistingMap.values());
     const totalCount = existingAttachments.length + uploadedFiles.length;
-    const useSubfolder = totalCount >= 2;
+    const useSubfolder = Boolean(taskId) || totalCount >= 2;
     let folderName = "";
-    if (useSubfolder) {
+    if (useSubfolder && taskId) {
+      folderName = sanitizeSegment(taskId, "task", 80) || taskId;
+      import_node_fs4.default.mkdirSync(import_node_path4.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+    } else if (useSubfolder) {
       const existingInDir = existingAttachments.find(
         (a) => a.storedName && toPosixRel(a.storedName).includes("/")
       );
@@ -3639,7 +3642,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     for (const file of uploadedFiles) {
       const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
       const safeOrig = sanitizeSegment(originalName, "file", 100);
-      const prefixedName = safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
+      const prefixedName = taskId ? safeOrig : safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
       const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
       const destAbs = import_node_path4.default.join(targetDirAbs, finalFileName);
       moveFileRobust(file.path, destAbs);
@@ -3680,6 +3683,145 @@ app.post("/api/attachments", upload.any(), (req, res) => {
       }
     }
     res.status(500).json({ error: `\u4FDD\u5B58\u9644\u4EF6\u5931\u8D25: ${err.message}` });
+  }
+});
+function guessMimeType(fileName) {
+  const ext = import_node_path4.default.extname(fileName).toLowerCase();
+  const map = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".html": "text/html",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".zip": "application/zip",
+    ".rar": "application/vnd.rar",
+    ".7z": "application/x-7z-compressed",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".avi": "video/x-msvideo"
+  };
+  return map[ext] || "application/octet-stream";
+}
+function syncTaskAttachmentFolders() {
+  try {
+    if (!import_node_fs4.default.existsSync(storagePaths.attachmentsDir)) return;
+    const db = readCurrentDb();
+    let changed = false;
+    const nextTasks = db.tasks.map((task) => {
+      const folderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, task.id);
+      if (!import_node_fs4.default.existsSync(folderAbs)) return task;
+      let fileNames;
+      try {
+        fileNames = import_node_fs4.default.readdirSync(folderAbs, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+      } catch {
+        return task;
+      }
+      const prefix = `${task.id}/`;
+      const all = task.attachments || [];
+      const scoped = all.filter((a) => a.storedName && toPosixRel(a.storedName).startsWith(prefix));
+      const others = all.filter((a) => !(a.storedName && toPosixRel(a.storedName).startsWith(prefix)));
+      const unmatched = /* @__PURE__ */ new Map();
+      for (const att of scoped) {
+        unmatched.set(toPosixRel(att.storedName).slice(prefix.length), att);
+      }
+      const nextScoped = [];
+      const newFiles = [];
+      for (const fileName of fileNames) {
+        const existing = unmatched.get(fileName);
+        if (!existing) {
+          newFiles.push(fileName);
+          continue;
+        }
+        unmatched.delete(fileName);
+        let size = existing.size;
+        try {
+          size = import_node_fs4.default.statSync(import_node_path4.default.join(folderAbs, fileName)).size;
+        } catch {
+        }
+        if (size !== existing.size) changed = true;
+        nextScoped.push(size === existing.size ? existing : { ...existing, size });
+      }
+      for (const fileName of newFiles) {
+        let size = 0;
+        try {
+          size = import_node_fs4.default.statSync(import_node_path4.default.join(folderAbs, fileName)).size;
+        } catch {
+          continue;
+        }
+        const renameCandidate = Array.from(unmatched.entries()).find(([, att]) => att.size === size);
+        if (renameCandidate) {
+          const [oldName, att] = renameCandidate;
+          unmatched.delete(oldName);
+          const storedName = `${task.id}/${fileName}`;
+          nextScoped.push({
+            ...att,
+            name: fileName,
+            storedName,
+            size,
+            url: buildAttachmentUrl(storedName)
+          });
+        } else {
+          const storedName = `${task.id}/${fileName}`;
+          nextScoped.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            name: fileName,
+            storedName,
+            size,
+            mimeType: guessMimeType(fileName),
+            url: buildAttachmentUrl(storedName),
+            createdAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }
+        changed = true;
+      }
+      if (unmatched.size > 0) changed = true;
+      if (nextScoped.length !== scoped.length) changed = true;
+      if (!changed && others.length + nextScoped.length === all.length) {
+        const same = scoped.every((att, i) => nextScoped[i]?.id === att.id && nextScoped[i]?.size === att.size);
+        if (same) return task;
+      }
+      return { ...task, attachments: [...others, ...nextScoped] };
+    });
+    if (!changed) return;
+    persistAndBroadcast({ ...db, tasks: nextTasks });
+  } catch {
+  }
+}
+app.post("/api/v1/tasks/:id/attachments/folder", (req, res) => {
+  try {
+    const db = readCurrentDb();
+    const task = db.tasks.find((t) => t.id === req.params.id);
+    if (!task) {
+      res.status(404).json({ error: "\u672A\u627E\u5230\u4EFB\u52A1" });
+      return;
+    }
+    const folderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, task.id);
+    import_node_fs4.default.mkdirSync(folderAbs, { recursive: true });
+    try {
+      (0, import_node_child_process2.spawn)("explorer.exe", [folderAbs], { detached: true, stdio: "ignore" }).unref();
+    } catch {
+    }
+    res.json({ ok: true, folder: folderAbs });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 function resolveExistingAttachment(rel) {
@@ -4034,6 +4176,8 @@ app.listen(PORT, "127.0.0.1", () => {
   console.log(`[Local To Do] Todo folder: ${storagePaths.todoDir}`);
   startDbFileWatcher();
   startTagSuggestionPrefetcher(agentContext);
+  const attachmentSyncTimer = setInterval(syncTaskAttachmentFolders, 2e3);
+  attachmentSyncTimer.unref?.();
   try {
     if (import_node_fs4.default.existsSync(storagePaths.dbFile)) {
       const db = readCurrentDb();
