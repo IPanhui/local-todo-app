@@ -975,9 +975,9 @@ app.post('/api/attachments', upload.any(), (req, res) => {
     let folderName = '';
 
     if (useSubfolder && taskId) {
-      // Reuse the task's existing folder (e.g. a title folder) instead of creating a new one.
+      // Reuse the task's existing folder, or a title-named folder (never create one for an empty task).
       const existingFolders = dbTask ? taskAttachmentFolders(dbTask) : [];
-      folderName = existingFolders[0] || sanitizeSegment(taskId, 'task', 80) || taskId;
+      folderName = existingFolders[0] || (dbTask ? resolveTaskFolderName(dbTask, db) : sanitizeSegment(safeTitle, 'task', 48));
       fs.mkdirSync(path.join(storagePaths.attachmentsDir, folderName), { recursive: true });
     } else if (useSubfolder) {
       const existingInDir = existingAttachments.find(
@@ -1057,12 +1057,7 @@ app.post('/api/attachments', upload.any(), (req, res) => {
     for (const file of uploadedFiles) {
       const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
       const safeOrig = sanitizeSegment(originalName, 'file', 100);
-      // Only the dedicated task folder keeps the plain name; title folders keep the task prefix.
-      const taskFolderName = taskId ? sanitizeSegment(taskId, 'task', 80) || taskId : '';
-      const usePlainName = Boolean(taskFolderName) && folderName === taskFolderName;
-      const prefixedName = usePlainName
-        ? safeOrig
-        : safeOrig.startsWith(`${safeTitle}_`)
+      const prefixedName = safeOrig.startsWith(`${safeTitle}_`)
         ? safeOrig
         : `${safeTitle}_${safeOrig}`;
       const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
@@ -1163,6 +1158,44 @@ function taskAttachmentFolders(task: TodoTask): string[] {
   return Array.from(folders);
 }
 
+/**
+ * Folder name for a task's attachments: reuse an existing one, otherwise the task title
+ * (with a suffix when the title is already used by another task).
+ */
+function resolveTaskFolderName(task: TodoTask, db: TodoDatabase): string {
+  // A folder named after the task id is legacy; prefer a title-named folder instead.
+  const existing = taskAttachmentFolders(task).filter((folder) => folder !== task.id);
+  if (existing.length > 0) return existing[0];
+
+  const base = sanitizeSegment(task.title, '未命名任务', 48);
+  const referencedByOther = (name: string) =>
+    [...db.tasks, ...(db.trash || [])].some(
+      (t) =>
+        t.id !== task.id &&
+        (t.attachments || []).some(
+          (a) => a.storedName && toPosixRel(a.storedName).split('/')[0] === name
+        )
+    );
+  const folderExists = (name: string) =>
+    fs.existsSync(path.join(storagePaths.attachmentsDir, name));
+
+  if (!referencedByOther(base) && !folderExists(base)) return base;
+
+  const suffix = task.id.slice(-4);
+  let candidate = `${base}_${suffix}`;
+  let n = 2;
+  while (referencedByOther(candidate) || folderExists(candidate)) {
+    candidate = `${base}_${suffix}_${n}`;
+    n += 1;
+  }
+  return candidate;
+}
+
+/** Reconcile one folder's files with the attachments scoped to that folder. */
+/** id -> when the file was first seen missing (deletions need a short grace period). */
+const attachmentMissingSince = new Map<string, number>();
+const ATTACHMENT_DELETE_GRACE_MS = 4000;
+
 /** Reconcile one folder's files with the attachments scoped to that folder. */
 function reconcileAttachmentFolder(
   folder: string,
@@ -1190,6 +1223,7 @@ function reconcileAttachmentFolder(
 
   let changed = false;
   const nextScoped: TaskAttachment[] = [];
+  const matchedIds = new Set<string>();
   const newFiles: string[] = [];
 
   for (const fileName of fileNames) {
@@ -1199,6 +1233,8 @@ function reconcileAttachmentFolder(
       continue;
     }
     unmatched.delete(fileName);
+    matchedIds.add(existing.id);
+    attachmentMissingSince.delete(existing.id);
     let size = existing.size;
     try {
       size = fs.statSync(path.join(folderAbs, fileName)).size;
@@ -1221,6 +1257,7 @@ function reconcileAttachmentFolder(
     if (renameCandidate) {
       const [oldName, att] = renameCandidate;
       unmatched.delete(oldName);
+      matchedIds.add(att.id);
       nextScoped.push({ ...att, name: fileName, storedName, size, url: buildAttachmentUrl(storedName) });
     } else {
       nextScoped.push({
@@ -1236,16 +1273,23 @@ function reconcileAttachmentFolder(
     changed = true;
   }
 
-  if (unmatched.size > 0) changed = true; // removed on disk
-  if (nextScoped.length !== scoped.length) changed = true;
-  return { attachments: [...others, ...nextScoped], changed };
-}
+  // Files missing from disk: keep the record for a short grace period, then drop it.
+  const now = Date.now();
+  const kept: TaskAttachment[] = [];
+  for (const att of scoped) {
+    if (matchedIds.has(att.id)) continue;
+    const since = attachmentMissingSince.get(att.id) ?? now;
+    if (!attachmentMissingSince.has(att.id)) attachmentMissingSince.set(att.id, since);
+    if (now - since >= ATTACHMENT_DELETE_GRACE_MS) {
+      attachmentMissingSince.delete(att.id);
+      changed = true;
+    } else {
+      kept.push(att);
+    }
+  }
 
-/**
- * Keep every task's attachment folder (title folder or `<taskId>` folder) in sync:
- * new files are attached, renames are detected by size, deleted files are removed,
- * and folders left behind by deleted tasks are cleaned up once they are empty.
- */
+  return { attachments: [...others, ...nextScoped, ...kept], changed };
+}
 function syncTaskAttachmentFolders(): void {
   try {
     if (!fs.existsSync(storagePaths.attachmentsDir)) return;
@@ -1307,62 +1351,25 @@ app.post('/api/v1/tasks/:id/attachments/folder', (req, res) => {
       return;
     }
 
-    const existingFolders = taskAttachmentFolders(task);
-    let folderName = existingFolders[0];
-
-    if (!folderName) {
-      folderName = sanitizeSegment(task.id, 'task', 80) || task.id;
-      // Files uploaded before this feature sit flat in attachmentsDir; move them into
-      // the task's own folder so the opened folder actually contains them.
-      const flat = (task.attachments || []).filter(
-        (att) => att.storedName && !toPosixRel(att.storedName).includes('/')
-      );
-      if (flat.length > 0) {
-        const dirAbs = path.join(storagePaths.attachmentsDir, folderName);
-        fs.mkdirSync(dirAbs, { recursive: true });
-        const updated: TaskAttachment[] = [];
-        let migrated = false;
-        for (const att of flat) {
-          const rel = toPosixRel(att.storedName);
-          const src = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-          if (!src || !fs.existsSync(src)) {
-            updated.push(att);
-            continue;
-          }
-          const fileName = path.basename(rel);
-          const destRel = `${folderName}/${fileName}`;
-          const destAbs = path.join(dirAbs, fileName);
-          try {
-            if (!fs.existsSync(destAbs)) {
-              try {
-                fs.renameSync(src, destAbs);
-              } catch {
-                fs.copyFileSync(src, destAbs);
-                fs.unlinkSync(src);
-              }
-            }
-            updated.push({ ...att, storedName: destRel, url: buildAttachmentUrl(destRel) });
-            migrated = true;
-          } catch {
-            updated.push(att);
-          }
-        }
-        if (migrated) {
-          const nextDb: TodoDatabase = {
-            ...db,
-            tasks: db.tasks.map((t) => (t.id === task.id ? { ...t, attachments: updated } : t)),
-          };
-          persistAndBroadcast(nextDb);
-        }
-      }
+    const attachments = task.attachments || [];
+    if (attachments.length === 0) {
+      // Never create a folder for a task without attachments.
+      res.json({ ok: false, error: '该任务还没有附件，先用「添加文件」上传' });
+      return;
     }
 
-    const folderAbs = path.join(storagePaths.attachmentsDir, folderName);
+    const folders = taskAttachmentFolders(task);
+    // Open the folder that actually holds the files (no file moving involved).
+    const folderAbs =
+      folders.length > 0
+        ? path.join(storagePaths.attachmentsDir, folders[0])
+        : storagePaths.attachmentsDir;
+
     fs.mkdirSync(folderAbs, { recursive: true });
     try {
       spawn('explorer.exe', [folderAbs], { detached: true, stdio: 'ignore' }).unref();
     } catch {
-      // opening the folder is best-effort
+      // opening the folder is best effort
     }
     res.json({ ok: true, folder: folderAbs });
   } catch (err) {

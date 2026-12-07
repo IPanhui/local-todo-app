@@ -493,14 +493,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       const res = await fetch(`/api/v1/tasks/${encodeURIComponent(task.id)}/attachments/folder`, {
         method: 'POST',
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !data?.ok) {
         setUploadNotice(data?.error || '打开附件文件夹失败');
-        window.setTimeout(() => setUploadNotice(null), 3000);
+        window.setTimeout(() => setUploadNotice(null), 3200);
       }
     } catch {
       setUploadNotice('打开附件文件夹失败');
-      window.setTimeout(() => setUploadNotice(null), 3000);
+      window.setTimeout(() => setUploadNotice(null), 3200);
     }
   };
 

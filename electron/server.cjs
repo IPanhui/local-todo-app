@@ -3573,7 +3573,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     let folderName = "";
     if (useSubfolder && taskId) {
       const existingFolders = dbTask ? taskAttachmentFolders(dbTask) : [];
-      folderName = existingFolders[0] || sanitizeSegment(taskId, "task", 80) || taskId;
+      folderName = existingFolders[0] || (dbTask ? resolveTaskFolderName(dbTask, db) : sanitizeSegment(safeTitle, "task", 48));
       import_node_fs4.default.mkdirSync(import_node_path4.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
     } else if (useSubfolder) {
       const existingInDir = existingAttachments.find(
@@ -3643,9 +3643,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     for (const file of uploadedFiles) {
       const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
       const safeOrig = sanitizeSegment(originalName, "file", 100);
-      const taskFolderName = taskId ? sanitizeSegment(taskId, "task", 80) || taskId : "";
-      const usePlainName = Boolean(taskFolderName) && folderName === taskFolderName;
-      const prefixedName = usePlainName ? safeOrig : safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
+      const prefixedName = safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
       const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
       const destAbs = import_node_path4.default.join(targetDirAbs, finalFileName);
       moveFileRobust(file.path, destAbs);
@@ -3732,6 +3730,28 @@ function taskAttachmentFolders(task) {
   }
   return Array.from(folders);
 }
+function resolveTaskFolderName(task, db) {
+  const existing = taskAttachmentFolders(task).filter((folder) => folder !== task.id);
+  if (existing.length > 0) return existing[0];
+  const base = sanitizeSegment(task.title, "\u672A\u547D\u540D\u4EFB\u52A1", 48);
+  const referencedByOther = (name) => [...db.tasks, ...db.trash || []].some(
+    (t) => t.id !== task.id && (t.attachments || []).some(
+      (a) => a.storedName && toPosixRel(a.storedName).split("/")[0] === name
+    )
+  );
+  const folderExists = (name) => import_node_fs4.default.existsSync(import_node_path4.default.join(storagePaths.attachmentsDir, name));
+  if (!referencedByOther(base) && !folderExists(base)) return base;
+  const suffix = task.id.slice(-4);
+  let candidate = `${base}_${suffix}`;
+  let n = 2;
+  while (referencedByOther(candidate) || folderExists(candidate)) {
+    candidate = `${base}_${suffix}_${n}`;
+    n += 1;
+  }
+  return candidate;
+}
+var attachmentMissingSince = /* @__PURE__ */ new Map();
+var ATTACHMENT_DELETE_GRACE_MS = 4e3;
 function reconcileAttachmentFolder(folder, attachments) {
   const folderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, folder);
   if (!import_node_fs4.default.existsSync(folderAbs)) return { attachments, changed: false };
@@ -3748,6 +3768,7 @@ function reconcileAttachmentFolder(folder, attachments) {
   for (const att of scoped) unmatched.set(toPosixRel(att.storedName).slice(prefix.length), att);
   let changed = false;
   const nextScoped = [];
+  const matchedIds = /* @__PURE__ */ new Set();
   const newFiles = [];
   for (const fileName of fileNames) {
     const existing = unmatched.get(fileName);
@@ -3756,6 +3777,8 @@ function reconcileAttachmentFolder(folder, attachments) {
       continue;
     }
     unmatched.delete(fileName);
+    matchedIds.add(existing.id);
+    attachmentMissingSince.delete(existing.id);
     let size = existing.size;
     try {
       size = import_node_fs4.default.statSync(import_node_path4.default.join(folderAbs, fileName)).size;
@@ -3776,6 +3799,7 @@ function reconcileAttachmentFolder(folder, attachments) {
     if (renameCandidate) {
       const [oldName, att] = renameCandidate;
       unmatched.delete(oldName);
+      matchedIds.add(att.id);
       nextScoped.push({ ...att, name: fileName, storedName, size, url: buildAttachmentUrl(storedName) });
     } else {
       nextScoped.push({
@@ -3790,9 +3814,20 @@ function reconcileAttachmentFolder(folder, attachments) {
     }
     changed = true;
   }
-  if (unmatched.size > 0) changed = true;
-  if (nextScoped.length !== scoped.length) changed = true;
-  return { attachments: [...others, ...nextScoped], changed };
+  const now = Date.now();
+  const kept = [];
+  for (const att of scoped) {
+    if (matchedIds.has(att.id)) continue;
+    const since = attachmentMissingSince.get(att.id) ?? now;
+    if (!attachmentMissingSince.has(att.id)) attachmentMissingSince.set(att.id, since);
+    if (now - since >= ATTACHMENT_DELETE_GRACE_MS) {
+      attachmentMissingSince.delete(att.id);
+      changed = true;
+    } else {
+      kept.push(att);
+    }
+  }
+  return { attachments: [...others, ...nextScoped, ...kept], changed };
 }
 function syncTaskAttachmentFolders() {
   try {
@@ -3844,53 +3879,13 @@ app.post("/api/v1/tasks/:id/attachments/folder", (req, res) => {
       res.status(404).json({ error: "\u672A\u627E\u5230\u4EFB\u52A1" });
       return;
     }
-    const existingFolders = taskAttachmentFolders(task);
-    let folderName = existingFolders[0];
-    if (!folderName) {
-      folderName = sanitizeSegment(task.id, "task", 80) || task.id;
-      const flat = (task.attachments || []).filter(
-        (att) => att.storedName && !toPosixRel(att.storedName).includes("/")
-      );
-      if (flat.length > 0) {
-        const dirAbs = import_node_path4.default.join(storagePaths.attachmentsDir, folderName);
-        import_node_fs4.default.mkdirSync(dirAbs, { recursive: true });
-        const updated = [];
-        let migrated = false;
-        for (const att of flat) {
-          const rel = toPosixRel(att.storedName);
-          const src = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-          if (!src || !import_node_fs4.default.existsSync(src)) {
-            updated.push(att);
-            continue;
-          }
-          const fileName = import_node_path4.default.basename(rel);
-          const destRel = `${folderName}/${fileName}`;
-          const destAbs = import_node_path4.default.join(dirAbs, fileName);
-          try {
-            if (!import_node_fs4.default.existsSync(destAbs)) {
-              try {
-                import_node_fs4.default.renameSync(src, destAbs);
-              } catch {
-                import_node_fs4.default.copyFileSync(src, destAbs);
-                import_node_fs4.default.unlinkSync(src);
-              }
-            }
-            updated.push({ ...att, storedName: destRel, url: buildAttachmentUrl(destRel) });
-            migrated = true;
-          } catch {
-            updated.push(att);
-          }
-        }
-        if (migrated) {
-          const nextDb = {
-            ...db,
-            tasks: db.tasks.map((t) => t.id === task.id ? { ...t, attachments: updated } : t)
-          };
-          persistAndBroadcast(nextDb);
-        }
-      }
+    const attachments = task.attachments || [];
+    if (attachments.length === 0) {
+      res.json({ ok: false, error: "\u8BE5\u4EFB\u52A1\u8FD8\u6CA1\u6709\u9644\u4EF6\uFF0C\u5148\u7528\u300C\u6DFB\u52A0\u6587\u4EF6\u300D\u4E0A\u4F20" });
+      return;
     }
-    const folderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, folderName);
+    const folders = taskAttachmentFolders(task);
+    const folderAbs = folders.length > 0 ? import_node_path4.default.join(storagePaths.attachmentsDir, folders[0]) : storagePaths.attachmentsDir;
     import_node_fs4.default.mkdirSync(folderAbs, { recursive: true });
     try {
       (0, import_node_child_process2.spawn)("explorer.exe", [folderAbs], { detached: true, stdio: "ignore" }).unref();
