@@ -64,6 +64,7 @@ import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist } from '../hooks/useTagAssist';
 import { TagSummary } from '../utils/tags';
+import { normalizeProgress } from '../utils/progress';
 import { TaskRow } from './TaskRow';
 import { Virtuoso } from 'react-virtuoso';
 
@@ -135,6 +136,7 @@ const SORT_LABELS: Record<SortField, string> = {
   myDay: '已添加到“我的一天”',
   title: '按字母顺序',
   createdDateTime: '创建日期',
+  progress: '进度',
 };
 
 // Flattened row model: every visible list (trash / planned / all / a list /
@@ -443,6 +445,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           return a.title.localeCompare(b.title, 'zh-CN') * dir;
         case 'createdDateTime':
           return a.createdDateTime.localeCompare(b.createdDateTime) * dir;
+        case 'progress':
+          return (normalizeProgress(a.progress) - normalizeProgress(b.progress)) * dir;
         default:
           return a.order - b.order;
       }
@@ -706,6 +710,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       key={task.id}
       task={task}
       list={listMap.get(task.listId)}
+      showProgress={settings.showProgress !== false}
       isSelected={selectedTaskId === task.id}
       isMultiSelected={selectedTaskIds.includes(task.id)}
       showListBadge={showListBadge}

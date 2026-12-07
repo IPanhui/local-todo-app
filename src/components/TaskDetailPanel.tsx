@@ -42,6 +42,7 @@ import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { polishText } from '../utils/aiPolish';
 import { PROGRESS_STEPS, normalizeProgress, progressColor } from '../utils/progress';
+import { ProgressBar } from './ProgressBar';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -86,6 +87,8 @@ interface TaskDetailPanelProps {
   onPromoteStep: (stepId: string) => void;
   onStepContextMenu?: (e: React.MouseEvent, step: ChecklistItem) => void;
   allTags?: TagSummary[];
+  /** settings.showProgress — hide the whole progress card when false. */
+  showProgress?: boolean;
 aiEnabled?: boolean;
   onAddAttachment: (att: TaskAttachment) => void;
   onApplyAttachmentUpload?: (added: TaskAttachment[], updatedExisting?: TaskAttachment[]) => void;
@@ -126,6 +129,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onStepContextMenu,
   allTags,
   aiEnabled = true,
+  showProgress = true,
   onAddAttachment,
   onApplyAttachmentUpload,
   onRemoveAttachment,
@@ -1114,6 +1118,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         </div>
 
         {/* Progress (0 / 25 / 50 / 75 / 100) */}
+        {showProgress && (
         <div className={cardCls}>
           <button
             type="button"
@@ -1129,15 +1134,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             </span>
             {taskProgress > 0 && (
               <span className="flex items-center gap-1.5">
-                <span
-                  className="inline-block w-[64px] h-[6px] rounded-full overflow-hidden"
-                  style={{ backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.10)' }}
-                >
-                  <span
-                    className="block h-full rounded-full"
-                    style={{ width: `${taskProgress}%`, backgroundColor: progressColor(taskProgress) }}
-                  />
-                </span>
+                <ProgressBar
+                  value={taskProgress}
+                  darkMode={darkMode}
+                  onChange={(value) => onUpdateTask({ progress: value })}
+                  className="w-[96px]"
+                  height={8}
+                  title="左右拖动可调整进度"
+                />
                 <span
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1148,6 +1152,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 >
                   <X className="w-3.5 h-3.5" />
                 </span>
+              </span>
+            )}
+            {taskProgress === 0 && (
+              <span className="flex items-center gap-1.5">
+                <ProgressBar
+                  value={0}
+                  darkMode={darkMode}
+                  onChange={(value) => onUpdateTask({ progress: value })}
+                  className="w-[96px]"
+                  height={8}
+                  title="左右拖动可调整进度"
+                />
               </span>
             )}
           </button>
@@ -1183,18 +1199,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   );
                 })}
               </div>
-              <div
-                className="mt-2 h-[6px] rounded-full overflow-hidden"
-                style={{ backgroundColor: darkMode ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.10)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-[width] duration-300"
-                  style={{ width: `${taskProgress}%`, backgroundColor: progressColor(taskProgress) }}
+              <div className="mt-2">
+                <ProgressBar
+                  value={taskProgress}
+                  darkMode={darkMode}
+                  onChange={(value) => onUpdateTask({ progress: value })}
+                  className="w-full"
+                  height={8}
+                  title="左右拖动可调整进度"
                 />
               </div>
             </div>
           )}
         </div>
+        )}
 
         {/* Tags (#hashtags in the title) */}
         <div className={cardCls}>

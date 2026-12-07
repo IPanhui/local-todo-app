@@ -12,15 +12,15 @@ export function normalizeProgress(value?: number | null): number {
   return 100;
 }
 
-/** Colour for a progress value: grey → blue → cyan → orange → green. */
+/** Distinct colour per level: 25 red → 50 orange → 75 blue → 100 green. */
 export function progressColor(value?: number | null): string {
   switch (normalizeProgress(value)) {
     case 25:
-      return '#2564cf';
+      return '#d13438';
     case 50:
-      return '#00b7c3';
-    case 75:
       return '#ca5010';
+    case 75:
+      return '#2564cf';
     case 100:
       return '#107c10';
     default:

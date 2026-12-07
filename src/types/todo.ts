@@ -99,7 +99,14 @@ export interface ListGroup {
   order: number;
 }
 
-export type SortField = 'manual' | 'importance' | 'dueDate' | 'myDay' | 'title' | 'createdDateTime';
+export type SortField =
+  | 'manual'
+  | 'importance'
+  | 'dueDate'
+  | 'myDay'
+  | 'title'
+  | 'createdDateTime'
+  | 'progress';
 
 export type AgentEngineType =
   | 'auto'
@@ -164,6 +171,8 @@ export interface AgentConversation {
 
 export interface AppSettings {
   darkMode: boolean;
+  /** Show the four-level progress bar in lists and task details. */
+  showProgress?: boolean;
   /** Preferred theme; `system` follows the OS light/dark setting. */
   themeMode?: 'light' | 'dark' | 'system';
   completionSound: boolean;

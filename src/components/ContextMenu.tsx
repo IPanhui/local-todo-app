@@ -70,6 +70,8 @@ interface ContextMenuProps {
   lists: TodoList[];
   groups: ListGroup[];
   onClose: () => void;
+  /** Settings toggle: hide the progress submenu when false. */
+  showProgress?: boolean;
   /** When >1, the task actions below apply to the whole multi-selection. */
   bulkCount?: number;
   // Task actions
@@ -120,6 +122,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   groups,
   onClose,
   bulkCount,
+  showProgress = true,
   onToggleMyDay,
   onToggleImportant,
   onToggleComplete,
@@ -526,6 +529,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </div>
 
         {/* 7. Progress Submenu */}
+        {showProgress && (
         <div className="relative" onMouseEnter={() => setOpenSub('progress')}>
           <button
             type="button"
@@ -566,6 +570,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* 8. Open in Source List */}
         {taskList && (

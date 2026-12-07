@@ -426,6 +426,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     })}
                   </div>
                 </div>
+                {toggleRow('显示任务进度条', '在任务列表、详情与右键菜单中显示四档进度（0/25/50/75/100）', settings.showProgress !== false, (v) =>
+                  onUpdateSettings({ showProgress: v })
+                )}
                 {toggleRow('完成提示音', '完成任务时播放微软 To Do 清脆铃声', settings.completionSound, (v) =>
                   onUpdateSettings({ completionSound: v })
                 )}

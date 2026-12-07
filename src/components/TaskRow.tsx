@@ -36,6 +36,8 @@ interface TaskRowProps {
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
+  /** Show the inline progress bar (settings.showProgress). */
+  showProgress?: boolean;
   /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
   animateEnter?: boolean;
 }
@@ -58,10 +60,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onDragStart,
   onDragOver,
   onDrop,
+  showProgress: showProgressProp = true,
   animateEnter = true,
 }) => {
   const isCompleted = task.status === 'completed';
   const taskProgress = normalizeProgress(task.progress);
+  const showProgress = showProgressProp && taskProgress > 0;
   const isImportant = task.importance === 'high';
   const isInMyDay = task.myDayDate === getTodayStr();
   const dueInfo = formatDueDateLabel(task.dueDate);
@@ -170,7 +174,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           }`}
         >
           {renderTitleWithTags(task.title)}
-          {taskProgress > 0 && (
+          {showProgress && (
             <span className="inline-flex items-center gap-1.5 ml-2 align-middle whitespace-nowrap">
               <span
                 className="inline-block w-[56px] h-[6px] rounded-full overflow-hidden align-middle"

@@ -1094,6 +1094,7 @@ export function App() {
                 task={activeDetailTask}
                 list={db.lists.find((l) => l.id === activeDetailTask.listId)}
                 darkMode={darkMode}
+                showProgress={db.settings.showProgress !== false}
                 accentColor={activeAccent}
                 onClose={() => setSelectedTaskId(null)}
                 onUpdateTask={(patch) => store.updateTask(activeDetailTask.id, patch)}
@@ -1276,6 +1277,7 @@ export function App() {
       <ContextMenu
         menu={liveContextMenu}
         darkMode={darkMode}
+        showProgress={db.settings.showProgress !== false}
         accentColor={activeAccent}
         lists={db.lists}
         groups={db.groups}
