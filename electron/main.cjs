@@ -49,6 +49,20 @@ function ensureNotificationShortcut() {
   }
 }
 
+// Keep Notification objects alive: Electron drops action/click events once the JS wrapper is GC'd.
+const liveNotifications = new Set();
+
+let nodeNotifier = null;
+try {
+  nodeNotifier = require('node-notifier');
+} catch (err) {
+  try {
+    logDebug('node-notifier unavailable: ' + (err && err.message));
+  } catch {
+    // logger not ready yet
+  }
+}
+
 const LOG_DIR = path.join(os.homedir(), '.microsoft-todo-local');
 const LOG_FILE = path.join(LOG_DIR, 'app-debug.log');
 
@@ -483,25 +497,98 @@ async function handleToastAction(taskId, actionIndex, snooze) {
     logDebug('toast action failed: ' + (err && err.message));
   }
 }
+  ipcMain.on('test-notify', () => {
+  if (!nodeNotifier) {
+    logDebug('test-notify skipped: node-notifier missing');
+    return;
+  }
+  nodeNotifier.notify(
+    {
+      title: '测试通知',
+      message: '点下面按钮，看是否能正确回调',
+      appID: APP_USER_MODEL_ID,
+      actions: ['完成', '推迟1小时'],
+      wait: true,
+      close: '关闭',
+      silent: true,
+    },
+    (err, result) => {
+      if (err) {
+        logDebug('test-notify error: ' + (err.message || err));
+        return;
+      }
+      logDebug('test-notify result: ' + JSON.stringify(result || {}));
+    }
+  );
+  logDebug('test-notify sent');
+});
+
   ipcMain.on('notify-reminder', (_ev, payload) => {
   try {
     const title = (payload && payload.title) || '任务提醒';
     const body = (payload && payload.body) || '';
     const taskId = (payload && payload.taskId) || '';
     const snooze = (payload && payload.snooze) || '1h';
-    let notification;
+
+    // SnoreToast reports button clicks back through a named pipe; Electron's own
+    // toastXml buttons only activate the app, so prefer SnoreToast on Windows.
+    if (nodeNotifier) {
+      const snoozeLabel = SNOOZE_LABELS[snooze] || SNOOZE_LABELS['1h'];
+      nodeNotifier.notify(
+        {
+          title,
+          message: body,
+          appID: APP_USER_MODEL_ID,
+          actions: ['完成', '推迟' + snoozeLabel],
+          wait: true,
+          close: '关闭',
+          silent: true,
+        },
+        (err, result) => {
+          if (err) {
+            logDebug('snoretoast error: ' + (err.message || err));
+            return;
+          }
+          const activation = (result && (result.activationType || result.action)) || '';
+          const button = (result && result.button) || '';
+          logDebug('snoretoast result: ' + JSON.stringify(result || {}) + ' task=' + taskId);
+          const picked = button || activation;
+          if (picked === '完成') {
+            void handleToastAction(taskId, 0, snooze);
+          } else if (String(picked).indexOf('推迟') === 0) {
+            void handleToastAction(taskId, 1, snooze);
+          } else if (picked === 'activate' || picked === 'click') {
+            void showMainWindow(false);
+          }
+        }
+      );
+      logDebug(
+        'notify-reminder(snoretoast): ' + title + ' | ' + body + ' | task=' + taskId + ' snooze=' + snooze
+      );
+      return;
+    }
+
+    // Native toastXml first: its 完成 / 推迟 buttons are routed back through
+    // Electron's COM activator, so `action` fires with the button index.
+    let notification = null;
+    let usedToastXml = false;
     try {
       notification = new Notification({
         toastXml: buildReminderToastXml(title, body, snooze),
         silent: true,
       });
+      usedToastXml = true;
     } catch (xmlErr) {
-      logDebug('toastXml failed, falling back: ' + (xmlErr && xmlErr.message));
+      logDebug('toastXml failed: ' + (xmlErr && xmlErr.message));
+    }
+    if (!notification) {
       notification = new Notification({ title, body, silent: true });
     }
+
     notification.on('action', (details, legacyIndex) => {
       const index =
         details && typeof details.actionIndex === 'number' ? details.actionIndex : legacyIndex;
+      logDebug('notify action fired: index=' + index + ' task=' + taskId);
       void handleToastAction(taskId, index, snooze);
     });
     notification.on('click', () => {
@@ -510,8 +597,25 @@ async function handleToastAction(taskId, actionIndex, snooze) {
     notification.on('failed', (_e, error) => {
       logDebug('notify-reminder failed event: ' + (error || ''));
     });
+    // Electron stops delivering events once the JS wrapper is garbage collected.
+    liveNotifications.add(notification);
+    notification.on('close', () => {
+      setTimeout(() => liveNotifications.delete(notification), 5000);
+    });
     notification.show();
-    logDebug('notify-reminder: ' + title + ' | ' + body + ' | task=' + taskId + ' snooze=' + snooze);
+    setTimeout(() => liveNotifications.delete(notification), 30 * 60 * 1000);
+    logDebug(
+      'notify-reminder(' +
+        (usedToastXml ? 'toastXml' : 'plain') +
+        '): ' +
+        title +
+        ' | ' +
+        body +
+        ' | task=' +
+        taskId +
+        ' snooze=' +
+        snooze
+    );
   } catch (err) {
     logDebug('notify-reminder failed: ' + (err && err.message));
   }
