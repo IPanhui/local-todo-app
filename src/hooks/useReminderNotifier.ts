@@ -41,16 +41,27 @@ export function useReminderNotifier(tasks: TodoTask[], enabled: boolean) {
           return [...prev, ...newlyDue.filter((x) => !existingIds.has(x.id))];
         });
 
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          for (const task of newlyDue) {
-            try {
+        // Prefer a native Windows toast (also lands in the Action Center).
+        const api = (
+          window as unknown as {
+            electronAPI?: { notifyReminder?: (payload: { title: string; body: string }) => void };
+          }
+        ).electronAPI;
+        for (const task of newlyDue) {
+          try {
+            if (api?.notifyReminder) {
+              api.notifyReminder({ title: '任务提醒', body: task.title });
+            } else if (
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted'
+            ) {
               new Notification('Microsoft To Do 提醒', {
                 body: task.title,
                 silent: true,
               });
-            } catch {
-              // ignore notification error
             }
+          } catch {
+            // ignore notification error
           }
         }
       }

@@ -4,4 +4,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isDesktop: true,
   setDarkMode: (dark) => ipcRenderer.send('sync-dark-mode', Boolean(dark)),
   setMiniWindow: (mini) => ipcRenderer.send('toggle-mini-window', Boolean(mini)),
+  notifyReminder: (payload) => ipcRenderer.send('notify-reminder', payload || {}),
 });

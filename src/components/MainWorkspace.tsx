@@ -468,44 +468,69 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   );
 
   // Planned view grouping: per-day sections for the next two weeks, "稍晚" beyond that.
+  // The bucket date is the EARLIER of due date and reminder date, so a reminder that
+  // fires today surfaces under "今天" even when the task is due tomorrow.
   const plannedSections = useMemo(() => {
     if (!(activeView.type === 'smart' && activeView.id === 'planned')) return [];
     const horizon = addMonthsStr(today, 2);
     const plannedPool = activePrefs.showCompleted ? [...incomplete, ...completed] : incomplete;
 
-    const overdue = plannedPool.filter((t) => t.dueDate! < today);
-    const dueToday = plannedPool.filter((t) => t.dueDate === today);
-    const dueTomorrow = plannedPool.filter((t) => t.dueDate === tomorrow);
-    const later = plannedPool.filter((t) => t.dueDate! > horizon);
+    const anchorOf = (task: TodoTask): string | null => {
+      const due = task.dueDate || null;
+      const reminder = task.reminderDateTime ? task.reminderDateTime.slice(0, 10) : null;
+      if (due && reminder) return due < reminder ? due : reminder;
+      return due || reminder;
+    };
+    // Tasks with a reminder come first (earliest reminder first); the rest keep the sort.
+    const sortSection = (items: TodoTask[]): TodoTask[] =>
+      [...items].sort((a, b) => {
+        const ra = a.reminderDateTime ? new Date(a.reminderDateTime).getTime() : null;
+        const rb = b.reminderDateTime ? new Date(b.reminderDateTime).getTime() : null;
+        if (ra !== null && rb !== null) return ra - rb;
+        if (ra !== null) return -1;
+        if (rb !== null) return 1;
+        return 0;
+      });
 
-    // One section per day for the next two weeks (after tomorrow), weekday first.
+    const overdue: TodoTask[] = [];
+    const dueToday: TodoTask[] = [];
+    const dueTomorrow: TodoTask[] = [];
+    const later: TodoTask[] = [];
     const byDate = new Map<string, TodoTask[]>();
-    for (const t of plannedPool) {
-      const due = t.dueDate;
-      if (!due || due <= tomorrow || due > horizon) continue;
-      const bucket = byDate.get(due);
-      if (bucket) bucket.push(t);
-      else byDate.set(due, [t]);
+
+    for (const task of plannedPool) {
+      const anchor = anchorOf(task);
+      if (!anchor) continue;
+      if (anchor < today) overdue.push(task);
+      else if (anchor === today) dueToday.push(task);
+      else if (anchor === tomorrow) dueTomorrow.push(task);
+      else if (anchor > horizon) later.push(task);
+      else {
+        const bucket = byDate.get(anchor);
+        if (bucket) bucket.push(task);
+        else byDate.set(anchor, [task]);
+      }
     }
+
     const daySections = Array.from(byDate.entries())
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([date, items]) => ({
         key: `day:${date}`,
         title: formatDaySectionTitle(date),
-        items,
+        items: sortSection(items),
       }));
 
     return [
       {
         key: 'overdue',
         title: '已逾期',
-        items: overdue,
+        items: sortSection(overdue),
         isOverdue: overdue.some((t) => t.status !== 'completed'),
       },
-      { key: 'today', title: '今天', items: dueToday },
-      { key: 'tomorrow', title: '明天', items: dueTomorrow },
+      { key: 'today', title: '今天', items: sortSection(dueToday) },
+      { key: 'tomorrow', title: '明天', items: sortSection(dueTomorrow) },
       ...daySections,
-      { key: 'later', title: '稍晚', items: later },
+      { key: 'later', title: '稍晚', items: sortSection(later) },
     ].filter((sec) => sec.items.length > 0);
   }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
 

@@ -6,6 +6,7 @@ const {
   globalShortcut,
   ipcMain,
   nativeImage,
+  Notification,
   screen,
   shell,
 } = require('electron');
@@ -13,6 +14,13 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
+
+// Windows toast notifications need an explicit AppUserModelID for unpackaged builds.
+try {
+  app.setAppUserModelId('com.local.microsofttodo');
+} catch {
+  // ignore
+}
 
 const LOG_DIR = path.join(os.homedir(), '.microsoft-todo-local');
 const LOG_FILE = path.join(LOG_DIR, 'app-debug.log');
@@ -351,7 +359,20 @@ if (!gotLock) {
     app.quit();
   });
 } else {
-  app.on('second-instance', () => {
+  ipcMain.on('notify-reminder', (_ev, payload) => {
+  try {
+    const title = (payload && payload.title) || '任务提醒';
+    const body = (payload && payload.body) || '';
+    const notification = new Notification({ title, body, silent: true });
+    notification.on('click', () => showMainWindow(false));
+    notification.show();
+    logDebug('notify-reminder: ' + title + ' | ' + body);
+  } catch (err) {
+    logDebug('notify-reminder failed: ' + (err && err.message));
+  }
+});
+
+app.on('second-instance', () => {
     logDebug('second-instance triggered');
     showMainWindow(false);
   });
