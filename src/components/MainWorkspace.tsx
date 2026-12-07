@@ -2078,6 +2078,36 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                     >
                       <button
                         type="button"
+                        onClick={() => {
+                          const now = new Date();
+                          const soon = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+                          const pad = (n: number) => String(n).padStart(2, '0');
+                          const sameDay = soon.toDateString() === now.toDateString();
+                          setDraftReminder(
+                            sameDay
+                              ? `${today}T${pad(soon.getHours())}:${pad(soon.getMinutes())}`
+                              : `${today}T23:50`
+                          );
+                          setDraftPopover(null);
+                        }}
+                        className="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded text-[13px] hover:bg-black/8 cursor-pointer"
+                      >
+                        <Sun className="w-4 h-4" />
+                        <span>今天</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftReminder(`${tomorrow}T09:00`);
+                          setDraftPopover(null);
+                        }}
+                        className="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded text-[13px] hover:bg-black/8 cursor-pointer"
+                      >
+                        <CalendarClock className="w-4 h-4" />
+                        <span>明天</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={(e) => {
                           setDraftPopover(null);
                           setDraftDatePicker({ kind: 'reminder', anchor: { x: e.clientX, y: e.clientY } });

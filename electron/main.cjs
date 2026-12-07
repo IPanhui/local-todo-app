@@ -15,11 +15,38 @@ const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
 
+const APP_USER_MODEL_ID = 'com.local.microsofttodo';
+
 // Windows toast notifications need an explicit AppUserModelID for unpackaged builds.
 try {
-  app.setAppUserModelId('com.local.microsofttodo');
+  app.setAppUserModelId(APP_USER_MODEL_ID);
 } catch {
   // ignore
+}
+
+/**
+ * Windows only shows toast banners (and routes click events back to the app) when a
+ * Start Menu shortcut carrying the same AppUserModelID exists. Create/refresh it on boot.
+ */
+function ensureNotificationShortcut() {
+  if (process.platform !== 'win32') return;
+  try {
+    const dir = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    fs.mkdirSync(dir, { recursive: true });
+    const lnk = path.join(dir, 'Microsoft To Do 本地版.lnk');
+    const operation = fs.existsSync(lnk) ? 'replace' : 'create';
+    const ok = shell.writeShortcutLink(lnk, operation, {
+      target: process.execPath,
+      cwd: path.dirname(process.execPath),
+      description: 'Microsoft To Do 本地版',
+      icon: process.execPath,
+      iconIndex: 0,
+      appUserModelId: APP_USER_MODEL_ID,
+    });
+    logDebug('ensureNotificationShortcut ok=' + ok + ' path=' + lnk);
+  } catch (err) {
+    logDebug('ensureNotificationShortcut failed: ' + (err && err.message));
+  }
 }
 
 const LOG_DIR = path.join(os.homedir(), '.microsoft-todo-local');
@@ -364,7 +391,12 @@ if (!gotLock) {
     const title = (payload && payload.title) || '任务提醒';
     const body = (payload && payload.body) || '';
     const notification = new Notification({ title, body, silent: true });
-    notification.on('click', () => showMainWindow(false));
+    notification.on('click', () => {
+      void showMainWindow(false);
+    });
+    notification.on('failed', (_e, error) => {
+      logDebug('notify-reminder failed event: ' + (error || ''));
+    });
     notification.show();
     logDebug('notify-reminder: ' + title + ' | ' + body);
   } catch (err) {
@@ -384,6 +416,7 @@ app.on('second-instance', () => {
       // ignore
     }
     Menu.setApplicationMenu(null);
+    ensureNotificationShortcut();
 
     serverUrl = await ensureServer();
 
