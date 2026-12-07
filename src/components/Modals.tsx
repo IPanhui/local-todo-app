@@ -2112,8 +2112,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const [polishing, setPolishing] = useState(false);
   const [polishBackup, setPolishBackup] = useState<string | null>(null);
 
-  // Zoom from (and back to) the button that opened the editor.
+  // Reset the closing flag whenever a different task opens the editor,
+  // otherwise a previously-closed modal keeps the exit animation (opacity 0).
   useEffect(() => {
+    if (!task) {
+      setClosing(false);
+      return;
+    }
+    setClosing(false);
     const panel = panelRef.current;
     if (!panel || !originRect) return;
     const rect = panel.getBoundingClientRect();
