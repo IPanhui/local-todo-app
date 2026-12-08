@@ -41,6 +41,12 @@ import {
   scanLocalAgentClis,
   type AgentServerContext,
 } from './agent-service.js';
+import {
+  getAgentLogPath,
+  logAgent,
+  logAgentBootSnapshot,
+  readAgentLogTail,
+} from './agent-log.js';
 
 const currentDir =
   typeof __dirname !== 'undefined'
@@ -1637,9 +1643,36 @@ app.get('/api/agent/scan-clis', async (_req, res) => {
   try {
     const db = readCurrentDb();
     const clis = await scanLocalAgentClis(db.settings?.agentCliOrder);
+    logAgent('info', 'scan-clis', {
+      found: clis.map((c) => ({ engine: c.engineType, name: c.name, exe: c.executable, ok: c.available })),
+    });
     res.json({ clis, scannedAt: new Date().toISOString() });
   } catch (err) {
+    logAgent('error', 'scan-clis failed', { message: (err as Error).message });
     res.status(500).json({ error: `扫描本机 CLI 失败: ${(err as Error).message}` });
+  }
+});
+
+/** AI agent diagnostics: where the log lives + its tail (for in-app viewing). */
+app.get('/api/agent/log', (_req, res) => {
+  try {
+    res.json({ path: getAgentLogPath(), tail: readAgentLogTail() });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/** Download the whole AI agent log file. */
+app.get('/api/agent/log/download', (_req, res) => {
+  try {
+    const file = getAgentLogPath();
+    if (!fs.existsSync(file)) {
+      res.status(404).json({ error: '日志文件还不存在：还没有调用过 AI 助手。' });
+      return;
+    }
+    res.download(file, 'ai-agent.log');
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
   }
 });
 
@@ -1730,6 +1763,10 @@ app.post('/api/agent/chat/stream', async (req, res) => {
     );
     sendEvent('done', result);
   } catch (err) {
+    logAgent('error', 'chat turn failed', {
+      message: (err as Error).message,
+      stack: (err as Error).stack?.slice(0, 1200),
+    });
     sendEvent('error', { error: (err as Error).message });
   } finally {
     res.end();
@@ -1886,4 +1923,29 @@ app.listen(PORT, '127.0.0.1', () => {
   };
   pruneDbClutter();
   setInterval(pruneDbClutter, 2 * 60 * 1000);
+
+  // Self-contained header for AI diagnostics reports.
+  try {
+    const db = readCurrentDb();
+    logAgentBootSnapshot({
+      appVersion: (() => {
+        try {
+          return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version;
+        } catch {
+          return 'unknown';
+        }
+      })(),
+      todoDir: storagePaths.todoDir,
+      agentEngine: db.settings?.agentEngine || 'auto',
+      agentCliOrder: db.settings?.agentCliOrder || [],
+      agentModel: db.settings?.agentModel || '',
+      aiEnabled: db.settings?.aiEnabled !== false,
+    });
+    logAgent('info', 'reminder/AI settings', {
+      notificationsEnabled: db.settings?.notificationsEnabled !== false,
+      agentConfirmMode: db.settings?.agentConfirmMode || 'high-risk',
+    });
+  } catch (err) {
+    logAgent('warn', 'boot snapshot failed', { message: (err as Error).message });
+  }
 });

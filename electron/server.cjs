@@ -29,9 +29,9 @@ var import_multer = __toESM(require("multer"), 1);
 var import_mammoth = __toESM(require("mammoth"), 1);
 var XLSX = __toESM(require("xlsx"), 1);
 var import_node_child_process2 = require("node:child_process");
-var import_node_fs4 = __toESM(require("node:fs"), 1);
-var import_node_os3 = __toESM(require("node:os"), 1);
-var import_node_path4 = __toESM(require("node:path"), 1);
+var import_node_fs5 = __toESM(require("node:fs"), 1);
+var import_node_os4 = __toESM(require("node:os"), 1);
+var import_node_path5 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
 
 // server/storage-config.ts
@@ -625,9 +625,86 @@ function createListInDb(db, input) {
 
 // server/agent-service.ts
 var import_node_child_process = require("node:child_process");
+var import_node_fs4 = __toESM(require("node:fs"), 1);
+var import_node_os3 = __toESM(require("node:os"), 1);
+var import_node_path4 = __toESM(require("node:path"), 1);
+
+// server/agent-log.ts
 var import_node_fs3 = __toESM(require("node:fs"), 1);
 var import_node_os2 = __toESM(require("node:os"), 1);
 var import_node_path3 = __toESM(require("node:path"), 1);
+var LOG_DIR = import_node_path3.default.join(import_node_os2.default.homedir(), ".microsoft-todo-local");
+var LOG_FILE = import_node_path3.default.join(LOG_DIR, "ai-agent.log");
+var MAX_BYTES = 5 * 1024 * 1024;
+var MAX_FIELD_CHARS = 3e3;
+var knownSize = -1;
+function getAgentLogPath() {
+  return LOG_FILE;
+}
+function truncate(value) {
+  if (value.length <= MAX_FIELD_CHARS) return value;
+  return `${value.slice(0, MAX_FIELD_CHARS)}\u2026(\u622A\u65AD\uFF0C\u5171 ${value.length} \u5B57\u7B26)`;
+}
+function logAgent(level, message, extra) {
+  try {
+    import_node_fs3.default.mkdirSync(LOG_DIR, { recursive: true });
+    if (knownSize < 0) {
+      try {
+        knownSize = import_node_fs3.default.statSync(LOG_FILE).size;
+      } catch {
+        knownSize = 0;
+      }
+    }
+    if (knownSize > MAX_BYTES) {
+      try {
+        import_node_fs3.default.renameSync(LOG_FILE, `${LOG_FILE}.1`);
+      } catch {
+      }
+      knownSize = 0;
+    }
+    let payload = "";
+    if (extra !== void 0) {
+      let text;
+      try {
+        text = typeof extra === "string" ? extra : JSON.stringify(extra);
+      } catch {
+        text = String(extra);
+      }
+      payload = ` ${truncate(text)}`;
+    }
+    const line = `[${(/* @__PURE__ */ new Date()).toISOString()}] [${level}] ${message}${payload}
+`;
+    import_node_fs3.default.appendFileSync(LOG_FILE, line, "utf8");
+    knownSize += Buffer.byteLength(line, "utf8");
+  } catch {
+  }
+}
+function readAgentLogTail(maxBytes = 256 * 1024) {
+  try {
+    if (!import_node_fs3.default.existsSync(LOG_FILE)) return "";
+    const stat = import_node_fs3.default.statSync(LOG_FILE);
+    const start = Math.max(0, stat.size - maxBytes);
+    const fd = import_node_fs3.default.openSync(LOG_FILE, "r");
+    try {
+      const buf = Buffer.alloc(stat.size - start);
+      import_node_fs3.default.readSync(fd, buf, 0, buf.length, start);
+      return buf.toString("utf8");
+    } finally {
+      import_node_fs3.default.closeSync(fd);
+    }
+  } catch {
+    return "";
+  }
+}
+function logAgentBootSnapshot(info) {
+  logAgent("info", "=== AI agent log started ===", {
+    ...info,
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    logFile: LOG_FILE
+  });
+}
 
 // src/utils/text.ts
 function stripMarkdownToPlainText(raw) {
@@ -729,10 +806,10 @@ function resolveWindowsSafeInvocation(executable, args) {
     return { bin: executable, args, verbatim: false };
   }
   if (/doubao\.cmd$/i.test(executable)) {
-    const dir = import_node_path3.default.dirname(executable);
-    const nodeBin = import_node_path3.default.join(dir, "node.exe");
-    const runCjs = import_node_path3.default.join(dir, "node_modules", "@bytedance", "doubao-cli", "scripts", "run.cjs");
-    if (import_node_fs3.default.existsSync(nodeBin) && import_node_fs3.default.existsSync(runCjs)) {
+    const dir = import_node_path4.default.dirname(executable);
+    const nodeBin = import_node_path4.default.join(dir, "node.exe");
+    const runCjs = import_node_path4.default.join(dir, "node_modules", "@bytedance", "doubao-cli", "scripts", "run.cjs");
+    if (import_node_fs4.default.existsSync(nodeBin) && import_node_fs4.default.existsSync(runCjs)) {
       return { bin: nodeBin, args: [runCjs, ...args], verbatim: false };
     }
   }
@@ -800,51 +877,51 @@ function readWindowsRegistryPathSync() {
   return paths;
 }
 function getAllCliSearchDirs() {
-  const home = import_node_os2.default.homedir();
-  const localAppData = process.env.LOCALAPPDATA || import_node_path3.default.join(home, "AppData", "Local");
-  const appData = process.env.APPDATA || import_node_path3.default.join(home, "AppData", "Roaming");
+  const home = import_node_os3.default.homedir();
+  const localAppData = process.env.LOCALAPPDATA || import_node_path4.default.join(home, "AppData", "Local");
+  const appData = process.env.APPDATA || import_node_path4.default.join(home, "AppData", "Roaming");
   const programData = process.env.ProgramData || "C:\\ProgramData";
   const seen = /* @__PURE__ */ new Set();
   const dirs = [];
   const addDir = (d) => {
     if (!d) return;
-    const norm = import_node_path3.default.normalize(d);
+    const norm = import_node_path4.default.normalize(d);
     const key = norm.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       dirs.push(norm);
     }
   };
-  for (const seg of (process.env.PATH || "").split(import_node_path3.default.delimiter)) addDir(seg);
+  for (const seg of (process.env.PATH || "").split(import_node_path4.default.delimiter)) addDir(seg);
   for (const seg of readWindowsRegistryPathSync()) addDir(seg);
   [
-    import_node_path3.default.join(appData, "npm"),
-    import_node_path3.default.join(localAppData, "pnpm"),
-    import_node_path3.default.join(home, ".bun", "bin"),
-    import_node_path3.default.join(home, ".local", "bin"),
-    import_node_path3.default.join(home, "scoop", "shims"),
-    import_node_path3.default.join(programData, "chocolatey", "bin"),
-    import_node_path3.default.join(home, ".cargo", "bin"),
-    import_node_path3.default.join(home, ".volta", "bin"),
-    import_node_path3.default.join(localAppData, "Programs", "Ollama"),
-    import_node_path3.default.join(localAppData, "OfficeCLI"),
-    import_node_path3.default.join(home, ".gemini", "antigravity", "bin"),
-    import_node_path3.default.join(localAppData, "Microsoft", "WindowsApps")
+    import_node_path4.default.join(appData, "npm"),
+    import_node_path4.default.join(localAppData, "pnpm"),
+    import_node_path4.default.join(home, ".bun", "bin"),
+    import_node_path4.default.join(home, ".local", "bin"),
+    import_node_path4.default.join(home, "scoop", "shims"),
+    import_node_path4.default.join(programData, "chocolatey", "bin"),
+    import_node_path4.default.join(home, ".cargo", "bin"),
+    import_node_path4.default.join(home, ".volta", "bin"),
+    import_node_path4.default.join(localAppData, "Programs", "Ollama"),
+    import_node_path4.default.join(localAppData, "OfficeCLI"),
+    import_node_path4.default.join(home, ".gemini", "antigravity", "bin"),
+    import_node_path4.default.join(localAppData, "Microsoft", "WindowsApps")
   ].forEach(addDir);
   try {
-    const pyRoot = import_node_path3.default.join(localAppData, "Programs", "Python");
-    if (import_node_fs3.default.existsSync(pyRoot)) {
-      for (const entry of import_node_fs3.default.readdirSync(pyRoot, { withFileTypes: true })) {
-        if (entry.isDirectory()) addDir(import_node_path3.default.join(pyRoot, entry.name, "Scripts"));
+    const pyRoot = import_node_path4.default.join(localAppData, "Programs", "Python");
+    if (import_node_fs4.default.existsSync(pyRoot)) {
+      for (const entry of import_node_fs4.default.readdirSync(pyRoot, { withFileTypes: true })) {
+        if (entry.isDirectory()) addDir(import_node_path4.default.join(pyRoot, entry.name, "Scripts"));
       }
     }
   } catch {
   }
   try {
-    const nvmRoot = import_node_path3.default.join(home, ".nvm", "versions", "node");
-    if (import_node_fs3.default.existsSync(nvmRoot)) {
-      for (const entry of import_node_fs3.default.readdirSync(nvmRoot, { withFileTypes: true })) {
-        if (entry.isDirectory()) addDir(import_node_path3.default.join(nvmRoot, entry.name, "bin"));
+    const nvmRoot = import_node_path4.default.join(home, ".nvm", "versions", "node");
+    if (import_node_fs4.default.existsSync(nvmRoot)) {
+      for (const entry of import_node_fs4.default.readdirSync(nvmRoot, { withFileTypes: true })) {
+        if (entry.isDirectory()) addDir(import_node_path4.default.join(nvmRoot, entry.name, "bin"));
       }
     }
   } catch {
@@ -854,9 +931,9 @@ function getAllCliSearchDirs() {
 function findInSearchDirs(names, searchDirs) {
   for (const dir of searchDirs) {
     for (const name of names) {
-      const candidate = import_node_path3.default.join(dir, name);
+      const candidate = import_node_path4.default.join(dir, name);
       try {
-        if (import_node_fs3.default.existsSync(candidate) && import_node_fs3.default.statSync(candidate).isFile()) {
+        if (import_node_fs4.default.existsSync(candidate) && import_node_fs4.default.statSync(candidate).isFile()) {
           return candidate;
         }
       } catch {
@@ -869,7 +946,7 @@ function firstExistingFile(candidates) {
   for (const c of candidates) {
     if (!c) continue;
     try {
-      if (import_node_fs3.default.existsSync(c) && import_node_fs3.default.statSync(c).isFile()) {
+      if (import_node_fs4.default.existsSync(c) && import_node_fs4.default.statSync(c).isFile()) {
         return c;
       }
     } catch {
@@ -888,11 +965,11 @@ function readCodexLocalModels(home) {
     }
   };
   let defaultModel;
-  let catalogPath = import_node_path3.default.join(home, ".codex", "models.json");
+  let catalogPath = import_node_path4.default.join(home, ".codex", "models.json");
   try {
-    const cfgPath = import_node_path3.default.join(home, ".codex", "config.toml");
-    if (import_node_fs3.default.existsSync(cfgPath)) {
-      const text = import_node_fs3.default.readFileSync(cfgPath, "utf8");
+    const cfgPath = import_node_path4.default.join(home, ".codex", "config.toml");
+    if (import_node_fs4.default.existsSync(cfgPath)) {
+      const text = import_node_fs4.default.readFileSync(cfgPath, "utf8");
       const modelMatch = text.match(/^\s*model\s*=\s*["']([^"']+)["']/m);
       if (modelMatch?.[1]) {
         defaultModel = modelMatch[1].trim();
@@ -906,8 +983,8 @@ function readCodexLocalModels(home) {
   } catch {
   }
   try {
-    if (import_node_fs3.default.existsSync(catalogPath)) {
-      const raw = JSON.parse(import_node_fs3.default.readFileSync(catalogPath, "utf8"));
+    if (import_node_fs4.default.existsSync(catalogPath)) {
+      const raw = JSON.parse(import_node_fs4.default.readFileSync(catalogPath, "utf8"));
       for (const m of raw.models || []) {
         addModel(m.slug || m.id);
       }
@@ -917,16 +994,16 @@ function readCodexLocalModels(home) {
   return { defaultModel, models };
 }
 async function scanLocalAgentClis(cliOrder) {
-  const home = import_node_os2.default.homedir();
-  const localAppData = process.env.LOCALAPPDATA || import_node_path3.default.join(home, "AppData", "Local");
+  const home = import_node_os3.default.homedir();
+  const localAppData = process.env.LOCALAPPDATA || import_node_path4.default.join(home, "AppData", "Local");
   const searchDirs = getAllCliSearchDirs();
   const probeTasks = [];
   probeTasks.push(
     (async () => {
       const codexExe = firstExistingFile([
         findInSearchDirs(["codex.exe", "codex.cmd", "codex"], searchDirs),
-        import_node_path3.default.join(home, ".codex", ".sandbox-bin", "codex.exe"),
-        import_node_path3.default.join(home, ".codex", "plugins", ".plugin-appserver", "codex.exe")
+        import_node_path4.default.join(home, ".codex", ".sandbox-bin", "codex.exe"),
+        import_node_path4.default.join(home, ".codex", "plugins", ".plugin-appserver", "codex.exe")
       ]);
       if (!codexExe) return null;
       const [verRes, loginRes] = await Promise.all([
@@ -954,7 +1031,7 @@ async function scanLocalAgentClis(cliOrder) {
     (async () => {
       const claudeExe = firstExistingFile([
         findInSearchDirs(["claude.exe", "claude.cmd", "claude"], searchDirs),
-        import_node_path3.default.join(home, ".claude", "local", "claude.exe")
+        import_node_path4.default.join(home, ".claude", "local", "claude.exe")
       ]);
       if (!claudeExe) return null;
       const verRes = await execFileAsync(claudeExe, ["--version"], 2e3);
@@ -975,10 +1052,10 @@ async function scanLocalAgentClis(cliOrder) {
     (async () => {
       const agyCliExe = firstExistingFile([
         findInSearchDirs(["agy.exe", "agy.cmd", "agy", "antigravity.cmd", "antigravity"], searchDirs),
-        import_node_path3.default.join(home, ".gemini", "antigravity", "bin", "agy.exe"),
-        import_node_path3.default.join(home, ".gemini", "antigravity", "bin", "agy.cmd"),
-        import_node_path3.default.join(localAppData, "Programs", "antigravity", "bin", "agy.cmd"),
-        import_node_path3.default.join(localAppData, "Programs", "antigravity", "bin", "agy.exe")
+        import_node_path4.default.join(home, ".gemini", "antigravity", "bin", "agy.exe"),
+        import_node_path4.default.join(home, ".gemini", "antigravity", "bin", "agy.cmd"),
+        import_node_path4.default.join(localAppData, "Programs", "antigravity", "bin", "agy.cmd"),
+        import_node_path4.default.join(localAppData, "Programs", "antigravity", "bin", "agy.exe")
       ]);
       if (agyCliExe) {
         const verRes = await execFileAsync(agyCliExe, ["--version"], 2e3);
@@ -995,9 +1072,9 @@ async function scanLocalAgentClis(cliOrder) {
         };
       }
       const agyClientExe = firstExistingFile([
-        import_node_path3.default.join(home, ".gemini", "antigravity", "bin", "agentapi.bat"),
-        import_node_path3.default.join(localAppData, "Programs", "antigravity", "Antigravity.exe"),
-        import_node_path3.default.join(localAppData, "Programs", "Antigravity", "Antigravity.exe")
+        import_node_path4.default.join(home, ".gemini", "antigravity", "bin", "agentapi.bat"),
+        import_node_path4.default.join(localAppData, "Programs", "antigravity", "Antigravity.exe"),
+        import_node_path4.default.join(localAppData, "Programs", "Antigravity", "Antigravity.exe")
       ]);
       if (!agyClientExe) return null;
       return {
@@ -1037,7 +1114,7 @@ async function scanLocalAgentClis(cliOrder) {
     (async () => {
       const dshExe = firstExistingFile([
         findInSearchDirs(["dsh.cmd", "dsh.exe", "dsh"], searchDirs),
-        import_node_path3.default.join(
+        import_node_path4.default.join(
           localAppData,
           "Programs",
           "DeepSeek Harness",
@@ -1075,13 +1152,13 @@ async function scanLocalAgentClis(cliOrder) {
   return resolved;
 }
 function getHistoryFilePath(todoDir) {
-  return import_node_path3.default.join(todoDir, "agent-history.json");
+  return import_node_path4.default.join(todoDir, "agent-history.json");
 }
 function loadAgentHistory(todoDir) {
   const file = getHistoryFilePath(todoDir);
-  if (!import_node_fs3.default.existsSync(file)) return [];
+  if (!import_node_fs4.default.existsSync(file)) return [];
   try {
-    const parsed = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(import_node_fs4.default.readFileSync(file, "utf8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -1089,14 +1166,14 @@ function loadAgentHistory(todoDir) {
 }
 function saveAgentHistory(todoDir, conversations) {
   const file = getHistoryFilePath(todoDir);
-  import_node_fs3.default.mkdirSync(import_node_path3.default.dirname(file), { recursive: true });
+  import_node_fs4.default.mkdirSync(import_node_path4.default.dirname(file), { recursive: true });
   const trimmed = conversations.slice(0, 50).map((c) => ({
     ...c,
     messages: c.messages.slice(-100)
   }));
   const tmpFile = `${file}.tmp.${process.pid}.${Date.now()}`;
-  import_node_fs3.default.writeFileSync(tmpFile, JSON.stringify(trimmed, null, 2), "utf8");
-  import_node_fs3.default.renameSync(tmpFile, file);
+  import_node_fs4.default.writeFileSync(tmpFile, JSON.stringify(trimmed, null, 2), "utf8");
+  import_node_fs4.default.renameSync(tmpFile, file);
 }
 function extractDocxOrPdfWithPython(absPath) {
   const pyCode = [
@@ -1152,7 +1229,7 @@ function resolveAttachmentAbsPath(ctx, att) {
   const roots = [paths.attachmentsDir, ctx.getTrashAttachmentsDir()];
   for (const root of roots) {
     const resolved = ctx.resolveSafePathInDir(root, att.storedName);
-    if (resolved && import_node_fs3.default.existsSync(resolved)) {
+    if (resolved && import_node_fs4.default.existsSync(resolved)) {
       return resolved;
     }
   }
@@ -1163,18 +1240,18 @@ async function readTaskAttachmentText(ctx, att) {
   if (!absTarget) {
     return `[\u627E\u4E0D\u5230\u672C\u5730\u6587\u4EF6\uFF1A${att.name}]`;
   }
-  const ext = import_node_path3.default.extname(att.name || att.storedName).toLowerCase();
+  const ext = import_node_path4.default.extname(att.name || att.storedName).toLowerCase();
   if (TEXT_ATTACHMENT_EXTS.has(ext) || att.mimeType.startsWith("text/")) {
     try {
-      const stat = import_node_fs3.default.statSync(absTarget);
+      const stat = import_node_fs4.default.statSync(absTarget);
       if (stat.size > 512 * 1024) {
-        const fd = import_node_fs3.default.openSync(absTarget, "r");
+        const fd = import_node_fs4.default.openSync(absTarget, "r");
         const buf = Buffer.alloc(16384);
-        const bytesRead = import_node_fs3.default.readSync(fd, buf, 0, 16384, 0);
-        import_node_fs3.default.closeSync(fd);
+        const bytesRead = import_node_fs4.default.readSync(fd, buf, 0, 16384, 0);
+        import_node_fs4.default.closeSync(fd);
         return buf.subarray(0, bytesRead).toString("utf8") + "\n...[\u6587\u4EF6\u8F83\u5927\uFF0C\u4EC5\u622A\u53D6\u524D 16KB]";
       }
-      return import_node_fs3.default.readFileSync(absTarget, "utf8").slice(0, 16e3);
+      return import_node_fs4.default.readFileSync(absTarget, "utf8").slice(0, 16e3);
     } catch (err) {
       return `[\u8BFB\u53D6\u6587\u672C\u9644\u4EF6\u5931\u8D25\uFF1A${err.message}]`;
     }
@@ -1195,16 +1272,16 @@ async function buildChatAttachmentsContext(ctx, attachments) {
   const imageBase64s = [];
   const imageDataUrls = [];
   for (const att of attachments.slice(0, 6)) {
-    const ext = import_node_path3.default.extname(att.name || att.storedName || "").toLowerCase();
+    const ext = import_node_path4.default.extname(att.name || att.storedName || "").toLowerCase();
     const isImage = IMAGE_ATTACHMENT_EXTS.has(ext) || att.mimeType?.startsWith("image/");
     const absPath = resolveAttachmentAbsPath(ctx, att);
     if (isImage) {
       if (absPath) {
         imagePaths.push(absPath);
         try {
-          const stat = import_node_fs3.default.statSync(absPath);
+          const stat = import_node_fs4.default.statSync(absPath);
           if (stat.size <= 5 * 1024 * 1024) {
-            const b64 = import_node_fs3.default.readFileSync(absPath).toString("base64");
+            const b64 = import_node_fs4.default.readFileSync(absPath).toString("base64");
             const mime = att.mimeType && att.mimeType.startsWith("image/") ? att.mimeType : `image/${ext.replace(".", "") || "png"}`;
             imageBase64s.push(b64);
             imageDataUrls.push(`data:${mime};base64,${b64}`);
@@ -2211,8 +2288,8 @@ ${userText}`
 }
 function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
   return new Promise((resolve, reject) => {
-    const outFile = import_node_path3.default.join(
-      import_node_os2.default.tmpdir(),
+    const outFile = import_node_path4.default.join(
+      import_node_os3.default.tmpdir(),
       `todo-codex-last-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.txt`
     );
     const args = [
@@ -2236,6 +2313,15 @@ function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
       }
     }
     args.push("-");
+    const startedAt = Date.now();
+    logAgent("info", "Codex CLI start", {
+      exe: codexExe,
+      args,
+      cwd,
+      model: model || "",
+      promptChars: prompt.length,
+      promptHead: prompt.slice(0, 400)
+    });
     const child = (0, import_node_child_process.spawn)(codexExe, args, {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true
@@ -2248,6 +2334,7 @@ function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
         child.kill();
       } catch {
       }
+      logAgent("error", "Codex CLI timeout", { exe: codexExe, elapsedMs: Date.now() - startedAt });
       reject(new Error("Codex CLI \u54CD\u5E94\u8D85\u65F6\uFF0890\u79D2\uFF09"));
     }, 9e4);
     child.stdout.on("data", (chunk) => {
@@ -2271,19 +2358,28 @@ function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
     });
     child.on("error", (err) => {
       clearTimeout(timer);
+      logAgent("error", "Codex CLI spawn error", { exe: codexExe, message: err.message });
       reject(err);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       let fileMsg = "";
       try {
-        if (import_node_fs3.default.existsSync(outFile)) {
-          fileMsg = import_node_fs3.default.readFileSync(outFile, "utf8").trim();
-          import_node_fs3.default.unlinkSync(outFile);
+        if (import_node_fs4.default.existsSync(outFile)) {
+          fileMsg = import_node_fs4.default.readFileSync(outFile, "utf8").trim();
+          import_node_fs4.default.unlinkSync(outFile);
         }
       } catch {
       }
       const finalMsg = fileMsg || lastAgentMsg;
+      logAgent(finalMsg ? "info" : "warn", "Codex CLI close", {
+        exe: codexExe,
+        code,
+        elapsedMs: Date.now() - startedAt,
+        replyChars: finalMsg.length,
+        stderrHead: stderrBuf.slice(0, 800),
+        stdoutHead: finalMsg ? "" : stdoutBuf.slice(0, 400)
+      });
       if (finalMsg) {
         resolve(finalMsg);
         return;
@@ -2300,7 +2396,17 @@ function runCodexCli(codexExe, prompt, model, cwd, onProgress, imagePaths) {
 }
 function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
     const inv = resolveWindowsSafeInvocation(executable, args);
+    logAgent("info", "CLI start", {
+      executable,
+      bin: inv.bin,
+      args: inv.args,
+      cwd,
+      timeoutMs,
+      promptChars: prompt.length,
+      promptHead: prompt.slice(0, 400)
+    });
     const child = (0, import_node_child_process.spawn)(inv.bin, inv.args, {
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
@@ -2314,6 +2420,13 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
         child.kill();
       } catch {
       }
+      logAgent("error", "CLI timeout", {
+        executable,
+        timeoutMs,
+        elapsedMs: Date.now() - startedAt,
+        stdoutChars: stdout.length,
+        stderrHead: stderr.slice(0, 800)
+      });
       reject(new Error(`\u5916\u90E8 CLI \u8C03\u7528\u8D85\u65F6\uFF08${Math.round(timeoutMs / 1e3)}\u79D2\uFF09`));
     }, timeoutMs);
     child.stdout.on("data", (c) => {
@@ -2322,16 +2435,40 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
     child.stderr.on("data", (c) => {
       stderr += c.toString("utf8");
     });
+    child.stdin.on("error", (err) => {
+      logAgent("warn", "CLI stdin error", { executable, message: err.message });
+    });
     child.on("error", (err) => {
       clearTimeout(timer);
+      logAgent("error", "CLI spawn error", {
+        executable,
+        bin: inv.bin,
+        args: inv.args,
+        message: err.message
+      });
       reject(err);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      const elapsedMs = Date.now() - startedAt;
       if (stdout.trim()) {
+        logAgent("info", "CLI done", {
+          executable,
+          code,
+          elapsedMs,
+          stdoutChars: stdout.length,
+          stderrHead: stderr.slice(0, 600)
+        });
         resolve(stdout.trim());
         return;
       }
+      logAgent("error", "CLI failed (empty stdout)", {
+        executable,
+        code,
+        elapsedMs,
+        stdoutHead: stdout.slice(0, 400),
+        stderrHead: stderr.slice(0, 1500)
+      });
       reject(new Error(`CLI \u9000\u51FA\u7801 ${code}: ${stderr.slice(0, 300)}`));
     });
     child.stdin.write(prompt, "utf8");
@@ -2724,9 +2861,9 @@ async function handleAgentChatTurn(ctx, payload, onProgress) {
       rawOut = await runGenericCli(exe, [], prompt, paths.todoDir);
       engineLabel = "Antigravity CLI";
     } else {
-      onProgress(`\u6B63\u5728\u8C03\u7528\u672C\u673A CLI (${import_node_path3.default.basename(exe)})\u2026`);
+      onProgress(`\u6B63\u5728\u8C03\u7528\u672C\u673A CLI (${import_node_path4.default.basename(exe)})\u2026`);
       rawOut = await runGenericCli(exe, [], prompt, paths.todoDir);
-      engineLabel = import_node_path3.default.basename(exe);
+      engineLabel = import_node_path4.default.basename(exe);
     }
     const parsed = parseCliJsonOutput(rawOut);
     replyText = parsed.reply;
@@ -2811,9 +2948,9 @@ function confirmPendingAgentActions(ctx, payload) {
 
 // server/index.ts
 var import_meta = {};
-var currentDir = typeof __dirname !== "undefined" ? __dirname : import_node_path4.default.dirname((0, import_node_url.fileURLToPath)(import_meta.url));
-var ROOT_DIR = import_node_path4.default.resolve(currentDir, "..");
-var DIST_DIR = process.env.TODO_DIST_DIR || import_node_path4.default.join(ROOT_DIR, "dist");
+var currentDir = typeof __dirname !== "undefined" ? __dirname : import_node_path5.default.dirname((0, import_node_url.fileURLToPath)(import_meta.url));
+var ROOT_DIR = import_node_path5.default.resolve(currentDir, "..");
+var DIST_DIR = process.env.TODO_DIST_DIR || import_node_path5.default.join(ROOT_DIR, "dist");
 var storagePaths = getActiveStoragePaths(ROOT_DIR);
 var app = (0, import_express.default)();
 var PORT = Number(process.env.PORT) || 3456;
@@ -2839,7 +2976,7 @@ var lastDbSize = -1;
 function primeDbWatcher() {
   dbWatchTarget = storagePaths.dbFile;
   try {
-    const st = import_node_fs4.default.statSync(dbWatchTarget);
+    const st = import_node_fs5.default.statSync(dbWatchTarget);
     lastDbMtime = st.mtimeMs;
     lastDbSize = st.size;
   } catch {
@@ -2851,8 +2988,8 @@ function startDbFileWatcher() {
   primeDbWatcher();
   const timer = setInterval(() => {
     try {
-      if (!dbWatchTarget || !import_node_fs4.default.existsSync(dbWatchTarget)) return;
-      const st = import_node_fs4.default.statSync(dbWatchTarget);
+      if (!dbWatchTarget || !import_node_fs5.default.existsSync(dbWatchTarget)) return;
+      const st = import_node_fs5.default.statSync(dbWatchTarget);
       if (st.mtimeMs === lastDbMtime && st.size === lastDbSize) return;
       lastDbMtime = st.mtimeMs;
       lastDbSize = st.size;
@@ -2874,7 +3011,7 @@ function persistAndBroadcast(db, sourceClientId) {
   return saved;
 }
 function getTrashAttachmentsDir() {
-  return import_node_path4.default.join(storagePaths.todoDir, ".trash-attachments");
+  return import_node_path5.default.join(storagePaths.todoDir, ".trash-attachments");
 }
 function sanitizeSegment(raw, fallback, maxLen = 60) {
   const cleaned = (raw || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/g, "");
@@ -2889,25 +3026,25 @@ function buildAttachmentUrl(relPath) {
 }
 function resolveSafePathInDir(baseDir, relPath) {
   const cleaned = toPosixRel(relPath);
-  if (!cleaned || import_node_path4.default.isAbsolute(cleaned)) return null;
+  if (!cleaned || import_node_path5.default.isAbsolute(cleaned)) return null;
   const segments = cleaned.split("/").filter(Boolean);
   if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) {
     return null;
   }
-  const baseAbs = import_node_path4.default.resolve(baseDir);
-  const targetAbs = import_node_path4.default.resolve(baseAbs, ...segments);
-  if (!targetAbs.startsWith(baseAbs + import_node_path4.default.sep)) return null;
+  const baseAbs = import_node_path5.default.resolve(baseDir);
+  const targetAbs = import_node_path5.default.resolve(baseAbs, ...segments);
+  if (!targetAbs.startsWith(baseAbs + import_node_path5.default.sep)) return null;
   return targetAbs;
 }
 function pruneEmptyParentSubdir(baseDir, targetFilePath) {
-  const baseAbs = import_node_path4.default.resolve(baseDir);
-  let dir = import_node_path4.default.dirname(import_node_path4.default.resolve(targetFilePath));
-  while (dir.startsWith(baseAbs + import_node_path4.default.sep)) {
+  const baseAbs = import_node_path5.default.resolve(baseDir);
+  let dir = import_node_path5.default.dirname(import_node_path5.default.resolve(targetFilePath));
+  while (dir.startsWith(baseAbs + import_node_path5.default.sep)) {
     try {
-      const entries = import_node_fs4.default.readdirSync(dir);
+      const entries = import_node_fs5.default.readdirSync(dir);
       if (entries.length === 0) {
-        import_node_fs4.default.rmdirSync(dir);
-        dir = import_node_path4.default.dirname(dir);
+        import_node_fs5.default.rmdirSync(dir);
+        dir = import_node_path5.default.dirname(dir);
       } else {
         break;
       }
@@ -2927,8 +3064,8 @@ function scheduleUnlinkRetry(filePath, delays = [500, 1500, 4e3]) {
   if (next === void 0) return;
   setTimeout(() => {
     try {
-      if (import_node_fs4.default.existsSync(filePath)) {
-        import_node_fs4.default.unlinkSync(filePath);
+      if (import_node_fs5.default.existsSync(filePath)) {
+        import_node_fs5.default.unlinkSync(filePath);
       }
     } catch {
       scheduleUnlinkRetry(filePath, rest);
@@ -2936,14 +3073,14 @@ function scheduleUnlinkRetry(filePath, delays = [500, 1500, 4e3]) {
   }, next);
 }
 function moveFileRobust(srcPath, destPath) {
-  if (import_node_path4.default.resolve(srcPath).toLowerCase() === import_node_path4.default.resolve(destPath).toLowerCase()) {
+  if (import_node_path5.default.resolve(srcPath).toLowerCase() === import_node_path5.default.resolve(destPath).toLowerCase()) {
     return;
   }
-  import_node_fs4.default.mkdirSync(import_node_path4.default.dirname(destPath), { recursive: true });
-  import_node_fs4.default.copyFileSync(srcPath, destPath);
+  import_node_fs5.default.mkdirSync(import_node_path5.default.dirname(destPath), { recursive: true });
+  import_node_fs5.default.copyFileSync(srcPath, destPath);
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      if (import_node_fs4.default.existsSync(srcPath)) import_node_fs4.default.unlinkSync(srcPath);
+      if (import_node_fs5.default.existsSync(srcPath)) import_node_fs5.default.unlinkSync(srcPath);
       return;
     } catch {
       if (attempt < 4) sleepSync(100);
@@ -2952,10 +3089,10 @@ function moveFileRobust(srcPath, destPath) {
   scheduleUnlinkRetry(srcPath);
 }
 function ensureUniqueFileName(dir, fileName) {
-  if (!import_node_fs4.default.existsSync(import_node_path4.default.join(dir, fileName))) return fileName;
-  const parsed = import_node_path4.default.parse(fileName);
+  if (!import_node_fs5.default.existsSync(import_node_path5.default.join(dir, fileName))) return fileName;
+  const parsed = import_node_path5.default.parse(fileName);
   let i = 2;
-  while (import_node_fs4.default.existsSync(import_node_path4.default.join(dir, `${parsed.name}_${i}${parsed.ext}`))) {
+  while (import_node_fs5.default.existsSync(import_node_path5.default.join(dir, `${parsed.name}_${i}${parsed.ext}`))) {
     i += 1;
   }
   return `${parsed.name}_${i}${parsed.ext}`;
@@ -2965,7 +3102,7 @@ function moveAttachmentsBetweenRoots(attachments, fromRoot, toRoot) {
     if (!att.storedName) continue;
     const src = resolveSafePathInDir(fromRoot, att.storedName);
     const dest = resolveSafePathInDir(toRoot, att.storedName);
-    if (!src || !dest || !import_node_fs4.default.existsSync(src)) continue;
+    if (!src || !dest || !import_node_fs5.default.existsSync(src)) continue;
     try {
       moveFileRobust(src, dest);
       pruneEmptyParentSubdir(fromRoot, src);
@@ -2979,9 +3116,9 @@ function deleteAttachmentsFromDisk(attachments) {
     if (!att.storedName) continue;
     for (const root of roots) {
       const target = resolveSafePathInDir(root, att.storedName);
-      if (!target || !import_node_fs4.default.existsSync(target)) continue;
+      if (!target || !import_node_fs5.default.existsSync(target)) continue;
       try {
-        import_node_fs4.default.unlinkSync(target);
+        import_node_fs5.default.unlinkSync(target);
         pruneEmptyParentSubdir(root, target);
       } catch {
       }
@@ -2989,11 +3126,11 @@ function deleteAttachmentsFromDisk(attachments) {
   }
 }
 function countFilesRecursive(dir) {
-  if (!import_node_fs4.default.existsSync(dir)) return 0;
+  if (!import_node_fs5.default.existsSync(dir)) return 0;
   let total = 0;
-  for (const entry of import_node_fs4.default.readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of import_node_fs5.default.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isFile()) total += 1;
-    else if (entry.isDirectory()) total += countFilesRecursive(import_node_path4.default.join(dir, entry.name));
+    else if (entry.isDirectory()) total += countFilesRecursive(import_node_path5.default.join(dir, entry.name));
   }
   return total;
 }
@@ -3046,8 +3183,8 @@ function reconcileTrashAndAttachments(prevDb, incoming) {
 }
 var storage = import_multer.default.diskStorage({
   destination: (_req, _file, cb) => {
-    const tmpDir = import_node_path4.default.join(import_node_os3.default.tmpdir(), "ms-todo-local-uploads");
-    import_node_fs4.default.mkdirSync(tmpDir, { recursive: true });
+    const tmpDir = import_node_path5.default.join(import_node_os4.default.tmpdir(), "ms-todo-local-uploads");
+    import_node_fs5.default.mkdirSync(tmpDir, { recursive: true });
     cb(null, tmpDir);
   },
   filename: (_req, file, cb) => {
@@ -3124,7 +3261,7 @@ app.post("/api/storage/pick-folder", (_req, res) => {
 });
 app.post("/api/storage/open-folder", (_req, res) => {
   try {
-    import_node_fs4.default.mkdirSync(storagePaths.todoDir, { recursive: true });
+    import_node_fs5.default.mkdirSync(storagePaths.todoDir, { recursive: true });
     (0, import_node_child_process2.spawn)("explorer.exe", [storagePaths.todoDir], {
       detached: true,
       stdio: "ignore"
@@ -3166,19 +3303,19 @@ app.post("/api/storage/path", (req, res) => {
 app.post("/api/storage/reset", (_req, res) => {
   try {
     const prev = storagePaths;
-    if (import_node_fs4.default.existsSync(STORAGE_CONFIG_FILE)) {
-      import_node_fs4.default.unlinkSync(STORAGE_CONFIG_FILE);
+    if (import_node_fs5.default.existsSync(STORAGE_CONFIG_FILE)) {
+      import_node_fs5.default.unlinkSync(STORAGE_CONFIG_FILE);
     }
     const nextPaths = getActiveStoragePaths(ROOT_DIR);
-    if (import_node_path4.default.resolve(prev.todoDir).toLowerCase() !== import_node_path4.default.resolve(nextPaths.todoDir).toLowerCase() && import_node_fs4.default.existsSync(prev.dbFile)) {
+    if (import_node_path5.default.resolve(prev.todoDir).toLowerCase() !== import_node_path5.default.resolve(nextPaths.todoDir).toLowerCase() && import_node_fs5.default.existsSync(prev.dbFile)) {
       migrateOrSwitchStorageDir({
         rawPath: nextPaths.todoDir,
         currentPaths: prev,
         mode: "migrate",
         appRootHint: ROOT_DIR
       });
-      if (import_node_fs4.default.existsSync(STORAGE_CONFIG_FILE)) {
-        import_node_fs4.default.unlinkSync(STORAGE_CONFIG_FILE);
+      if (import_node_fs5.default.existsSync(STORAGE_CONFIG_FILE)) {
+        import_node_fs5.default.unlinkSync(STORAGE_CONFIG_FILE);
       }
     }
     storagePaths = getActiveStoragePaths(ROOT_DIR);
@@ -3208,7 +3345,7 @@ app.get("/api/events", (req, res) => {
 });
 app.get("/api/db", (_req, res) => {
   try {
-    const exists = import_node_fs4.default.existsSync(storagePaths.dbFile);
+    const exists = import_node_fs5.default.existsSync(storagePaths.dbFile);
     let db = exists ? readCurrentDb() : null;
     if (db) {
       const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
@@ -3587,7 +3724,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     return;
   }
   try {
-    import_node_fs4.default.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
+    import_node_fs5.default.mkdirSync(storagePaths.attachmentsDir, { recursive: true });
     const db = readCurrentDb();
     const taskId = typeof req.body?.taskId === "string" ? req.body.taskId.trim() : "";
     const rawTitle = typeof req.body?.taskTitle === "string" ? req.body.taskTitle : "";
@@ -3613,7 +3750,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
     if (useSubfolder && taskId) {
       const existingFolders = dbTask ? taskAttachmentFolders(dbTask) : [];
       folderName = existingFolders[0] || (dbTask ? resolveTaskFolderName(dbTask, db) : sanitizeSegment(safeTitle, "task", 48));
-      import_node_fs4.default.mkdirSync(import_node_path4.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+      import_node_fs5.default.mkdirSync(import_node_path5.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
     } else if (useSubfolder) {
       const existingInDir = existingAttachments.find(
         (a) => a.storedName && toPosixRel(a.storedName).includes("/")
@@ -3627,10 +3764,10 @@ app.post("/api/attachments", upload.any(), (req, res) => {
           )
         );
         let candidate = usedByOtherTask && taskId ? `${safeTitle}_${taskId.slice(-4)}` : safeTitle;
-        if (import_node_fs4.default.existsSync(import_node_path4.default.join(storagePaths.attachmentsDir, candidate))) {
+        if (import_node_fs5.default.existsSync(import_node_path5.default.join(storagePaths.attachmentsDir, candidate))) {
           if (usedByOtherTask) {
             let n = 2;
-            while (import_node_fs4.default.existsSync(import_node_path4.default.join(storagePaths.attachmentsDir, `${safeTitle}_${n}`))) {
+            while (import_node_fs5.default.existsSync(import_node_path5.default.join(storagePaths.attachmentsDir, `${safeTitle}_${n}`))) {
               n += 1;
             }
             candidate = `${safeTitle}_${n}`;
@@ -3638,7 +3775,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
         }
         folderName = candidate;
       }
-      import_node_fs4.default.mkdirSync(import_node_path4.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
+      import_node_fs5.default.mkdirSync(import_node_path5.default.join(storagePaths.attachmentsDir, folderName), { recursive: true });
     }
     const updatedExisting = [];
     let movedAnyExisting = false;
@@ -3654,20 +3791,20 @@ app.post("/api/attachments", upload.any(), (req, res) => {
           continue;
         }
         const src = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
-        if (!src || !import_node_fs4.default.existsSync(src)) {
+        if (!src || !import_node_fs5.default.existsSync(src)) {
           updatedExisting.push(att);
           continue;
         }
-        const targetFolderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, folderName);
+        const targetFolderAbs = import_node_path5.default.join(storagePaths.attachmentsDir, folderName);
         const cleanBase = sanitizeSegment(
-          import_node_path4.default.basename(src).replace(/^\d{10,}-[a-z0-9]{4,8}-/i, ""),
+          import_node_path5.default.basename(src).replace(/^\d{10,}-[a-z0-9]{4,8}-/i, ""),
           "file",
           100
         );
         const desiredBase = cleanBase.startsWith(`${safeTitle}_`) ? cleanBase : `${safeTitle}_${cleanBase}`;
         const destFileName = ensureUniqueFileName(targetFolderAbs, desiredBase);
         const destRel = `${folderName}/${destFileName}`;
-        const destAbs = import_node_path4.default.join(targetFolderAbs, destFileName);
+        const destAbs = import_node_path5.default.join(targetFolderAbs, destFileName);
         moveFileRobust(src, destAbs);
         movedAnyExisting = true;
         updatedExisting.push({
@@ -3677,14 +3814,14 @@ app.post("/api/attachments", upload.any(), (req, res) => {
         });
       }
     }
-    const targetDirAbs = useSubfolder ? import_node_path4.default.join(storagePaths.attachmentsDir, folderName) : storagePaths.attachmentsDir;
+    const targetDirAbs = useSubfolder ? import_node_path5.default.join(storagePaths.attachmentsDir, folderName) : storagePaths.attachmentsDir;
     const added = [];
     for (const file of uploadedFiles) {
       const originalName = Buffer.from(file.originalname, "latin1").toString("utf8");
       const safeOrig = sanitizeSegment(originalName, "file", 100);
       const prefixedName = safeOrig.startsWith(`${safeTitle}_`) ? safeOrig : `${safeTitle}_${safeOrig}`;
       const finalFileName = ensureUniqueFileName(targetDirAbs, prefixedName);
-      const destAbs = import_node_path4.default.join(targetDirAbs, finalFileName);
+      const destAbs = import_node_path5.default.join(targetDirAbs, finalFileName);
       moveFileRobust(file.path, destAbs);
       const storedRel = useSubfolder ? `${folderName}/${finalFileName}` : finalFileName;
       added.push({
@@ -3718,7 +3855,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
   } catch (err) {
     for (const file of uploadedFiles) {
       try {
-        if (import_node_fs4.default.existsSync(file.path)) import_node_fs4.default.unlinkSync(file.path);
+        if (import_node_fs5.default.existsSync(file.path)) import_node_fs5.default.unlinkSync(file.path);
       } catch {
       }
     }
@@ -3726,7 +3863,7 @@ app.post("/api/attachments", upload.any(), (req, res) => {
   }
 });
 function guessMimeType(fileName) {
-  const ext = import_node_path4.default.extname(fileName).toLowerCase();
+  const ext = import_node_path5.default.extname(fileName).toLowerCase();
   const map = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -3778,7 +3915,7 @@ function resolveTaskFolderName(task, db) {
       (a) => a.storedName && toPosixRel(a.storedName).split("/")[0] === name
     )
   );
-  const folderExists = (name) => import_node_fs4.default.existsSync(import_node_path4.default.join(storagePaths.attachmentsDir, name));
+  const folderExists = (name) => import_node_fs5.default.existsSync(import_node_path5.default.join(storagePaths.attachmentsDir, name));
   if (!referencedByOther(base) && !folderExists(base)) return base;
   const suffix = task.id.slice(-4);
   let candidate = `${base}_${suffix}`;
@@ -3792,11 +3929,11 @@ function resolveTaskFolderName(task, db) {
 var attachmentMissingSince = /* @__PURE__ */ new Map();
 var ATTACHMENT_DELETE_GRACE_MS = 4e3;
 function reconcileAttachmentFolder(folder, attachments) {
-  const folderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, folder);
-  if (!import_node_fs4.default.existsSync(folderAbs)) return { attachments, changed: false };
+  const folderAbs = import_node_path5.default.join(storagePaths.attachmentsDir, folder);
+  if (!import_node_fs5.default.existsSync(folderAbs)) return { attachments, changed: false };
   let fileNames;
   try {
-    fileNames = import_node_fs4.default.readdirSync(folderAbs, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+    fileNames = import_node_fs5.default.readdirSync(folderAbs, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
   } catch {
     return { attachments, changed: false };
   }
@@ -3820,7 +3957,7 @@ function reconcileAttachmentFolder(folder, attachments) {
     attachmentMissingSince.delete(existing.id);
     let size = existing.size;
     try {
-      size = import_node_fs4.default.statSync(import_node_path4.default.join(folderAbs, fileName)).size;
+      size = import_node_fs5.default.statSync(import_node_path5.default.join(folderAbs, fileName)).size;
     } catch {
     }
     if (size !== existing.size) changed = true;
@@ -3829,7 +3966,7 @@ function reconcileAttachmentFolder(folder, attachments) {
   for (const fileName of newFiles) {
     let size = 0;
     try {
-      size = import_node_fs4.default.statSync(import_node_path4.default.join(folderAbs, fileName)).size;
+      size = import_node_fs5.default.statSync(import_node_path5.default.join(folderAbs, fileName)).size;
     } catch {
       continue;
     }
@@ -3870,14 +4007,14 @@ function reconcileAttachmentFolder(folder, attachments) {
 }
 function syncTaskAttachmentFolders() {
   try {
-    if (!import_node_fs4.default.existsSync(storagePaths.attachmentsDir)) return;
+    if (!import_node_fs5.default.existsSync(storagePaths.attachmentsDir)) return;
     const db = readCurrentDb();
     let changed = false;
     const referenced = /* @__PURE__ */ new Set();
     const nextTasks = db.tasks.map((task) => {
       let folders = taskAttachmentFolders(task);
-      const taskFolderAbs = import_node_path4.default.join(storagePaths.attachmentsDir, task.id);
-      if (folders.length === 0 && import_node_fs4.default.existsSync(taskFolderAbs)) folders = [task.id];
+      const taskFolderAbs = import_node_path5.default.join(storagePaths.attachmentsDir, task.id);
+      if (folders.length === 0 && import_node_fs5.default.existsSync(taskFolderAbs)) folders = [task.id];
       if (folders.length === 0) return task;
       let attachments = task.attachments || [];
       let taskChanged = false;
@@ -3891,11 +4028,11 @@ function syncTaskAttachmentFolders() {
         const current = folders[0];
         const desired = sanitizeSegment(task.title, "\u672A\u547D\u540D\u4EFB\u52A1", 48);
         if (desired && current !== desired) {
-          const oldAbs = import_node_path4.default.join(storagePaths.attachmentsDir, current);
-          const newAbs = import_node_path4.default.join(storagePaths.attachmentsDir, desired);
-          if (import_node_fs4.default.existsSync(oldAbs) && !import_node_fs4.default.existsSync(newAbs)) {
+          const oldAbs = import_node_path5.default.join(storagePaths.attachmentsDir, current);
+          const newAbs = import_node_path5.default.join(storagePaths.attachmentsDir, desired);
+          if (import_node_fs5.default.existsSync(oldAbs) && !import_node_fs5.default.existsSync(newAbs)) {
             try {
-              import_node_fs4.default.renameSync(oldAbs, newAbs);
+              import_node_fs5.default.renameSync(oldAbs, newAbs);
               attachments = attachments.map((att) => {
                 if (!att.storedName) return att;
                 const rel = toPosixRel(att.storedName);
@@ -3917,11 +4054,11 @@ function syncTaskAttachmentFolders() {
       for (const folder of taskAttachmentFolders(trashed)) referenced.add(folder);
     }
     try {
-      for (const entry of import_node_fs4.default.readdirSync(storagePaths.attachmentsDir, { withFileTypes: true })) {
+      for (const entry of import_node_fs5.default.readdirSync(storagePaths.attachmentsDir, { withFileTypes: true })) {
         if (!entry.isDirectory() || referenced.has(entry.name)) continue;
-        const dirAbs = import_node_path4.default.join(storagePaths.attachmentsDir, entry.name);
+        const dirAbs = import_node_path5.default.join(storagePaths.attachmentsDir, entry.name);
         try {
-          if (import_node_fs4.default.readdirSync(dirAbs).length === 0) import_node_fs4.default.rmdirSync(dirAbs);
+          if (import_node_fs5.default.readdirSync(dirAbs).length === 0) import_node_fs5.default.rmdirSync(dirAbs);
         } catch {
         }
       }
@@ -3946,8 +4083,8 @@ app.post("/api/v1/tasks/:id/attachments/folder", (req, res) => {
       return;
     }
     const folders = taskAttachmentFolders(task);
-    const folderAbs = folders.length > 0 ? import_node_path4.default.join(storagePaths.attachmentsDir, folders[0]) : storagePaths.attachmentsDir;
-    import_node_fs4.default.mkdirSync(folderAbs, { recursive: true });
+    const folderAbs = folders.length > 0 ? import_node_path5.default.join(storagePaths.attachmentsDir, folders[0]) : storagePaths.attachmentsDir;
+    import_node_fs5.default.mkdirSync(folderAbs, { recursive: true });
     try {
       (0, import_node_child_process2.spawn)("explorer.exe", [folderAbs], { detached: true, stdio: "ignore" }).unref();
     } catch {
@@ -3960,7 +4097,7 @@ app.post("/api/v1/tasks/:id/attachments/folder", (req, res) => {
 function resolveExistingAttachment(rel) {
   for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
     const target = resolveSafePathInDir(root, rel);
-    if (target && import_node_fs4.default.existsSync(target)) return target;
+    if (target && import_node_fs5.default.existsSync(target)) return target;
   }
   return null;
 }
@@ -3980,12 +4117,12 @@ app.get("/api/attachments-text", (req, res) => {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }
-  const stat = import_node_fs4.default.statSync(target);
+  const stat = import_node_fs5.default.statSync(target);
   if (stat.size > 1024 * 1024) {
     res.status(400).json({ error: "\u6587\u4EF6\u8FC7\u5927\uFF0C\u8BF7\u4E0B\u8F7D\u540E\u67E5\u770B" });
     return;
   }
-  const content = import_node_fs4.default.readFileSync(target, "utf8");
+  const content = import_node_fs5.default.readFileSync(target, "utf8");
   res.json({ content });
 });
 app.get("/api/attachments-preview", async (req, res) => {
@@ -3996,14 +4133,14 @@ app.get("/api/attachments-preview", async (req, res) => {
     return;
   }
   try {
-    const stat = import_node_fs4.default.statSync(target);
+    const stat = import_node_fs5.default.statSync(target);
     if (stat.size > 15 * 1024 * 1024) {
       res.status(400).json({ error: "\u6587\u4EF6\u8D85\u8FC7 15MB\uFF0C\u8BF7\u70B9\u51FB\u53F3\u4E0A\u89D2\u4E0B\u8F7D\u540E\u67E5\u770B" });
       return;
     }
-    const ext = import_node_path4.default.extname(target).toLowerCase();
+    const ext = import_node_path5.default.extname(target).toLowerCase();
     if ([".xlsx", ".xls", ".xlsm", ".xlsb", ".ods", ".csv"].includes(ext)) {
-      const workbook = ext === ".csv" ? XLSX.read(import_node_fs4.default.readFileSync(target, "utf8"), { type: "string" }) : XLSX.read(import_node_fs4.default.readFileSync(target), { type: "buffer", cellDates: true });
+      const workbook = ext === ".csv" ? XLSX.read(import_node_fs5.default.readFileSync(target, "utf8"), { type: "string" }) : XLSX.read(import_node_fs5.default.readFileSync(target), { type: "buffer", cellDates: true });
       const MAX_ROWS = 500;
       const MAX_COLS = 40;
       const sheets = workbook.SheetNames.slice(0, 20).map((name) => {
@@ -4038,7 +4175,7 @@ app.get("/api/attachments-preview", async (req, res) => {
       return;
     }
     if (ext === ".docx") {
-      const result = await import_mammoth.default.convertToHtml({ buffer: import_node_fs4.default.readFileSync(target) });
+      const result = await import_mammoth.default.convertToHtml({ buffer: import_node_fs5.default.readFileSync(target) });
       const safeHtml = (result.value || "").replace(/<script[\s\S]*?<\/script>/gi, "");
       res.json({ kind: "word", html: safeHtml });
       return;
@@ -4059,55 +4196,55 @@ app.delete("/api/attachments-file", (req, res) => {
   const rel = typeof req.query.path === "string" ? req.query.path : "";
   for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
     const target = resolveSafePathInDir(root, rel);
-    if (target && import_node_fs4.default.existsSync(target)) {
-      import_node_fs4.default.unlinkSync(target);
+    if (target && import_node_fs5.default.existsSync(target)) {
+      import_node_fs5.default.unlinkSync(target);
       pruneEmptyParentSubdir(root, target);
     }
   }
   res.json({ ok: true });
 });
 app.get("/api/attachments/:filename", (req, res) => {
-  const safeName = import_node_path4.default.basename(req.params.filename);
-  const target = import_node_path4.default.join(storagePaths.attachmentsDir, safeName);
-  if (!import_node_fs4.default.existsSync(target)) {
+  const safeName = import_node_path5.default.basename(req.params.filename);
+  const target = import_node_path5.default.join(storagePaths.attachmentsDir, safeName);
+  if (!import_node_fs5.default.existsSync(target)) {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }
   res.sendFile(target);
 });
 app.get("/api/attachments/:filename/text", (req, res) => {
-  const safeName = import_node_path4.default.basename(req.params.filename);
-  const target = import_node_path4.default.join(storagePaths.attachmentsDir, safeName);
-  if (!import_node_fs4.default.existsSync(target)) {
+  const safeName = import_node_path5.default.basename(req.params.filename);
+  const target = import_node_path5.default.join(storagePaths.attachmentsDir, safeName);
+  if (!import_node_fs5.default.existsSync(target)) {
     res.status(404).json({ error: "\u9644\u4EF6\u4E0D\u5B58\u5728" });
     return;
   }
-  const stat = import_node_fs4.default.statSync(target);
+  const stat = import_node_fs5.default.statSync(target);
   if (stat.size > 1024 * 1024) {
     res.status(400).json({ error: "\u6587\u4EF6\u8FC7\u5927\uFF0C\u8BF7\u4E0B\u8F7D\u540E\u67E5\u770B" });
     return;
   }
-  const content = import_node_fs4.default.readFileSync(target, "utf8");
+  const content = import_node_fs5.default.readFileSync(target, "utf8");
   res.json({ content });
 });
 app.delete("/api/attachments/:filename", (req, res) => {
-  const safeName = import_node_path4.default.basename(req.params.filename);
+  const safeName = import_node_path5.default.basename(req.params.filename);
   for (const root of [storagePaths.attachmentsDir, getTrashAttachmentsDir()]) {
-    const target = import_node_path4.default.join(root, safeName);
-    if (import_node_fs4.default.existsSync(target)) {
-      import_node_fs4.default.unlinkSync(target);
+    const target = import_node_path5.default.join(root, safeName);
+    if (import_node_fs5.default.existsSync(target)) {
+      import_node_fs5.default.unlinkSync(target);
     }
   }
   res.json({ ok: true });
 });
 var wallpaperStorage = import_multer.default.diskStorage({
   destination: (_req, _file, cb) => {
-    const dir = import_node_path4.default.join(storagePaths.todoDir, "wallpapers");
-    import_node_fs4.default.mkdirSync(dir, { recursive: true });
+    const dir = import_node_path5.default.join(storagePaths.todoDir, "wallpapers");
+    import_node_fs5.default.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
   filename: (_req, file, cb) => {
-    const ext = import_node_path4.default.extname(file.originalname) || ".png";
+    const ext = import_node_path5.default.extname(file.originalname) || ".png";
     cb(null, `bg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${ext}`);
   }
 });
@@ -4126,9 +4263,9 @@ app.post("/api/wallpapers", uploadWallpaper.single("file"), (req, res) => {
   });
 });
 app.get("/api/wallpapers/:filename", (req, res) => {
-  const safeName = import_node_path4.default.basename(req.params.filename);
-  const target = import_node_path4.default.join(storagePaths.todoDir, "wallpapers", safeName);
-  if (!import_node_fs4.default.existsSync(target)) {
+  const safeName = import_node_path5.default.basename(req.params.filename);
+  const target = import_node_path5.default.join(storagePaths.todoDir, "wallpapers", safeName);
+  if (!import_node_fs5.default.existsSync(target)) {
     res.status(404).json({ error: "\u58C1\u7EB8\u4E0D\u5B58\u5728" });
     return;
   }
@@ -4163,9 +4300,32 @@ app.get("/api/agent/scan-clis", async (_req, res) => {
   try {
     const db = readCurrentDb();
     const clis = await scanLocalAgentClis(db.settings?.agentCliOrder);
+    logAgent("info", "scan-clis", {
+      found: clis.map((c) => ({ engine: c.engineType, name: c.name, exe: c.executable, ok: c.available }))
+    });
     res.json({ clis, scannedAt: (/* @__PURE__ */ new Date()).toISOString() });
   } catch (err) {
+    logAgent("error", "scan-clis failed", { message: err.message });
     res.status(500).json({ error: `\u626B\u63CF\u672C\u673A CLI \u5931\u8D25: ${err.message}` });
+  }
+});
+app.get("/api/agent/log", (_req, res) => {
+  try {
+    res.json({ path: getAgentLogPath(), tail: readAgentLogTail() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+app.get("/api/agent/log/download", (_req, res) => {
+  try {
+    const file = getAgentLogPath();
+    if (!import_node_fs5.default.existsSync(file)) {
+      res.status(404).json({ error: "\u65E5\u5FD7\u6587\u4EF6\u8FD8\u4E0D\u5B58\u5728\uFF1A\u8FD8\u6CA1\u6709\u8C03\u7528\u8FC7 AI \u52A9\u624B\u3002" });
+      return;
+    }
+    res.download(file, "ai-agent.log");
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 app.get("/api/agent/history", (_req, res) => {
@@ -4248,6 +4408,10 @@ data: ${JSON.stringify(data)}
     );
     sendEvent("done", result);
   } catch (err) {
+    logAgent("error", "chat turn failed", {
+      message: err.message,
+      stack: err.stack?.slice(0, 1200)
+    });
     sendEvent("error", { error: err.message });
   } finally {
     res.end();
@@ -4298,10 +4462,10 @@ app.post("/api/agent/actions/confirm", (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
-if (import_node_fs4.default.existsSync(DIST_DIR)) {
+if (import_node_fs5.default.existsSync(DIST_DIR)) {
   app.use(import_express.default.static(DIST_DIR));
   app.get("/{*splat}", (_req, res) => {
-    res.sendFile(import_node_path4.default.join(DIST_DIR, "index.html"));
+    res.sendFile(import_node_path5.default.join(DIST_DIR, "index.html"));
   });
 }
 app.listen(PORT, "127.0.0.1", () => {
@@ -4312,7 +4476,7 @@ app.listen(PORT, "127.0.0.1", () => {
   const attachmentSyncTimer = setInterval(syncTaskAttachmentFolders, 2e3);
   attachmentSyncTimer.unref?.();
   try {
-    if (import_node_fs4.default.existsSync(storagePaths.dbFile)) {
+    if (import_node_fs5.default.existsSync(storagePaths.dbFile)) {
       const db = readCurrentDb();
       for (const task of db.tasks) {
         for (const att of task.attachments || []) {
@@ -4322,9 +4486,9 @@ app.listen(PORT, "127.0.0.1", () => {
           const expectedDest = resolveSafePathInDir(storagePaths.attachmentsDir, rel);
           const rootFallback = resolveSafePathInDir(
             storagePaths.attachmentsDir,
-            import_node_path4.default.posix.basename(rel)
+            import_node_path5.default.posix.basename(rel)
           );
-          if (expectedDest && rootFallback && !import_node_fs4.default.existsSync(expectedDest) && import_node_fs4.default.existsSync(rootFallback)) {
+          if (expectedDest && rootFallback && !import_node_fs5.default.existsSync(expectedDest) && import_node_fs5.default.existsSync(rootFallback)) {
             moveFileRobust(rootFallback, expectedDest);
             console.log(`[Local To Do] Healed attachment into folder: ${rel}`);
           }
@@ -4336,7 +4500,7 @@ app.listen(PORT, "127.0.0.1", () => {
   }
   const runAutoPurge = () => {
     try {
-      if (!import_node_fs4.default.existsSync(storagePaths.dbFile)) return;
+      if (!import_node_fs5.default.existsSync(storagePaths.dbFile)) return;
       const db = readCurrentDb();
       const { db: purged, purgedTasks, purgedAttachments } = purgeExpiredTrashInDb(db);
       if (purgedTasks.length > 0) {
@@ -4353,24 +4517,24 @@ app.listen(PORT, "127.0.0.1", () => {
   const pruneDbClutter = () => {
     try {
       const dir = storagePaths.todoDir;
-      const mainName = import_node_path4.default.basename(storagePaths.dbFile);
+      const mainName = import_node_path5.default.basename(storagePaths.dbFile);
       const stem = mainName.replace(/\.json$/i, "");
       const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const conflictRe = new RegExp(`^${escapeRe(stem)}( ?\\(\\d+\\)| \\d+)\\.json$`, "i");
       const now = Date.now();
       let removed = 0;
       let freed = 0;
-      for (const name of import_node_fs4.default.readdirSync(dir)) {
+      for (const name of import_node_fs5.default.readdirSync(dir)) {
         if (name === mainName) continue;
         const isTemp = name.startsWith(`${mainName}.tmp.`);
         if (!isTemp && !conflictRe.test(name)) continue;
-        const full = import_node_path4.default.join(dir, name);
+        const full = import_node_path5.default.join(dir, name);
         try {
-          const stat = import_node_fs4.default.statSync(full);
+          const stat = import_node_fs5.default.statSync(full);
           if (!stat.isFile()) continue;
           if (isTemp && now - stat.mtimeMs < 5 * 60 * 1e3) continue;
           freed += stat.size;
-          import_node_fs4.default.unlinkSync(full);
+          import_node_fs5.default.unlinkSync(full);
           removed += 1;
         } catch {
         }
@@ -4386,4 +4550,27 @@ app.listen(PORT, "127.0.0.1", () => {
   };
   pruneDbClutter();
   setInterval(pruneDbClutter, 2 * 60 * 1e3);
+  try {
+    const db = readCurrentDb();
+    logAgentBootSnapshot({
+      appVersion: (() => {
+        try {
+          return JSON.parse(import_node_fs5.default.readFileSync(import_node_path5.default.join(ROOT_DIR, "package.json"), "utf8")).version;
+        } catch {
+          return "unknown";
+        }
+      })(),
+      todoDir: storagePaths.todoDir,
+      agentEngine: db.settings?.agentEngine || "auto",
+      agentCliOrder: db.settings?.agentCliOrder || [],
+      agentModel: db.settings?.agentModel || "",
+      aiEnabled: db.settings?.aiEnabled !== false
+    });
+    logAgent("info", "reminder/AI settings", {
+      notificationsEnabled: db.settings?.notificationsEnabled !== false,
+      agentConfirmMode: db.settings?.agentConfirmMode || "high-risk"
+    });
+  } catch (err) {
+    logAgent("warn", "boot snapshot failed", { message: err.message });
+  }
 });

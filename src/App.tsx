@@ -795,6 +795,7 @@ export function App() {
           onImportBackup={handleImportBackup}
           saveStatus={store.saveStatus}
           accentColor={activeAccent}
+          miniMode={miniMode}
         />
       </div>
 

@@ -22,6 +22,8 @@ interface TopBarProps {
   onImportBackup?: (file: File) => void;
   saveStatus: SaveStatus;
   accentColor: string;
+  /** Compact layout for the 400px mini window: hides the logo so search keeps its width. */
+  miniMode?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -34,6 +36,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSettings,
   saveStatus,
   accentColor,
+  miniMode = false,
 }) => {
   const isDesktop = Boolean(
     (window as unknown as { electronAPI?: { isDesktop?: boolean } }).electronAPI?.isDesktop
@@ -47,7 +50,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
-      className={`app-drag h-[44px] flex items-center justify-between pl-2.5 ${
+      className={`app-drag h-[44px] flex items-center justify-between ${
+        miniMode ? 'pl-1.5' : 'pl-2.5'
+      } ${
         isDesktop ? 'pr-[142px]' : 'pr-3'
       } border-b shrink-0 z-30 transition-colors ${
         darkMode
@@ -56,7 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }`}
     >
       {/* Left: Hamburger + Native To Do Title */}
-      <div className="flex items-center gap-2 min-w-[160px]">
+      <div className={`flex items-center gap-2 ${miniMode ? 'min-w-0' : 'min-w-[160px]'}`}>
         <button
           onClick={onToggleSidebar}
           title="展开或收起侧边栏"
@@ -65,7 +70,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Menu className="w-[18px] h-[18px]" />
         </button>
 
-        <div className="flex items-center gap-2">
+        {!miniMode && (
+          <div className="flex items-center gap-2">
           <div
             className="w-5 h-5 rounded-[4px] flex items-center justify-center shadow-xs shrink-0"
             style={{ background: 'linear-gradient(135deg, #2564cf 0%, #479ef5 100%)' }}
@@ -74,10 +80,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
           <span className="font-semibold text-[13.5px] tracking-tight">To Do</span>
         </div>
+        )}
       </div>
 
       {/* Center: Windows 11 Style Search Input */}
-      <div className="flex-1 max-w-[380px] mx-3 app-no-drag">
+      <div className={`flex-1 max-w-[380px] app-no-drag ${miniMode ? 'mx-1 min-w-[92px]' : 'mx-3'}`}>
         <div
           className={`relative flex items-center rounded-[5px] border transition-all duration-200 ${
             darkMode

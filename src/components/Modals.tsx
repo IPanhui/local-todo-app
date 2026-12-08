@@ -692,6 +692,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <RefreshCw className={`w-3.5 h-3.5 ${scanningClis ? 'animate-spin' : ''}`} />
                             <span>{scanningClis ? '扫描中…' : '重新扫描'}</span>
                           </button>
+                          <button
+                            type="button"
+                            title="导出 AI 调用日志（发给开发者排查「调用后没有反应」这类问题）"
+                            onClick={() => {
+                              const a = document.createElement('a');
+                              a.href = '/api/agent/log/download';
+                              a.download = 'ai-agent.log';
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[12px] border cursor-pointer shrink-0 ${
+                              darkMode
+                                ? 'border-[#3b3a39] text-[#c8c6c4] hover:bg-[#3b3a39]'
+                                : 'border-[#edebe9] text-[#605e5c] hover:bg-[#f3f2f1]'
+                            }`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>导出日志</span>
+                          </button>
                         </div>
 
                         {scanError && (

@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { logAgent } from './agent-log.js';
 import type {
   AgentChatMessage,
   AgentConfirmMode,
@@ -1950,6 +1951,15 @@ function runCodexCli(
     }
     args.push('-');
 
+    const startedAt = Date.now();
+    logAgent('info', 'Codex CLI start', {
+      exe: codexExe,
+      args,
+      cwd,
+      model: model || '',
+      promptChars: prompt.length,
+      promptHead: prompt.slice(0, 400),
+    });
     const child = spawn(codexExe, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -1965,6 +1975,7 @@ function runCodexCli(
       } catch {
         // ignore
       }
+      logAgent('error', 'Codex CLI timeout', { exe: codexExe, elapsedMs: Date.now() - startedAt });
       reject(new Error('Codex CLI 响应超时（90秒）'));
     }, 90000);
 
@@ -1995,6 +2006,7 @@ function runCodexCli(
 
     child.on('error', (err) => {
       clearTimeout(timer);
+      logAgent('error', 'Codex CLI spawn error', { exe: codexExe, message: (err as Error).message });
       reject(err);
     });
 
@@ -2010,6 +2022,14 @@ function runCodexCli(
         // ignore cleanup
       }
       const finalMsg = fileMsg || lastAgentMsg;
+      logAgent(finalMsg ? 'info' : 'warn', 'Codex CLI close', {
+        exe: codexExe,
+        code,
+        elapsedMs: Date.now() - startedAt,
+        replyChars: finalMsg.length,
+        stderrHead: stderrBuf.slice(0, 800),
+        stdoutHead: finalMsg ? '' : stdoutBuf.slice(0, 400),
+      });
       if (finalMsg) {
         resolve(finalMsg);
         return;
@@ -2034,7 +2054,17 @@ function runGenericCli(
   timeoutMs = 90000
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
     const inv = resolveWindowsSafeInvocation(executable, args);
+    logAgent('info', 'CLI start', {
+      executable,
+      bin: inv.bin,
+      args: inv.args,
+      cwd,
+      timeoutMs,
+      promptChars: prompt.length,
+      promptHead: prompt.slice(0, 400),
+    });
     const child = spawn(inv.bin, inv.args, {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -2049,6 +2079,13 @@ function runGenericCli(
       } catch {
         // ignore
       }
+      logAgent('error', 'CLI timeout', {
+        executable,
+        timeoutMs,
+        elapsedMs: Date.now() - startedAt,
+        stdoutChars: stdout.length,
+        stderrHead: stderr.slice(0, 800),
+      });
       reject(new Error(`外部 CLI 调用超时（${Math.round(timeoutMs / 1000)}秒）`));
     }, timeoutMs);
 
@@ -2058,16 +2095,40 @@ function runGenericCli(
     child.stderr.on('data', (c: Buffer) => {
       stderr += c.toString('utf8');
     });
+    child.stdin.on('error', (err) => {
+      logAgent('warn', 'CLI stdin error', { executable, message: (err as Error).message });
+    });
     child.on('error', (err) => {
       clearTimeout(timer);
+      logAgent('error', 'CLI spawn error', {
+        executable,
+        bin: inv.bin,
+        args: inv.args,
+        message: (err as Error).message,
+      });
       reject(err);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      const elapsedMs = Date.now() - startedAt;
       if (stdout.trim()) {
+        logAgent('info', 'CLI done', {
+          executable,
+          code,
+          elapsedMs,
+          stdoutChars: stdout.length,
+          stderrHead: stderr.slice(0, 600),
+        });
         resolve(stdout.trim());
         return;
       }
+      logAgent('error', 'CLI failed (empty stdout)', {
+        executable,
+        code,
+        elapsedMs,
+        stdoutHead: stdout.slice(0, 400),
+        stderrHead: stderr.slice(0, 1500),
+      });
       reject(new Error(`CLI 退出码 ${code}: ${stderr.slice(0, 300)}`));
     });
     child.stdin.write(prompt, 'utf8');
