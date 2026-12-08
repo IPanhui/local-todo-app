@@ -89,6 +89,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);
+  const [miniSearchOpen, setMiniSearchOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
@@ -302,7 +303,9 @@ export function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        // In the mini window the search box sits collapsed behind an icon.
+        if (miniMode) setMiniSearchOpen(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 60);
         return;
       }
 
@@ -488,6 +491,7 @@ export function App() {
     } else {
       // Restoring the normal window: bring the sidebar back by default.
       setSidebarOpen(true);
+      setMiniSearchOpen(false);
     }
   };
 
@@ -796,6 +800,8 @@ export function App() {
           saveStatus={store.saveStatus}
           accentColor={activeAccent}
           miniMode={miniMode}
+          miniSearchOpen={miniSearchOpen}
+          onToggleMiniSearch={() => setMiniSearchOpen((v) => !v)}
         />
       </div>
 
