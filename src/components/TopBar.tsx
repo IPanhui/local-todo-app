@@ -54,7 +54,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   }`;
 
   // In the mini window the search stays collapsed behind a magnifier icon; expanding it
-  // swaps the logo out so the input gets the full width.
+  // hides the logo and the right-side buttons so the input can sit dead center.
+  const miniExpanded = miniMode && miniSearchOpen;
   const showLogo = !miniMode || !miniSearchOpen;
   const showSearch = !miniMode || miniSearchOpen;
 
@@ -66,7 +67,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
-      className={`app-drag h-[44px] flex items-center justify-between ${
+      className={`app-drag h-[44px] flex items-center ${
+        miniExpanded ? 'justify-center' : 'justify-between'
+      } ${
         miniMode ? 'pl-1.5' : 'pl-2.5'
       } ${
         isDesktop ? 'pr-[142px]' : 'pr-3'
@@ -76,8 +79,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           : 'bg-[#f3f2f1] border-[#e1dfdd] text-[#323130]'
       }`}
     >
-      {/* Left: Hamburger + Native To Do Title */}
-      <div className={`flex items-center gap-2 ${miniMode ? 'min-w-0' : 'min-w-[160px]'}`}>
+      {/* Left: Hamburger + Native To Do Title (hidden while searching in the mini window) */}
+      <div
+        className={`flex items-center gap-2 ${
+          miniExpanded ? 'hidden' : miniMode ? 'min-w-0' : 'min-w-[160px]'
+        }`}
+      >
         <button
           onClick={onToggleSidebar}
           title="展开或收起侧边栏"
@@ -101,7 +108,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Center: Windows 11 Style Search Input */}
       {showSearch && (
-      <div className={`flex-1 max-w-[380px] app-no-drag ${miniMode ? 'mx-1 min-w-[92px]' : 'mx-3'}`}>
+      <div
+        className={`app-no-drag ${
+          miniExpanded
+            ? 'mx-2 w-full max-w-[230px]'
+            : `flex-1 max-w-[380px] ${miniMode ? 'mx-1 min-w-[92px]' : 'mx-3'}`
+        }`}
+      >
         <div
           className={`relative flex items-center rounded-[5px] border transition-all duration-200 ${
             darkMode
@@ -126,6 +139,15 @@ export const TopBar: React.FC<TopBarProps> = ({
               }
             }}
             placeholder="搜索 (Ctrl+F)"
+            onBlur={() => {
+              // Clicking elsewhere restores the default mini header (icon + logo).
+              if (!miniExpanded) return;
+              window.setTimeout(() => {
+                if (document.activeElement !== searchInputRef.current) {
+                  onToggleMiniSearch?.();
+                }
+              }, 120);
+            }}
             className={`w-full bg-transparent px-2 py-1 text-[12.5px] outline-none ${
               darkMode
                 ? 'text-white placeholder:text-[#8a8886]'
@@ -145,13 +167,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
       )}
 
-      {/* Right: Clean Minimal Controls (Theme + Settings) */}
-      <div className="flex items-center gap-0.5">
+      {/* Right: Clean Minimal Controls (Theme + Settings) — hidden while searching */}
+      <div className={`flex items-center gap-0.5 ${miniExpanded ? 'hidden' : ''}`}>
         {miniMode && !miniSearchOpen && (
           <button
             onClick={onToggleMiniSearch}
             title="搜索"
             className={iconBtnCls}
+            style={searchQuery ? { color: accentColor } : undefined}
           >
             <Search className="w-4 h-4" />
           </button>
