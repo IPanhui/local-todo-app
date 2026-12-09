@@ -81,6 +81,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [agentApiTesting, setAgentApiTesting] = useState(false);
   const [agentApiTestResult, setAgentApiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [scannedClis, setScannedClis] = useState<DetectedCliInfo[]>([]);
+  const [logExport, setLogExport] = useState<{ ok: boolean; text: string; path?: string } | null>(null);
   const [scanningClis, setScanningClis] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [customModelMode, setCustomModelMode] = useState(false);
@@ -695,13 +696,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <button
                             type="button"
                             title="导出 AI 调用日志（发给开发者排查「调用后没有反应」这类问题）"
-                            onClick={() => {
+                            onClick={async () => {
+                              setLogExport(null);
+                              const api = (
+                                window as unknown as {
+                                  electronAPI?: {
+                                    exportAgentLog?: () => Promise<{
+                                      ok: boolean;
+                                      path?: string;
+                                      error?: string;
+                                      canceled?: boolean;
+                                    }>;
+                                  };
+                                }
+                              ).electronAPI;
+                              if (api?.exportAgentLog) {
+                                const res = await api.exportAgentLog();
+                                if (res?.ok) {
+                                  setLogExport({
+                                    ok: true,
+                                    text: '已保存日志文件：',
+                                    path: res.path,
+                                  });
+                                } else if (res?.canceled) {
+                                  setLogExport({ ok: false, text: '已取消导出' });
+                                } else {
+                                  setLogExport({ ok: false, text: res?.error || '导出失败' });
+                                }
+                                return;
+                              }
+                              // Browser/dev fallback: plain download.
                               const a = document.createElement('a');
                               a.href = '/api/agent/log/download';
                               a.download = 'ai-agent.log';
                               document.body.appendChild(a);
                               a.click();
                               a.remove();
+                              setLogExport({ ok: true, text: '已开始下载（浏览器模式）' });
                             }}
                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[12px] border cursor-pointer shrink-0 ${
                               darkMode
@@ -713,6 +744,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span>导出日志</span>
                           </button>
                         </div>
+
+                        {logExport && (
+                          <div
+                            className={`text-[11.5px] px-2.5 py-1.5 rounded flex items-center gap-1.5 ${
+                              logExport.ok
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            <span className="shrink-0">{logExport.ok ? '✅' : '⚠️'}</span>
+                            <span className="break-all">
+                              {logExport.text}
+                              {logExport.path ? <span className="font-mono">{logExport.path}</span> : null}
+                            </span>
+                          </div>
+                        )}
 
                         {scanError && (
                           <div className="text-[12px] px-2.5 py-1.5 rounded bg-red-500/12 text-red-600 dark:text-red-400">

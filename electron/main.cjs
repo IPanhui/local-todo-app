@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  dialog,
   Menu,
   Tray,
   globalShortcut,
@@ -443,6 +444,39 @@ app.on('second-instance', () => {
 
     // Mini / compact window toggle (shrinks the app to a small list-only window).
     let preMiniBounds = null;
+    // Export the AI agent log through a native save dialog (renderer downloads can be
+    // silently blocked, which is why the plain <a download> button appeared to do nothing).
+    ipcMain.handle('export-agent-log', async () => {
+      try {
+        const src = path.join(os.homedir(), '.microsoft-todo-local', 'ai-agent.log');
+        if (!fs.existsSync(src)) {
+          return { ok: false, error: '日志文件还不存在：还没有调用过 AI 助手。' };
+        }
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        const result = await dialog.showSaveDialog(mainWindow, {
+          title: '导出 AI 调用日志',
+          defaultPath: path.join(app.getPath('downloads'), `ai-agent-${stamp}.log`),
+          filters: [{ name: '日志文件', extensions: ['log', 'txt'] }],
+        });
+        if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+        fs.copyFileSync(src, result.filePath);
+        logDebug('export-agent-log -> ' + result.filePath);
+        return { ok: true, path: result.filePath };
+      } catch (err) {
+        logDebug('export-agent-log failed: ' + (err && err.message));
+        return { ok: false, error: (err && err.message) || '导出失败' };
+      }
+    });
+
+    ipcMain.handle('open-path', async (_ev, target) => {
+      try {
+        if (!target) return { ok: false };
+        await shell.openPath(String(target));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || '打开失败' };
+      }
+    });
     ipcMain.on('toggle-mini-window', (_ev, mini) => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       try {
