@@ -827,10 +827,13 @@ function ensureNodeShim() {
     const dir = import_node_path4.default.join(import_node_os3.default.tmpdir(), "todo-node-shim");
     import_node_fs4.default.mkdirSync(dir, { recursive: true });
     const shim = import_node_path4.default.join(dir, "node.cmd");
-    const content = `@echo off\r
-set ELECTRON_RUN_AS_NODE=1\r
-"${process.execPath}" %*\r
-`;
+    const content = [
+      "@echo off",
+      "set ELECTRON_RUN_AS_NODE=1",
+      'if "%TODO_CLI_NODE%"=="" exit /b 9009',
+      '"%TODO_CLI_NODE%" %*',
+      ""
+    ].join("\r\n");
     let existing = "";
     try {
       existing = import_node_fs4.default.readFileSync(shim, "utf8");
@@ -905,9 +908,11 @@ function buildCliEnv(executable) {
     const shim = ensureNodeShim();
     if (shim) {
       pathParts.push(shim);
+      env.TODO_CLI_NODE = process.execPath;
       logAgent("warn", "cli env: node.exe not found, using electron-as-node shim", {
         executable,
-        shim
+        shim,
+        nodeExe: process.execPath
       });
     }
   }

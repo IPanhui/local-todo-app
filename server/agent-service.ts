@@ -118,10 +118,13 @@ function resolveWindowsSafeInvocation(
 /**
  * npm-style `*.cmd` shims fall back to bare `node` when `node.exe` is not next to them.
  * If the machine has no Node.js at all, every invocation dies with
- * "'node' 不是内部或外部命令". Two mitigations:
+ * "'node' 不是内部或外部命令". Mitigations:
  *   1. prepend any real `node.exe` we can find;
  *   2. otherwise expose a `node.cmd` shim that runs our own Electron binary with
- *      ELECTRON_RUN_AS_NODE=1, which behaves exactly like Node.
+ *      ELECTRON_RUN_AS_NODE=1 (which behaves exactly like Node).
+ * The shim itself stays pure ASCII: the executable path travels through the
+ * `TODO_CLI_NODE` environment variable, because cmd.exe reads .cmd files in the OEM
+ * code page and would corrupt non-ASCII paths (e.g. "…\Microsoft To Do 本地版.exe").
  */
 let nodeShimDir: string | null | undefined;
 
@@ -131,7 +134,13 @@ function ensureNodeShim(): string | null {
     const dir = path.join(os.tmpdir(), 'todo-node-shim');
     fs.mkdirSync(dir, { recursive: true });
     const shim = path.join(dir, 'node.cmd');
-    const content = `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`;
+    const content = [
+      '@echo off',
+      'set ELECTRON_RUN_AS_NODE=1',
+      'if "%TODO_CLI_NODE%"=="" exit /b 9009',
+      '"%TODO_CLI_NODE%" %*',
+      '',
+    ].join('\r\n');
     let existing = '';
     try {
       existing = fs.readFileSync(shim, 'utf8');
@@ -215,9 +224,12 @@ function buildCliEnv(executable: string): NodeJS.ProcessEnv {
     const shim = ensureNodeShim();
     if (shim) {
       pathParts.push(shim);
+      // Path travels via env (Unicode-safe); the .cmd itself stays ASCII-only.
+      env.TODO_CLI_NODE = process.execPath;
       logAgent('warn', 'cli env: node.exe not found, using electron-as-node shim', {
         executable,
         shim,
+        nodeExe: process.execPath,
       });
     }
   }
