@@ -1,5 +1,13 @@
 # 更新日志 (Changelog)
 
+## [v1.2.19] - 2026-12-09
+
+### 修复
+- **CodeBuddy 发消息后闪退（`'"node"' 不是内部或外部命令`）**：多数 `*.cmd` 形式的 CLI 启动脚本在没有自带 `node.exe` 时会去 PATH 里找 `node`，而只装了 CLI、没装 Node.js（或 PATH 里没有）的电脑会直接失败。现在启动 CLI 前会自动探测常见 Node 目录（CLI 自身目录、`%LOCALAPPDATA%\WorkBuddyCLI`、`%APPDATA%\npm`、`C:\Program Files\nodejs`、`Programs\nodejs`、Volta/fnm 等）并临时注入 PATH。
+- **失败提示更明确**：识别到「找不到 node」时，错误信息会附带「请安装 Node.js 或指定完整 CLI 路径」的提示，日志里也会记录 `hint` 字段。
+
+---
+
 ## [v1.2.18] - 2026-12-09
 
 ### 修复

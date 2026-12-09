@@ -820,6 +820,45 @@ function resolveWindowsSafeInvocation(executable, args) {
     verbatim: true
   };
 }
+function buildCliEnv(executable) {
+  const env = { ...process.env };
+  const exeDir = import_node_path4.default.dirname(executable);
+  const localAppData = process.env.LOCALAPPDATA || "";
+  const appData = process.env.APPDATA || "";
+  const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+  const programFilesX86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+  const candidates = [
+    exeDir,
+    import_node_path4.default.join(exeDir, "bin"),
+    import_node_path4.default.join(exeDir, "node"),
+    localAppData ? import_node_path4.default.join(localAppData, "WorkBuddyCLI") : "",
+    localAppData ? import_node_path4.default.join(localAppData, "Programs", "WorkBuddyCLI") : "",
+    appData ? import_node_path4.default.join(appData, "npm") : "",
+    import_node_path4.default.join(programFiles, "nodejs"),
+    import_node_path4.default.join(programFilesX86, "nodejs"),
+    localAppData ? import_node_path4.default.join(localAppData, "Programs", "nodejs") : "",
+    localAppData ? import_node_path4.default.join(localAppData, "fnm") : "",
+    localAppData ? import_node_path4.default.join(localAppData, "Volta") : ""
+  ].filter(Boolean);
+  const found = [];
+  for (const dir of candidates) {
+    try {
+      if (dir && import_node_fs4.default.existsSync(import_node_path4.default.join(dir, "node.exe"))) found.push(dir);
+    } catch {
+    }
+  }
+  if (found.length > 0) {
+    const unique = Array.from(new Set(found));
+    env.PATH = `${unique.join(import_node_path4.default.delimiter)}${import_node_path4.default.delimiter}${env.PATH || ""}`;
+  }
+  return env;
+}
+function cliFailureHint(stderr) {
+  if (/不是内部或外部命令|is not recognized|command not found/i.test(stderr)) {
+    return "\n\u63D0\u793A\uFF1A\u8FD9\u4E2A CLI \u4F9D\u8D56 Node.js\uFF0C\u4F46\u7CFB\u7EDF\u91CC\u627E\u4E0D\u5230 node.exe\u3002\u8BF7\u5B89\u88C5 Node.js\uFF08https://nodejs.org\uFF09\u6216\u5728\u300C\u8BBE\u7F6E \u2192 AI \u52A9\u624B\u300D\u91CC\u628A CLI \u8DEF\u5F84\u6307\u5411\u5B8C\u6574\u53EF\u6267\u884C\u6587\u4EF6\u3002";
+  }
+  return "";
+}
 function execFileAsync(file, args, timeoutMs = 2500) {
   return new Promise((resolve) => {
     const inv = resolveWindowsSafeInvocation(file, args);
@@ -829,7 +868,8 @@ function execFileAsync(file, args, timeoutMs = 2500) {
       {
         timeout: timeoutMs,
         windowsHide: true,
-        windowsVerbatimArguments: inv.verbatim
+        windowsVerbatimArguments: inv.verbatim,
+        env: buildCliEnv(file)
       },
       (err, stdout, stderr) => {
         resolve({
@@ -2411,7 +2451,8 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      windowsVerbatimArguments: inv.verbatim
+      windowsVerbatimArguments: inv.verbatim,
+      env: buildCliEnv(executable)
     });
     let stdout = "";
     let stderr = "";
@@ -2467,9 +2508,12 @@ function runGenericCli(executable, args, prompt, cwd, timeoutMs = 9e4) {
         code,
         elapsedMs,
         stdoutHead: stdout.slice(0, 400),
-        stderrHead: stderr.slice(0, 1500)
+        stderrHead: stderr.slice(0, 1500),
+        hint: cliFailureHint(stderr) || void 0
       });
-      reject(new Error(`CLI \u9000\u51FA\u7801 ${code}: ${stderr.slice(0, 300)}`));
+      reject(
+        new Error(`CLI \u9000\u51FA\u7801 ${code}: ${stderr.slice(0, 300)}${cliFailureHint(stderr)}`)
+      );
     });
     child.stdin.write(prompt, "utf8");
     child.stdin.end();

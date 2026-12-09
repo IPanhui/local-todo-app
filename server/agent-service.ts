@@ -115,6 +115,56 @@ function resolveWindowsSafeInvocation(
   };
 }
 
+/**
+ * npm-style `*.cmd` shims fall back to bare `node` when `node.exe` is not next to them.
+ * If the app's PATH lacks Node (common on machines where only the CLI installer ran),
+ * every invocation dies with "'node' 不是内部或外部命令". Prepend any discovered Node
+ * directories so the shim can start.
+ */
+function buildCliEnv(executable: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const exeDir = path.dirname(executable);
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const appData = process.env.APPDATA || '';
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const candidates = [
+    exeDir,
+    path.join(exeDir, 'bin'),
+    path.join(exeDir, 'node'),
+    localAppData ? path.join(localAppData, 'WorkBuddyCLI') : '',
+    localAppData ? path.join(localAppData, 'Programs', 'WorkBuddyCLI') : '',
+    appData ? path.join(appData, 'npm') : '',
+    path.join(programFiles, 'nodejs'),
+    path.join(programFilesX86, 'nodejs'),
+    localAppData ? path.join(localAppData, 'Programs', 'nodejs') : '',
+    localAppData ? path.join(localAppData, 'fnm') : '',
+    localAppData ? path.join(localAppData, 'Volta') : '',
+  ].filter(Boolean) as string[];
+
+  const found: string[] = [];
+  for (const dir of candidates) {
+    try {
+      if (dir && fs.existsSync(path.join(dir, 'node.exe'))) found.push(dir);
+    } catch {
+      // ignore unreadable dirs
+    }
+  }
+  if (found.length > 0) {
+    const unique = Array.from(new Set(found));
+    env.PATH = `${unique.join(path.delimiter)}${path.delimiter}${env.PATH || ''}`;
+  }
+  return env;
+}
+
+/** Turn cmd's "'node' is not recognized" into an actionable hint. */
+function cliFailureHint(stderr: string): string {
+  if (/不是内部或外部命令|is not recognized|command not found/i.test(stderr)) {
+    return '\n提示：这个 CLI 依赖 Node.js，但系统里找不到 node.exe。请安装 Node.js（https://nodejs.org）或在「设置 → AI 助手」里把 CLI 路径指向完整可执行文件。';
+  }
+  return '';
+}
+
 function execFileAsync(
   file: string,
   args: string[],
@@ -129,6 +179,7 @@ function execFileAsync(
         timeout: timeoutMs,
         windowsHide: true,
         windowsVerbatimArguments: inv.verbatim,
+        env: buildCliEnv(file),
       },
       (err, stdout, stderr) => {
         resolve({
@@ -2070,6 +2121,7 @@ function runGenericCli(
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       windowsVerbatimArguments: inv.verbatim,
+      env: buildCliEnv(executable),
     });
     let stdout = '';
     let stderr = '';
@@ -2128,8 +2180,11 @@ function runGenericCli(
         elapsedMs,
         stdoutHead: stdout.slice(0, 400),
         stderrHead: stderr.slice(0, 1500),
+        hint: cliFailureHint(stderr) || undefined,
       });
-      reject(new Error(`CLI 退出码 ${code}: ${stderr.slice(0, 300)}`));
+      reject(
+        new Error(`CLI 退出码 ${code}: ${stderr.slice(0, 300)}${cliFailureHint(stderr)}`)
+      );
     });
     child.stdin.write(prompt, 'utf8');
     child.stdin.end();
