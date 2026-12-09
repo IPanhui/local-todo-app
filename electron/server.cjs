@@ -820,6 +820,51 @@ function resolveWindowsSafeInvocation(executable, args) {
     verbatim: true
   };
 }
+var nodeShimDir;
+function ensureNodeShim() {
+  if (nodeShimDir !== void 0) return nodeShimDir;
+  try {
+    const dir = import_node_path4.default.join(import_node_os3.default.tmpdir(), "todo-node-shim");
+    import_node_fs4.default.mkdirSync(dir, { recursive: true });
+    const shim = import_node_path4.default.join(dir, "node.cmd");
+    const content = `@echo off\r
+set ELECTRON_RUN_AS_NODE=1\r
+"${process.execPath}" %*\r
+`;
+    let existing = "";
+    try {
+      existing = import_node_fs4.default.readFileSync(shim, "utf8");
+    } catch {
+    }
+    if (existing !== content) import_node_fs4.default.writeFileSync(shim, content, "utf8");
+    nodeShimDir = dir;
+  } catch {
+    nodeShimDir = null;
+  }
+  return nodeShimDir;
+}
+function collectNodeDirs(roots, maxDepth = 2) {
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth < 0 || found.length > 8) return;
+    try {
+      if (import_node_fs4.default.existsSync(import_node_path4.default.join(dir, "node.exe"))) {
+        found.push(dir);
+        return;
+      }
+      for (const entry of import_node_fs4.default.readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        if (/^(node_modules|\.git|Cache|CachedData|logs?)$/i.test(entry.name)) continue;
+        walk(import_node_path4.default.join(dir, entry.name), depth - 1);
+      }
+    } catch {
+    }
+  };
+  for (const root of roots) {
+    if (root) walk(root, maxDepth);
+  }
+  return found;
+}
 function buildCliEnv(executable) {
   const env = { ...process.env };
   const exeDir = import_node_path4.default.dirname(executable);
@@ -827,7 +872,7 @@ function buildCliEnv(executable) {
   const appData = process.env.APPDATA || "";
   const programFiles = process.env.ProgramFiles || "C:\\Program Files";
   const programFilesX86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
-  const candidates = [
+  const quickDirs = [
     exeDir,
     import_node_path4.default.join(exeDir, "bin"),
     import_node_path4.default.join(exeDir, "node"),
@@ -837,19 +882,37 @@ function buildCliEnv(executable) {
     import_node_path4.default.join(programFiles, "nodejs"),
     import_node_path4.default.join(programFilesX86, "nodejs"),
     localAppData ? import_node_path4.default.join(localAppData, "Programs", "nodejs") : "",
-    localAppData ? import_node_path4.default.join(localAppData, "fnm") : "",
     localAppData ? import_node_path4.default.join(localAppData, "Volta") : ""
   ].filter(Boolean);
-  const found = [];
-  for (const dir of candidates) {
+  let nodeDirs = [];
+  for (const dir of quickDirs) {
     try {
-      if (dir && import_node_fs4.default.existsSync(import_node_path4.default.join(dir, "node.exe"))) found.push(dir);
+      if (import_node_fs4.default.existsSync(import_node_path4.default.join(dir, "node.exe"))) nodeDirs.push(dir);
     } catch {
     }
   }
-  if (found.length > 0) {
-    const unique = Array.from(new Set(found));
-    env.PATH = `${unique.join(import_node_path4.default.delimiter)}${import_node_path4.default.delimiter}${env.PATH || ""}`;
+  if (nodeDirs.length === 0) {
+    nodeDirs = collectNodeDirs(
+      [exeDir, localAppData ? import_node_path4.default.join(localAppData, "WorkBuddyCLI") : ""].filter(Boolean),
+      2
+    );
+  }
+  const pathParts = [];
+  if (nodeDirs.length > 0) {
+    pathParts.push(...Array.from(new Set(nodeDirs)));
+    logAgent("info", "cli env: using node dirs", { executable, nodeDirs: Array.from(new Set(nodeDirs)) });
+  } else {
+    const shim = ensureNodeShim();
+    if (shim) {
+      pathParts.push(shim);
+      logAgent("warn", "cli env: node.exe not found, using electron-as-node shim", {
+        executable,
+        shim
+      });
+    }
+  }
+  if (pathParts.length > 0) {
+    env.PATH = `${pathParts.join(import_node_path4.default.delimiter)}${import_node_path4.default.delimiter}${env.PATH || ""}`;
   }
   return env;
 }

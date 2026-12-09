@@ -1,6 +1,6 @@
 {
   "name": "local-todo-app",
-  "version": "1.2.19",
+  "version": "1.2.20",
   "description": "Microsoft To Do (Local Edition) - Zero Cloud Local Task Manager",
   "author": "Local To Do",
   "main": "electron/main.cjs",

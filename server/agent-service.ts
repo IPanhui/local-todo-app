@@ -117,10 +117,59 @@ function resolveWindowsSafeInvocation(
 
 /**
  * npm-style `*.cmd` shims fall back to bare `node` when `node.exe` is not next to them.
- * If the app's PATH lacks Node (common on machines where only the CLI installer ran),
- * every invocation dies with "'node' 不是内部或外部命令". Prepend any discovered Node
- * directories so the shim can start.
+ * If the machine has no Node.js at all, every invocation dies with
+ * "'node' 不是内部或外部命令". Two mitigations:
+ *   1. prepend any real `node.exe` we can find;
+ *   2. otherwise expose a `node.cmd` shim that runs our own Electron binary with
+ *      ELECTRON_RUN_AS_NODE=1, which behaves exactly like Node.
  */
+let nodeShimDir: string | null | undefined;
+
+function ensureNodeShim(): string | null {
+  if (nodeShimDir !== undefined) return nodeShimDir;
+  try {
+    const dir = path.join(os.tmpdir(), 'todo-node-shim');
+    fs.mkdirSync(dir, { recursive: true });
+    const shim = path.join(dir, 'node.cmd');
+    const content = `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`;
+    let existing = '';
+    try {
+      existing = fs.readFileSync(shim, 'utf8');
+    } catch {
+      // missing
+    }
+    if (existing !== content) fs.writeFileSync(shim, content, 'utf8');
+    nodeShimDir = dir;
+  } catch {
+    nodeShimDir = null;
+  }
+  return nodeShimDir;
+}
+
+function collectNodeDirs(roots: string[], maxDepth = 2): string[] {
+  const found: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth < 0 || found.length > 8) return;
+    try {
+      if (fs.existsSync(path.join(dir, 'node.exe'))) {
+        found.push(dir);
+        return;
+      }
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        if (/^(node_modules|\.git|Cache|CachedData|logs?)$/i.test(entry.name)) continue;
+        walk(path.join(dir, entry.name), depth - 1);
+      }
+    } catch {
+      // ignore unreadable dirs
+    }
+  };
+  for (const root of roots) {
+    if (root) walk(root, maxDepth);
+  }
+  return found;
+}
+
 function buildCliEnv(executable: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   const exeDir = path.dirname(executable);
@@ -128,7 +177,8 @@ function buildCliEnv(executable: string): NodeJS.ProcessEnv {
   const appData = process.env.APPDATA || '';
   const programFiles = process.env.ProgramFiles || 'C:\\Program Files';
   const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  const candidates = [
+
+  const quickDirs = [
     exeDir,
     path.join(exeDir, 'bin'),
     path.join(exeDir, 'node'),
@@ -138,21 +188,41 @@ function buildCliEnv(executable: string): NodeJS.ProcessEnv {
     path.join(programFiles, 'nodejs'),
     path.join(programFilesX86, 'nodejs'),
     localAppData ? path.join(localAppData, 'Programs', 'nodejs') : '',
-    localAppData ? path.join(localAppData, 'fnm') : '',
     localAppData ? path.join(localAppData, 'Volta') : '',
   ].filter(Boolean) as string[];
 
-  const found: string[] = [];
-  for (const dir of candidates) {
+  let nodeDirs: string[] = [];
+  for (const dir of quickDirs) {
     try {
-      if (dir && fs.existsSync(path.join(dir, 'node.exe'))) found.push(dir);
+      if (fs.existsSync(path.join(dir, 'node.exe'))) nodeDirs.push(dir);
     } catch {
-      // ignore unreadable dirs
+      // ignore
     }
   }
-  if (found.length > 0) {
-    const unique = Array.from(new Set(found));
-    env.PATH = `${unique.join(path.delimiter)}${path.delimiter}${env.PATH || ''}`;
+  if (nodeDirs.length === 0) {
+    // Deeper scan: some installers bundle node inside the CLI folder.
+    nodeDirs = collectNodeDirs(
+      [exeDir, localAppData ? path.join(localAppData, 'WorkBuddyCLI') : ''].filter(Boolean),
+      2
+    );
+  }
+
+  const pathParts: string[] = [];
+  if (nodeDirs.length > 0) {
+    pathParts.push(...Array.from(new Set(nodeDirs)));
+    logAgent('info', 'cli env: using node dirs', { executable, nodeDirs: Array.from(new Set(nodeDirs)) });
+  } else {
+    const shim = ensureNodeShim();
+    if (shim) {
+      pathParts.push(shim);
+      logAgent('warn', 'cli env: node.exe not found, using electron-as-node shim', {
+        executable,
+        shim,
+      });
+    }
+  }
+  if (pathParts.length > 0) {
+    env.PATH = `${pathParts.join(path.delimiter)}${path.delimiter}${env.PATH || ''}`;
   }
   return env;
 }
