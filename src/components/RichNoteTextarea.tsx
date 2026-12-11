@@ -78,7 +78,7 @@ export const RichNoteTextarea: React.FC<RichNoteTextareaProps> = ({
       <div
         ref={overlayRef}
         aria-hidden
-        className={`absolute inset-0 overflow-hidden pointer-events-none whitespace-pre-wrap break-words text-transparent ${className}`}
+        className={`absolute inset-0 overflow-hidden pointer-events-none whitespace-pre-wrap break-words ${className}`}
       >
         {renderSegments(value)}
         {'\n'}

@@ -765,7 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="pt-3">
                 <div className="text-[12px] font-semibold text-[#2564cf] uppercase mb-1">
-                  任务历史（任务级快照）
+                  任务快照（整条任务）
                 </div>
                 <div className="text-[11.5px] text-[#8a8886] mb-2">
                   关闭任务详情或切换任务时，若内容有变化自动保存一份；详情面板里点「历史」查看与恢复
@@ -2806,13 +2806,13 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              title="备注历史（快照）"
+              title="备注快照（历史版本）"
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
                 darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              <span>历史{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
+              <span>快照{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
             </button>
             <button
               type="button"
@@ -3024,7 +3024,7 @@ export const NoteHistoryModal: React.FC<NoteHistoryModalProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <History className="w-4 h-4 text-[#2564cf] shrink-0" />
-            <span className="text-[14px] font-semibold shrink-0">备注历史</span>
+            <span className="text-[14px] font-semibold shrink-0">备注快照</span>
             <span className="text-[11.5px] text-[#8a8886] truncate">
               {snapshots.length} 份 · 保留 {retentionDays} 天 · {modeLabel}
             </span>

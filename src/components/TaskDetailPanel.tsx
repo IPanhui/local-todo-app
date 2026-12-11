@@ -111,7 +111,7 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
-  /** 打开「任务历史」（任务级快照）。 */
+  /** 打开「任务快照」（任务级快照）。 */
   onOpenTaskHistory?: () => void;
   taskAgentConversation?: AgentConversation | null;
   agentSending?: boolean;
@@ -1612,12 +1612,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   <button
                     type="button"
                     onClick={onOpenTaskHistory}
-                    title={`任务历史（${(task.taskSnapshots || []).length} 个版本）`}
-                    aria-label="任务历史"
+                    title={`任务快照（${(task.taskSnapshots || []).length} 个版本）`}
+                    aria-label="任务快照"
                     className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
                   >
                     <History className="w-3.5 h-3.5" />
-                    <span>历史{(task.taskSnapshots || []).length ? `(${(task.taskSnapshots || []).length})` : ''}</span>
+                    <span>快照{(task.taskSnapshots || []).length ? `(${(task.taskSnapshots || []).length})` : ''}</span>
                   </button>
                 )}
               </div>
@@ -1924,7 +1924,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           <button
             type="button"
             onClick={onOpenTaskHistory}
-            title="查看任务历史（任务级快照）"
+            title="查看任务快照（整条任务的历史版本）"
             className={`flex items-center gap-1 px-2 py-1 rounded text-[11.5px] cursor-pointer ${
               darkMode
                 ? 'text-[#c8c6c4] hover:bg-[#323130]'
@@ -1933,7 +1933,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           >
             <History className="w-3.5 h-3.5" />
             <span>
-              任务历史
+              任务快照
               {(task.taskSnapshots || []).length ? `（${(task.taskSnapshots || []).length}）` : ''}
             </span>
           </button>

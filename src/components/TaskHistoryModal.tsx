@@ -40,7 +40,7 @@ export const TaskHistoryModal: React.FC<TaskHistoryModalProps> = ({
         <div className={`flex items-center justify-between px-4 py-2.5 border-b ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
           <div className="flex items-center gap-2 min-w-0">
             <History className="w-4 h-4 text-[#2564cf] shrink-0" />
-            <span className="text-[14px] font-semibold shrink-0">任务历史</span>
+            <span className="text-[14px] font-semibold shrink-0">任务快照</span>
             <span className="text-[11.5px] text-[#8a8886] truncate">
               {snapshots.length} 个版本 · {task.title.slice(0, 24)}
             </span>
