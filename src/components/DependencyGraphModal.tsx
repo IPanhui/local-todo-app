@@ -46,6 +46,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ kind: 'node' | 'edge'; id: string } | null>(null);
   const [clearArmed, setClearArmed] = useState(false);
+  // 从左侧拖到画布的任务（只加入画布，不自动连线）
+  const [pinned, setPinned] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [dropHint, setDropHint] = useState<string | null>(null);
   // 拖动节点后的位置偏移（相对于自动分层布局）
@@ -75,26 +77,29 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
 
   /** Nodes shown on the canvas: tasks that take part in a dependency + the focused one. */
   const graphTasks = useMemo(() => {
+    const ids = new Set<string>();
     if (focusTaskId) {
-      // 每个任务有自己的画布：只显示它 + 直接关联的前置/后续
+      // 每个任务自己的画布：它本人 + 直接前置 + 直接后续
       const focus = scopedTasks.find((t) => t.id === focusTaskId);
-      if (!focus) return [];
-      const ids = new Set<string>([focus.id, ...predecessorsOf(focus)]);
+      if (focus) {
+        ids.add(focus.id);
+        for (const p of predecessorsOf(focus)) ids.add(p);
+        for (const t of scopedTasks) if (predecessorsOf(t).includes(focus.id)) ids.add(t.id);
+      }
+    } else {
+      // 从列表打开：当前列表里参与依赖的任务
       for (const t of scopedTasks) {
-        if (predecessorsOf(t).includes(focus.id)) ids.add(t.id);
-      }
-      return scopedTasks.filter((t) => ids.has(t.id));
-    }
-    // 从列表打开：显示当前列表里有依赖的任务
-    const involved = new Set<string>();
-    for (const t of scopedTasks) {
-      if (predecessorsOf(t).length > 0) {
-        involved.add(t.id);
-        for (const p of predecessorsOf(t)) involved.add(p);
+        if (predecessorsOf(t).length > 0) {
+          ids.add(t.id);
+          for (const p of predecessorsOf(t)) ids.add(p);
+        }
       }
     }
-    return scopedTasks.filter((t) => involved.has(t.id));
-  }, [scopedTasks, focusTaskId]);
+    // 手动加入画布的任务（双击/拖拽左侧）
+    for (const id of pinned) ids.add(id);
+    return scopedTasks.filter((t) => ids.has(t.id));
+  }, [scopedTasks, focusTaskId, pinned]);
+
 
   const { positions, edges, width, height } = useMemo(() => {
     const graph = buildDependencyGraph(graphTasks);
@@ -121,6 +126,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     setLinkFrom(null);
     setQuery('');
     setOffsets({});
+    setPinned([]);
     setFocusId(focusTaskId ?? null);
     // 打开后自动适应画布，避免节点跑到视野外
     window.setTimeout(() => fitToContent(), 60);
@@ -354,6 +360,9 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDropHint(null);
+    const draggedId = e.dataTransfer.getData(DRAG_MIME);
+    if (!draggedId) return;
+    setPinned((prev) => (prev.includes(draggedId) ? prev : [...prev, draggedId]));
   };
 
   const candidates = useMemo(() => {
@@ -476,7 +485,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
           {/* 左侧：未完成任务，可直接拖到画布 */}
           <div className={`w-[210px] shrink-0 border-r flex flex-col ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
             <div className={`px-2.5 py-2 border-b ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
-              <div className="text-[11.5px] text-[#8a8886] mb-1">未完成任务（拖到画布连线）</div>
+              <div className="text-[11.5px] text-[#8a8886] mb-1">未完成任务（双击/拖到画布加入，再用连线）</div>
               <div className={`flex items-center gap-1.5 px-2 py-1 rounded border ${darkMode ? 'bg-[#1f1e1d] border-[#3b3a39]' : 'bg-white border-[#edebe9]'}`}>
                 <Search className="w-3.5 h-3.5 text-[#8a8886]" />
                 <input
@@ -496,11 +505,14 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 return (
                   <div
                     key={task.id}
+                    draggable
                     onDragStart={(e) => {
                       e.dataTransfer.setData(DRAG_MIME, task.id);
-                      e.dataTransfer.setData('text/plain', task.title);
-                      e.dataTransfer.effectAllowed = 'link';
+                      e.dataTransfer.effectAllowed = 'copy';
                     }}
+                    onDoubleClick={() =>
+                      setPinned((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]))
+                    }
                     className={`px-2 py-1 rounded text-[12px] cursor-grab active:cursor-grabbing truncate ${
                       darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
                     } ${inGraph ? 'opacity-60' : ''}`}
@@ -741,7 +753,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         </div>
 
         <div className={`px-4 py-2 border-t text-[11.5px] text-[#8a8886] flex flex-wrap gap-x-4 gap-y-1 ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
-          <span>从左栏拖任务到画布：左侧=前置，右侧=后续</span>
+          <span>从左栏双击或拖到画布 = 加入画布（不会自动连线）；连线请用「连线」按钮</span>
           <span>拖动空白处平移 · 滚轮缩放</span>
           <span>点节点高亮整条链（再点取消）</span>
           <span>双击节点打开任务 · 选中节点/连线后按 Delete 或点红色 × 移出画布</span>
