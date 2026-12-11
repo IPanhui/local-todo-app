@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Bot,
   Check,
@@ -37,6 +37,12 @@ import {
 } from '../types/todo';
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
 import { polishText } from '../utils/aiPolish';
+import {
+  forgetPolishUndo,
+  getPolishUndoSnapshot,
+  rememberPolishUndo,
+  subscribePolishUndo,
+} from '../utils/polishUndo';
 import { normalizeCliOrder } from '../utils/text';
 
 export type SettingsTab = 'general' | 'agent' | 'api' | 'data';
@@ -2216,13 +2222,10 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const [initialBody, setInitialBody] = useState('');
   const [copied, setCopied] = useState(false);
   const [polishing, setPolishing] = useState(false);
-  // Undo snapshot is tied to the task it was taken from: the modal instance is reused
-  // when another task is opened, and an unscoped snapshot would restore the wrong text.
-  const [polishBackup, setPolishBackup] = useState<{ taskId: string; text: string } | null>(
-    null
-  );
-  const currentPolishBackup =
-    polishBackup && task && polishBackup.taskId === task.id ? polishBackup : null;
+  // Undo snapshots are kept per task: the modal instance is reused when another task
+  // is opened, and a single shared slot both leaked across tasks and lost the undo.
+  const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
+  const currentPolishUndo = task ? polishUndo[task.id]?.note : undefined;
 
   // Reset the closing flag whenever a different task opens the editor,
   // otherwise a previously-closed modal keeps the exit animation (opacity 0).
@@ -2232,7 +2235,6 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       return;
     }
     setClosing(false);
-    setPolishBackup(null);
     setPolishing(false);
     const panel = panelRef.current;
     if (!panel || !originRect) return;
@@ -2291,7 +2293,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     const polished = await polishText(original, 'note');
     setPolishing(false);
     if (!polished || polished === original) return;
-    setPolishBackup({ taskId: ownerId, text: original });
+    rememberPolishUndo(ownerId, 'note', original);
     onUpdateBody(polished);
   };
 
@@ -2363,12 +2365,12 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               )}
               <span>润色</span>
             </button>
-            {currentPolishBackup !== null && (
+            {currentPolishUndo !== undefined && (
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateBody(currentPolishBackup.text);
-                  setPolishBackup(null);
+                  onUpdateBody(currentPolishUndo);
+                  forgetPolishUndo(task.id, 'note');
                 }}
                 title="撤销润色，恢复原文"
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${

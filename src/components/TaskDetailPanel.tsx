@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -42,6 +42,12 @@ import { AgentActionCards } from './AgentActionCards';
 import { DatePickerPopover } from './DatePickerPopover';
 import { polishText } from '../utils/aiPolish';
 import { PROGRESS_STEPS, normalizeProgress, progressColor } from '../utils/progress';
+import {
+  forgetPolishUndo,
+  getPolishUndoSnapshot,
+  rememberPolishUndo,
+  subscribePolishUndo,
+} from '../utils/polishUndo';
 import { ProgressBar } from './ProgressBar';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
@@ -159,11 +165,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   >(null);
   const [newTagInput, setNewTagInput] = useState('');
   const [polishing, setPolishing] = useState<'title' | 'note' | null>(null);
-  // Undo snapshots are kept per task id: switching tasks must never expose (or restore)
-  // another task's text, while switching back should still offer the undo.
-  const [polishUndo, setPolishUndo] = useState<
-    Record<string, { title?: string; note?: string }>
-  >({});
+  // Shared, task-scoped undo history: survives task switches and editor remounts,
+  // and can only ever restore the text of the task it was recorded for.
+  const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
   const taskProgress = normalizeProgress(task.progress);
   const currentUndo = polishUndo[task.id];
   const [datePickerKind, setDatePickerKind] = useState<{
@@ -266,44 +270,24 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const polished = await polishText(source, kind);
     setPolishing(null);
     if (!polished || polished === source) return;
-    setPolishUndo((prev) => {
-      const next = { ...prev, [ownerId]: { ...prev[ownerId], [kind]: source } };
-      // Keep the map small: drop the oldest entries when it grows past 20 tasks.
-      const keys = Object.keys(next);
-      if (keys.length > 20) {
-        for (const key of keys.slice(0, keys.length - 20)) delete next[key];
-      }
-      return next;
-    });
+    rememberPolishUndo(ownerId, kind, source);
     if (kind === 'title') {
       onUpdateTask({ title: polished });
     } else {
       onUpdateTask({ body: polished });
     }
   };
-  const clearPolishUndo = (kind: 'title' | 'note') => {
-    setPolishUndo((prev) => {
-      const entry = prev[task.id];
-      if (!entry) return prev;
-      const nextEntry = { ...entry };
-      delete nextEntry[kind];
-      const next = { ...prev };
-      if (nextEntry.title == null && nextEntry.note == null) delete next[task.id];
-      else next[task.id] = nextEntry;
-      return next;
-    });
-  };
   const undoTitlePolish = () => {
     const original = polishUndo[task.id]?.title;
     if (original == null) return;
     onUpdateTask({ title: original });
-    clearPolishUndo('title');
+    forgetPolishUndo(task.id, 'title');
   };
   const undoNotePolish = () => {
     const original = polishUndo[task.id]?.note;
     if (original == null) return;
     onUpdateTask({ body: original });
-    clearPolishUndo('note');
+    forgetPolishUndo(task.id, 'note');
   };
 
   useEffect(() => {
