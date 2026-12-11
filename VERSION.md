@@ -1,47 +1,31 @@
-# Todo v1.2.21 版本归档与更新日志
+# Todo v1.2.22 版本归档与更新日志
 
-- **版本标识**：`v1.2.21`（`package.json` 版本号：`1.2.21`）
-- **发布时间**：2026-12-09
-- **Git 标签**：`local-todo-app` 仓库内标签 `v1.2.21`
+- **版本标识**：`v1.2.22`（`package.json` 版本号：`1.2.22`）
+- **发布时间**：2026-12-11
+- **Git 标签**：`local-todo-app` 仓库内标签 `v1.2.22`
 
-## 本次修复
+## 归档内容
 
-v1.2.20 的「electron-as-node 垫片」已经生效（日志出现 `cli env: node.exe not found, using electron-as-node shim`），但随后报：
+1. `Microsoft-To-Do-Local-v1.2.22-win-x64.zip`：Windows 64 位绿色便携版压缩包（解压后运行 `Microsoft To Do 本地版.exe`，免安装、免证书）。
+2. `VERSION.md`：本说明。
 
-```
-stderrHead: "'\"F:\\微信文件\\...\\Microsoft To Do 本地版.exe\"' 不是内部或外部命令…"
-```
+## 本次修复：备注「恢复」按钮串任务
 
-**根因**：垫片 `node.cmd` 把应用 exe 的完整路径写死在批处理里，而 cmd.exe 按 **OEM 代码页（中文系统 = GBK/936）** 读取 `.cmd` 文件。路径中带中文（「微信文件」「本地版」）时被解码成乱码，于是命令行找不到该程序。
+**现象**：没有点过润色的任务，备注旁边也会出现「恢复」按钮；点下去会把**另一个任务的备注**写进当前任务。
 
-## v1.2.21 的修复
+**原因**：标题 / 备注的「撤销润色」快照只保存在详情面板的组件状态里。详情面板在同一个组件实例上切换任务（只换 `task` 属性），旧快照不会被清空，于是：
 
-1. `node.cmd` 保持**纯 ASCII**，不再写入任何中文或变量展开后的路径：
+1. 按钮的显示条件是「快照非空」→ 换到别的任务仍然显示；
+2. 点击后把快照里的文本写回当前任务 → 变成"把别人的备注搬过来"。
 
-   ```
-   @echo off
-   set ELECTRON_RUN_AS_NODE=1
-   if "%TODO_CLI_NODE%"=="" exit /b 9009
-   "%TODO_CLI_NODE%" %*
-   ```
+**修复**：
 
-2. exe 路径改为通过环境变量 `TODO_CLI_NODE` 传给子进程 —— 环境变量是 Unicode，不受代码页影响。
+1. 撤销快照改为**按任务 ID 保存**（`{ [taskId]: { title?, note? } }`），显示与恢复都要求 `taskId === 当前任务 ID`；
+2. 切换任务时保留各自任务的撤销记录（切回来仍能撤销），但**绝不会**把 A 的原文写进 B；
+3. 切换任务时清空与任务无关的临时状态（润色中、步骤菜单）。
 
-## 实测
+## 验证要点
 
-- 用 `chcp 936`（GBK）在中文路径下执行垫片：`node -e "console.log(process.version)"` → `v24.22.3`
-- 模拟 CLI 调用方式：`node "probe.js" a b` → `script ran: a,b`
-
-## 如果仍然失败
-
-说明该机器完全没有 Node.js 且垫片也起不来（极少见）。可让那台电脑上的 AI 直接修复环境，指令：
-
-```
-这台 Windows 上的 CodeBuddy CLI 无法启动，报错 "'node' 不是内部或外部命令"。
-请帮我：
-1. 运行 where codebuddy / codebuddy --version 并记录输出；
-2. 检查 node -v、where node；若没有 Node.js，用 winget install OpenJS.NodeJS.LTS 安装（或从 nodejs.org 装 LTS），装完重开终端；
-3. 查看 %LOCALAPPDATA%\WorkBuddyCLI\codebuddy.cmd 的内容，确认它用的是 %dp0%\node.exe 还是 PATH 里的 node；
-4. 若 CLI 目录里没有 node.exe，把 Node 安装目录加入 PATH；
-5. 最后在新开的 cmd 里跑 codebuddy --version 和 codebuddy -p "你好"，把完整输出贴出来。
-```
+- 任务 A 润色备注 → 出现「恢复」→ 切到任务 B：**不显示**「恢复」，B 的备注保持不变；
+- 切回任务 A：「恢复」仍在，点击只恢复 A 自己的原文；
+- 未润色过的任务：始终不显示「恢复」。

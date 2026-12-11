@@ -159,9 +159,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   >(null);
   const [newTagInput, setNewTagInput] = useState('');
   const [polishing, setPolishing] = useState<'title' | 'note' | null>(null);
-  const [titleBackup, setTitleBackup] = useState<string | null>(null);
+  // Undo snapshots are kept per task id: switching tasks must never expose (or restore)
+  // another task's text, while switching back should still offer the undo.
+  const [polishUndo, setPolishUndo] = useState<
+    Record<string, { title?: string; note?: string }>
+  >({});
   const taskProgress = normalizeProgress(task.progress);
-  const [noteBackup, setNoteBackup] = useState<string | null>(null);
+  const currentUndo = polishUndo[task.id];
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
     anchor: { x: number; y: number };
@@ -253,31 +257,53 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     return () => window.clearTimeout(timer);
   }, [aiEnabled, task.id, task.title, task.body, list?.displayName, allTags]);
 
-  // AI polish for the title / note, with a one-level undo.
+  // AI polish for the title / note, with a per-task one-level undo.
   const runPolish = async (kind: 'title' | 'note') => {
     const source = kind === 'title' ? task.title : task.body;
+    const ownerId = task.id;
     if (!source.trim() || polishing) return;
     setPolishing(kind);
     const polished = await polishText(source, kind);
     setPolishing(null);
     if (!polished || polished === source) return;
+    setPolishUndo((prev) => {
+      const next = { ...prev, [ownerId]: { ...prev[ownerId], [kind]: source } };
+      // Keep the map small: drop the oldest entries when it grows past 20 tasks.
+      const keys = Object.keys(next);
+      if (keys.length > 20) {
+        for (const key of keys.slice(0, keys.length - 20)) delete next[key];
+      }
+      return next;
+    });
     if (kind === 'title') {
-      setTitleBackup(source);
       onUpdateTask({ title: polished });
     } else {
-      setNoteBackup(source);
       onUpdateTask({ body: polished });
     }
   };
+  const clearPolishUndo = (kind: 'title' | 'note') => {
+    setPolishUndo((prev) => {
+      const entry = prev[task.id];
+      if (!entry) return prev;
+      const nextEntry = { ...entry };
+      delete nextEntry[kind];
+      const next = { ...prev };
+      if (nextEntry.title == null && nextEntry.note == null) delete next[task.id];
+      else next[task.id] = nextEntry;
+      return next;
+    });
+  };
   const undoTitlePolish = () => {
-    if (titleBackup === null) return;
-    onUpdateTask({ title: titleBackup });
-    setTitleBackup(null);
+    const original = polishUndo[task.id]?.title;
+    if (original == null) return;
+    onUpdateTask({ title: original });
+    clearPolishUndo('title');
   };
   const undoNotePolish = () => {
-    if (noteBackup === null) return;
-    onUpdateTask({ body: noteBackup });
-    setNoteBackup(null);
+    const original = polishUndo[task.id]?.note;
+    if (original == null) return;
+    onUpdateTask({ body: original });
+    clearPolishUndo('note');
   };
 
   useEffect(() => {
@@ -324,6 +350,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   // Collapse the AI card when switching to another task.
   useEffect(() => {
     setAiExpanded(false);
+    setPolishing(null);
+    setStepMenuId(null);
   }, [task.id]);
 
   // Keep the input row visible through the whole expand animation (and after it).
@@ -748,7 +776,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 )}
               </button>
             )}
-            {titleBackup !== null && (
+            {currentUndo?.title != null && (
               <button
                 type="button"
                 onClick={undoTitlePolish}
@@ -1518,7 +1546,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     )}
                   </button>
                 )}
-                {noteBackup !== null && (
+                {currentUndo?.note != null && (
                   <button
                     type="button"
                     onClick={undoNotePolish}
