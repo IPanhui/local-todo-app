@@ -100,39 +100,50 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   // Trackpad two-finger horizontal swipe, Microsoft To Do style: the row follows the
   // gesture, and the action only fires when the gesture ends past the threshold, so
   // sliding back cancels it.
-  const SWIPE_LIMIT = 140;
-  const SWIPE_THRESHOLD = 80;
+  // Long travel like Microsoft To Do: the row can be dragged most of the way across its
+  // width, so there is plenty of room and it can always be slid back to cancel.
+  const swipeRowRef = useRef<HTMLDivElement | null>(null);
   const swipeOffsetRef = useRef(0);
   const [swipeOffset, setSwipeOffset] = useState(0);
+  const [swipeActive, setSwipeActive] = useState(false);
   const swipeTimerRef = useRef<number | null>(null);
+
+  const maxTravel = () => {
+    const width = swipeRowRef.current?.getBoundingClientRect().width || 360;
+    return Math.max(140, Math.min(width * 0.72, 420));
+  };
+  const commitThreshold = () => Math.max(90, maxTravel() * 0.42);
 
   const finishSwipe = () => {
     const offset = swipeOffsetRef.current;
-    if (!onSwipe || Math.abs(offset) < SWIPE_THRESHOLD) {
+    setSwipeActive(false);
+    if (!onSwipe || Math.abs(offset) < commitThreshold()) {
       swipeOffsetRef.current = 0;
       setSwipeOffset(0);
       return;
     }
     const direction: 'left' | 'right' = offset < 0 ? 'left' : 'right';
-    // Snap a bit further, then fire and spring back.
-    swipeOffsetRef.current = direction === 'left' ? -SWIPE_LIMIT : SWIPE_LIMIT;
+    // Snap the rest of the way, run the action, then spring back.
+    swipeOffsetRef.current = direction === 'left' ? -maxTravel() : maxTravel();
     setSwipeOffset(swipeOffsetRef.current);
     window.setTimeout(() => {
       swipeOffsetRef.current = 0;
       setSwipeOffset(0);
       onSwipe(direction);
-    }, 130);
+    }, 150);
   };
 
   const handleWheel = (e: React.WheelEvent) => {
     if (!onSwipe) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     const delta = swipeInvert ? -e.deltaX : e.deltaX;
-    const next = Math.max(-SWIPE_LIMIT, Math.min(SWIPE_LIMIT, swipeOffsetRef.current + delta));
+    const limit = maxTravel();
+    const next = Math.max(-limit, Math.min(limit, swipeOffsetRef.current + delta));
     swipeOffsetRef.current = next;
     setSwipeOffset(next);
+    setSwipeActive(true);
     if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
-    swipeTimerRef.current = window.setTimeout(finishSwipe, 320);
+    swipeTimerRef.current = window.setTimeout(finishSwipe, 300);
   };
 
   const renderTitleWithTags = (text: string) => {
@@ -165,20 +176,31 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   };
 
   return (
-    <div className="relative overflow-hidden">
+    <div ref={swipeRowRef} className="relative overflow-hidden rounded-[4px]">
       {swipeOffset !== 0 && (
-        <div className="absolute inset-0 flex items-center justify-between px-4 select-none pointer-events-none">
-          <span
-            className={`flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md bg-[#2564cf]/12 text-[#2564cf] transition-opacity ${swipeOffset > 0 ? 'opacity-100' : 'opacity-0'} `}
+        <>
+          {/* Hint pinned to the trailing edge that gets uncovered by the row. */}
+          <div
+            className={`absolute inset-y-0 left-0 flex items-center pl-4 pr-2 select-none pointer-events-none transition-opacity ${
+              swipeOffset > 0 ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{ background: 'rgba(37,100,207,0.14)' }}
           >
-            {swipeRightLabel}
-          </span>
-          <span
-            className={`flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md bg-[#2564cf]/12 text-[#2564cf] transition-opacity ${swipeOffset < 0 ? 'opacity-100' : 'opacity-0'} `}
+            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#2564cf]">
+              {swipeRightLabel}
+            </span>
+          </div>
+          <div
+            className={`absolute inset-y-0 right-0 flex items-center pr-4 pl-2 select-none pointer-events-none transition-opacity ${
+              swipeOffset < 0 ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{ background: 'rgba(209,52,56,0.14)' }}
           >
-            {swipeLeftLabel}
-          </span>
-        </div>
+            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#d13438]">
+              {swipeLeftLabel}
+            </span>
+          </div>
+        </>
       )}
       <div
       draggable

@@ -1494,6 +1494,7 @@ export function App() {
           store.updateTask(id, patch);
         }}
         snapshotMode={db.settings.noteSnapshotMode ?? 'onClose'}
+        snapshotRetentionDays={db.settings.noteSnapshotRetentionDays ?? 30}
       />
 
       <ListEmojiModal

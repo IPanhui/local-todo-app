@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Bot,
   Check,
@@ -15,6 +14,7 @@ import {
   HardDrive,
   History,
   KeyRound,
+  Plus,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -23,6 +23,7 @@ import {
   Sparkles,
   Loader2,
   Terminal,
+  Trash2,
   Webhook,
   X,
   ZoomIn,
@@ -671,6 +672,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           style={active ? { backgroundColor: '#2564cf' } : undefined}
                         >
                           {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="text-[13px] font-medium">保留天数</div>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    {[7, 14, 30, 90].map((days) => {
+                      const active = (settings.noteSnapshotRetentionDays ?? 30) === days;
+                      return (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => onUpdateSettings({ noteSnapshotRetentionDays: days })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {days} 天
                         </button>
                       );
                     })}
@@ -2390,6 +2416,8 @@ interface NoteEditorModalProps {
   onUpdateTaskFor?: (taskId: string, patch: Partial<TodoTask>) => void;
   /** When to auto-save a note version snapshot. */
   snapshotMode?: NoteSnapshotMode;
+  /** Snapshot retention in days (Obsidian-style). */
+  snapshotRetentionDays?: number;
 }
 
 export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
@@ -2401,6 +2429,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onUpdateBody,
   onUpdateTaskFor,
   snapshotMode = 'onClose',
+  snapshotRetentionDays = 30,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -2416,20 +2445,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   // Note snapshots live on the task itself (max 5), so they survive closing the editor
   // and even restarting the app.
-  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
-  const [snapPanelPos, setSnapPanelPos] = useState<{ top: number; left: number } | null>(null);
-  const snapBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  const toggleSnapshots = () => {
-    if (snapshotsOpen) {
-      setSnapshotsOpen(false);
-      return;
-    }
-    const rect = snapBtnRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setSnapPanelPos({ top: rect.top - 8, left: Math.max(8, rect.right - 300) });
-    setSnapshotsOpen(true);
-  };
+  const [historyOpen, setHistoryOpen] = useState(false);
   const bodyRef = useRef('');
   bodyRef.current = task?.body || '';
   const taskRef = useRef(task);
@@ -2446,7 +2462,13 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     const list =
       currentTask && currentTask.id === taskId ? currentTask.bodySnapshots || [] : [];
     if (list[0]?.text === value) return;
-    const next = [{ at: new Date().toISOString(), text: value }, ...list].slice(0, 5);
+    // Obsidian-style retention: drop versions older than the configured days, keep 30 max.
+    const cutoff = Date.now() - Math.max(1, snapshotRetentionDays) * 24 * 60 * 60 * 1000;
+    const kept = list.filter((s) => {
+      const at = Date.parse(s.at);
+      return Number.isNaN(at) || at >= cutoff;
+    });
+    const next = [{ at: new Date().toISOString(), text: value }, ...kept].slice(0, 30);
     onUpdateTaskFor(taskId, { bodySnapshots: next });
   };
   const saveSnapshot = (text: string) => {
@@ -2630,96 +2652,17 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                 <span>撤销润色</span>
               </button>
             )}
-            <div className="relative">
-              <button
-                ref={snapBtnRef}
-                type="button"
-                onClick={toggleSnapshots}
-                title="备注快照（最近 5 份）"
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
-                  darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
-                }`}
-              >
-                <History className="w-3.5 h-3.5" />
-                <span>快照{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
-              </button>
-              {snapshotsOpen &&
-                snapPanelPos &&
-                createPortal(
-                  <div
-                    style={{
-                      position: 'fixed',
-                      top: snapPanelPos.top,
-                      left: snapPanelPos.left,
-                      transform: 'translateY(-100%)',
-                    }}
-                    className={`z-[80] w-[300px] max-h-[320px] overflow-y-auto rounded-lg border shadow-2xl p-1.5 ${
-                      darkMode
-                        ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-                        : 'bg-white border-[#edebe9] text-[#323130]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between px-1.5 py-1">
-                      <span className="text-[11.5px] font-semibold text-[#8a8886]">
-                        备注快照（最多 5 份）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => saveSnapshot(task.body)}
-                        className={`text-[11.5px] px-1.5 py-0.5 rounded cursor-pointer ${
-                          darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
-                        }`}
-                      >
-                        立即存一份
-                      </button>
-                    </div>
-                    {noteSnapshots.length === 0 ? (
-                      <div className="px-2 py-2 text-[12px] text-[#8a8886]">
-                        {snapshotMode === 'off'
-                          ? '快照功能已关闭（设置 → 常规 → 备注快照）。'
-                          : '还没有快照。点「立即存一份」或关闭编辑窗口即可生成。'}
-                      </div>
-                    ) : (
-                      noteSnapshots.map((snap) => (
-                        <div
-                          key={snap.at}
-                          className={`flex items-start gap-1 rounded px-1 py-1 ${
-                            darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              saveSnapshot(task.body);
-                              onUpdateBody(snap.text);
-                              setSnapshotsOpen(false);
-                            }}
-                            className="flex-1 text-left px-1 py-0.5 cursor-pointer"
-                          >
-                            <div className="text-[11.5px] text-[#8a8886]">
-                              {formatRelativeDateTime(snap.at)}
-                            </div>
-                            <div className="text-[12px] truncate">{snap.text.slice(0, 60) || '(空)'}</div>
-                          </button>
-                          <button
-                            type="button"
-                            title="删除该快照"
-                            onClick={() =>
-                              onUpdateTaskFor?.(task.id, {
-                                bodySnapshots: noteSnapshots.filter((s) => s.at !== snap.at),
-                              })
-                            }
-                            className="p-1 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>,
-                  document.body
-                )}
-            </div>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              title="备注历史（快照）"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
+                darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>历史{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
+            </button>
             <button
               type="button"
               onClick={handleCopy}
@@ -2824,6 +2767,194 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
           >
             完成
           </button>
+        </div>
+      </div>
+      {historyOpen && (
+        <NoteHistoryModal
+          task={task}
+          darkMode={darkMode}
+          retentionDays={snapshotRetentionDays}
+          snapshotMode={snapshotMode}
+          onClose={() => setHistoryOpen(false)}
+          onCreate={(text) => saveSnapshotFor(task.id, text)}
+          onDelete={(at) =>
+            onUpdateTaskFor?.(task.id, {
+              bodySnapshots: (task.bodySnapshots || []).filter((s) => s.at !== at),
+            })
+          }
+          onRestore={(text) => {
+            saveSnapshot(task.body);
+            onUpdateBody(text);
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ *
+ * Obsidian-style note history: snapshot list + preview + restore
+ * ------------------------------------------------------------------ */
+
+interface NoteHistoryModalProps {
+  task: TodoTask;
+  darkMode: boolean;
+  onClose: () => void;
+  onRestore: (text: string) => void;
+  onDelete: (at: string) => void;
+  onCreate: (text: string) => void;
+  retentionDays?: number;
+  snapshotMode?: NoteSnapshotMode;
+}
+
+export const NoteHistoryModal: React.FC<NoteHistoryModalProps> = ({
+  task,
+  darkMode,
+  onClose,
+  onRestore,
+  onDelete,
+  onCreate,
+  retentionDays = 30,
+  snapshotMode = 'onClose',
+}) => {
+  const snapshots = task.bodySnapshots || [];
+  const [selectedAt, setSelectedAt] = useState<string>(snapshots[0]?.at || '');
+  const selected = snapshots.find((s) => s.at === selectedAt) || snapshots[0];
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  const sizeLabel = (text: string) =>
+    text.length >= 1000 ? `${(text.length / 1000).toFixed(1)} 千字` : `${text.length} 字`;
+
+  const modeLabel =
+    snapshotMode === 'off'
+      ? '已关闭自动快照'
+      : snapshotMode === 'onClose'
+      ? '关闭编辑窗口时自动保存'
+      : `每 ${snapshotMode.replace('m', '')} 分钟自动保存`;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-[820px] h-[72vh] max-h-[640px] rounded-xl shadow-2xl border flex flex-col overflow-hidden ${
+          darkMode
+            ? 'bg-[#252423] border-[#3b3a39] text-[#f3f2f1]'
+            : 'bg-white border-[#edebe9] text-[#323130]'
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between px-4 py-2.5 border-b ${
+            darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <History className="w-4 h-4 text-[#2564cf] shrink-0" />
+            <span className="text-[14px] font-semibold shrink-0">备注历史</span>
+            <span className="text-[11.5px] text-[#8a8886] truncate">
+              {snapshots.length} 份 · 保留 {retentionDays} 天 · {modeLabel}
+            </span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 rounded hover:bg-black/10 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 flex min-h-0">
+          <div
+            className={`w-[190px] shrink-0 border-r overflow-y-auto ${
+              darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+            }`}
+          >
+            {snapshots.length === 0 ? (
+              <div className="p-3 text-[12px] text-[#8a8886]">
+                还没有快照。点下方「立即创建快照」，或按设置后的频率自动生成。
+              </div>
+            ) : (
+              snapshots.map((snap) => {
+                const active = selected?.at === snap.at;
+                return (
+                  <button
+                    key={snap.at}
+                    type="button"
+                    onClick={() => setSelectedAt(snap.at)}
+                    className={`w-full text-left px-3 py-2 border-b cursor-pointer ${
+                      darkMode ? 'border-[#3b3a39]' : 'border-[#f3f2f1]'
+                    } ${active ? (darkMode ? 'bg-[#3b3a39]' : 'bg-[#f3f2f1]') : ''}`}
+                  >
+                    <div className="text-[12px] font-medium">{formatRelativeDateTime(snap.at)}</div>
+                    <div className="text-[11px] text-[#8a8886]">{sizeLabel(snap.text)}</div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="flex-1 overflow-y-auto p-4">
+              {selected ? (
+                <pre className="whitespace-pre-wrap break-words text-[13px] leading-relaxed font-sans">
+                  {selected.text || '(空)'}
+                </pre>
+              ) : (
+                <div className="text-[12px] text-[#8a8886]">左侧选择一个版本查看内容。</div>
+              )}
+            </div>
+            <div
+              className={`flex items-center justify-between gap-2 px-4 py-2.5 border-t ${
+                darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onCreate(task.body)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] cursor-pointer ${
+                  darkMode ? 'hover:bg-[#3b3a39] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>立即创建快照</span>
+              </button>
+              <div className="flex items-center gap-2">
+                {selected && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(selected.at)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] text-[#d13438] hover:bg-[#d13438]/10 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>删除此版本</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRestore(selected.text);
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[12px] text-white cursor-pointer"
+                      style={{ backgroundColor: '#2564cf' }}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>恢复此版本</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -191,6 +191,8 @@ export interface AppSettings {
   swipeLeftAction?: SwipeAction;
   /** When to auto-save a note version snapshot. */
   noteSnapshotMode?: NoteSnapshotMode;
+  /** How many days note snapshots are kept (Obsidian-style retention). */
+  noteSnapshotRetentionDays?: number;
   /** Flip horizontal swipe direction when the trackpad reports inverted deltas. */
   swipeInvert?: boolean;
   swipeRightAction?: SwipeAction;

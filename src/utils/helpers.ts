@@ -477,6 +477,7 @@ export function createInitialDatabase(): TodoDatabase {
       reminderSnooze: '1h',
       swipeLeftAction: 'myDay',
       noteSnapshotMode: 'onClose',
+      noteSnapshotRetentionDays: 30,
       swipeInvert: false,
       swipeRightAction: 'delete',
       shortcuts: {},
