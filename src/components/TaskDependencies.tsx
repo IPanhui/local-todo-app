@@ -26,6 +26,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
 
   const predecessors = predecessorsOf(task)
     .map((id) => byId.get(id))
@@ -36,14 +37,31 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 
   return (
     <div
-      className={`mt-3 rounded-lg border px-3 py-2.5 ${
+      className={`mt-3 rounded-lg border px-3 py-2.5 transition-colors min-h-[44px] ${
         darkMode ? 'border-[#3b3a39] bg-[#252423]' : 'border-[#edebe9] bg-white'
-      }`}
+      } ${dropActive ? 'ring-1 ring-[#2564cf]/50 bg-[#2564cf]/8' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setDropActive(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDropActive(false);
+        const draggedId =
+          e.dataTransfer.getData('text/task-id') || e.dataTransfer.getData('text/plain');
+        if (!draggedId || draggedId === task.id) return;
+        onAddDependency(draggedId, task.id);
+      }}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8a8886]">
           <Link2 className="w-3.5 h-3.5" />
-          <span>关联任务</span>
+          <span>子任务</span>
           {blocked && (
             <span
               className={`ml-1 px-1.5 py-0.5 rounded text-[10.5px] ${
@@ -78,7 +96,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 
       {predecessors.length === 0 && successors.length === 0 ? (
         <div className="text-[11.5px] text-[#8a8886]">
-          还没有关联。加一个「前置」，它没完成时本任务会显示等待中。
+          还没有子任务。点「+ 前置」添加，或把其它任务拖到这里加为后续。
         </div>
       ) : (
         <div className="space-y-1">

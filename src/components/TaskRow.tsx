@@ -325,11 +325,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               </span>
             )}
 
-            {totalSteps > 0 && (
-              <span className={darkMode ? 'text-[#a19f9d]' : 'text-[#605e5c]'}>
-                第 {completedSteps} 步，共 {totalSteps} 步
-              </span>
-            )}
 
             {task.dueDate && (
               <span
