@@ -540,7 +540,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                     draggable
                     onDragStart={(e) => {
                       e.dataTransfer.setData(DRAG_MIME, task.id);
-                      e.dataTransfer.effectAllowed = 'copy';
+                      e.dataTransfer.effectAllowed = 'copyMove';
                     }}
                     onDoubleClick={() =>
                       setPinned((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]))
@@ -562,9 +562,10 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
             ref={containerRef}
             className="flex-1 relative overflow-hidden"
             onDragOver={(e) => {
-              if (!onCreateDependency) return;
+              // 必须无条件 preventDefault，否则浏览器不会触发 drop
               e.preventDefault();
-              e.dataTransfer.dropEffect = 'link';
+              e.dataTransfer.dropEffect = 'copy';
+              if (!onCreateDependency) return;
               const rect = containerRef.current?.getBoundingClientRect();
               if (!rect) return;
               const gx = (e.clientX - rect.left - view.x) / view.scale;

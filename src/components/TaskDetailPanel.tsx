@@ -870,7 +870,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
           {/* Steps：把任务拖进来 = 自动加为关联任务（作为本任务的后续） */}
           <div
-            className={`mt-3 space-y-1 rounded-md transition-colors ${
+            className={`mt-3 space-y-1 rounded-md transition-colors min-h-[44px] ${
               stepDropActive ? 'bg-[#2564cf]/8 ring-1 ring-[#2564cf]/40' : ''
             }`}
             onDragOver={(e) => {
@@ -879,7 +879,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               e.dataTransfer.dropEffect = 'link';
               setStepDropActive(true);
             }}
-            onDragLeave={() => setStepDropActive(false)}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              setStepDropActive(false);
+            }}
             onDrop={(e) => {
               e.preventDefault();
               setStepDropActive(false);
