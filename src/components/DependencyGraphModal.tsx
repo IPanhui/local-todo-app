@@ -55,6 +55,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const offsetsRef = useRef<Record<string, { x: number; y: number }>>({});
   // 拖动节点时悬停在哪个节点上、以及会连成什么方向
   const [dragOver, setDragOver] = useState<{ id: string; side: 'left' | 'right' } | null>(null);
+  const dragTaskIdRef = useRef<string | null>(null);
+  const dragTargetRef = useRef<{ targetId: string | null; side: 'left' | 'right' } | null>(null);
   const nodeDragRef = useRef<{
     id: string;
     startX: number;
@@ -360,20 +362,18 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDropHint(null);
-    const draggedId = e.dataTransfer.getData(DRAG_MIME);
+    const draggedId =
+      dragTaskIdRef.current || e.dataTransfer.getData(DRAG_MIME) || e.dataTransfer.getData('text/plain');
+    const target = dragTargetRef.current;
+    dragTaskIdRef.current = null;
+    dragTargetRef.current = null;
     if (!draggedId) return;
     // 先加入画布
     setPinned((prev) => (prev.includes(draggedId) ? prev : [...prev, draggedId]));
-    // 若落在某个节点上，按左右半边自动连线
-    if (!onCreateDependency) return;
-    const point = toGraphPoint(e.clientX, e.clientY);
-    if (!point) return;
-    const targetId = hitTestNode(point.gx, point.gy, draggedId);
-    if (!targetId) return;
-    const tp = nodePos(targetId);
-    if (!tp) return;
-    if (point.gx < tp.x + NODE_W / 2) onCreateDependency(draggedId, targetId);
-    else onCreateDependency(targetId, draggedId);
+    if (!onCreateDependency || !target?.targetId || target.targetId === draggedId) return;
+    // 按拖动时显示的方向建立依赖：左=前置，右=后续
+    if (target.side === 'left') onCreateDependency(draggedId, target.targetId);
+    else onCreateDependency(target.targetId, draggedId);
   };
 
   const candidates = useMemo(() => {
@@ -539,7 +539,10 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                     key={task.id}
                     draggable
                     onDragStart={(e) => {
+                      dragTaskIdRef.current = task.id;
+                      dragTargetRef.current = null;
                       e.dataTransfer.setData(DRAG_MIME, task.id);
+                      e.dataTransfer.setData('text/plain', task.id);
                       e.dataTransfer.effectAllowed = 'copyMove';
                     }}
                     onDoubleClick={() =>
@@ -580,6 +583,12 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 }
               }
               if (!targetId && focusId) targetId = focusId;
+              dragTargetRef.current = targetId
+                ? {
+                    targetId,
+                    side: gx < (positions.get(targetId)?.x ?? 0) + NODE_W / 2 ? 'left' : 'right',
+                  }
+                : null;
               if (!targetId) {
                 setDropHint(null);
                 return;
