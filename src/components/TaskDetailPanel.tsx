@@ -870,6 +870,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
         </div>
 
+        {allTasks && onAddDependency && onRemoveDependency && onSelectTask && onOpenGraph && (
+          <div className="px-4">
+            <TaskDependencies
+              task={task}
+              allTasks={allTasks}
+              darkMode={darkMode}
+              onAddDependency={onAddDependency}
+              onRemoveDependency={onRemoveDependency}
+              onSelectTask={onSelectTask}
+              onOpenGraph={onOpenGraph}
+            />
+          </div>
+        )}
+
         {/* Add to My Day */}
         <div className={cardCls}>
           <button type="button" onClick={onToggleMyDay} className={rowBtnCls}>
@@ -1817,20 +1831,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           </div>
         )}
       </div>
-
-      {allTasks && onAddDependency && onRemoveDependency && onSelectTask && onOpenGraph && (
-        <div className="px-4">
-          <TaskDependencies
-            task={task}
-            allTasks={allTasks}
-            darkMode={darkMode}
-            onAddDependency={onAddDependency}
-            onRemoveDependency={onRemoveDependency}
-            onSelectTask={onSelectTask}
-            onOpenGraph={onOpenGraph}
-          />
-        </div>
-      )}
 
       {/* Footer */}
       <div
