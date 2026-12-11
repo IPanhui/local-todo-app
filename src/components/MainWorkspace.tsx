@@ -1152,50 +1152,24 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
         );
       }
-      // 计划内：把有依赖的任务从各自的日期分组里抽出来，单独折叠成「关联任务」组
-      const plannedAll = plannedSections.flatMap((sec) => sec.items);
-      const plannedGroups = buildDependencyGroups(plannedAll);
-      const groupedIds = new Set(plannedGroups.flat().map((t) => t.id));
-
+      // 计划内：不显示任何「关联任务」分组。前置未完成的任务直接隐藏，
+      // 完成一件后它解锁的下一件会自然出现在原来的日期分组里。
       plannedSections.forEach((sec) => {
         const isCollapsed = Boolean(collapsedSections[sec.key]);
-        const rest = sec.items.filter((t) => !groupedIds.has(t.id));
-        if (rest.length === 0) return;
+        const ready = sec.items.filter((t) => !isBlocked(t, depById));
+        if (ready.length === 0) return;
         pushCustom(
           sec.key,
           renderSectionHeader(
             sec.title,
-            rest.length,
+            ready.length,
             isCollapsed,
             () => toggleSection(sec.key),
             sec.isOverdue
           )
         );
-        if (!isCollapsed) rest.forEach(pushTask);
+        if (!isCollapsed) ready.forEach(pushTask);
       });
-
-      for (const group of plannedGroups) {
-        const groupKey = 'dep:planned:' + group.map((t) => t.id).join(',');
-        const open = Boolean(collapsedSections['open:' + groupKey]);
-        const doneCount = group.filter((t) => t.status === 'completed').length;
-        pushCustom(
-          groupKey + '-header',
-          renderSectionHeader(
-            <>
-              <Link2 className="w-3.5 h-3.5 inline-block mr-1" />
-              关联任务 · 已完成 {doneCount}/{group.length}
-            </>,
-            group.length,
-            !open,
-            () => toggleSection('open:' + groupKey),
-            false
-          )
-        );
-        const visible = open
-          ? group
-          : group.filter((t) => t.status !== 'completed' && !isBlocked(t, depById));
-        visible.forEach(pushTask);
-      }
       return rows;
     }
 

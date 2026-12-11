@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Link2, Maximize2, Minus, Plus, Search, X } from 'lucide-react';
 import { TodoTask } from '../types/todo';
-import { buildDependencyGraph, predecessorsOf, successorsOf } from '../utils/dependencies';
+import { buildDependencyGraph, indexTasks, predecessorsOf, successorsOf } from '../utils/dependencies';
 
 interface DependencyGraphModalProps {
   open: boolean;
@@ -73,7 +73,34 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         for (const p of predecessorsOf(t)) involved.add(p);
       }
     }
-    if (focusTaskId) involved.add(focusTaskId);
+    if (focusTaskId) {
+      // 从详情打开时：只画当前任务所在的那条链（所有前置 + 所有后续）
+      const byId = indexTasks(tasks);
+      const seen = new Set<string>([focusTaskId]);
+      const walk = (id: string, dir: 'up' | 'down') => {
+        const task = byId.get(id);
+        if (!task) return;
+        const next =
+          dir === 'up'
+            ? predecessorsOf(task)
+            : tasks.filter((t) => predecessorsOf(t).includes(id)).map((t) => t.id);
+        for (const nid of next) {
+          if (seen.has(nid)) continue;
+          seen.add(nid);
+          walk(nid, dir);
+        }
+      };
+      walk(focusTaskId, 'up');
+      walk(focusTaskId, 'down');
+      for (const id of seen) involved.add(id);
+    } else {
+      for (const t of tasks) {
+        if (predecessorsOf(t).length > 0) {
+          involved.add(t.id);
+          for (const p of predecessorsOf(t)) involved.add(p);
+        }
+      }
+    }
     return tasks.filter((t) => involved.has(t.id));
   }, [tasks, focusTaskId]);
 
