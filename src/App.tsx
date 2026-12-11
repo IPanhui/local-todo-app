@@ -783,12 +783,38 @@ export function App() {
     [guardComplete, store]
   );
 
+  /** AI 拆解出的任务：批量建任务并写入前后依赖，然后打开关系图。 */
+  const handleApplyTaskPlan = useCallback(
+    (items: { title: string; note: string; deps: number[] }[]) => {
+      const listId = db.lists.find((l) => !l.isDefault)?.id ?? db.lists[0]?.id;
+      if (!listId) return;
+      const created: string[] = [];
+      items.forEach((item) => {
+        const task = store.addTask({ title: item.title, listId });
+        if (!task) return;
+        created.push(task.id);
+        if (item.note) store.updateTask(task.id, { body: item.note });
+      });
+      items.forEach((item, idx) => {
+        const taskId = created[idx];
+        if (!taskId) return;
+        const deps = (item.deps || []).map((i) => created[i]).filter(Boolean);
+        if (deps.length > 0) store.updateTask(taskId, { dependsOn: deps });
+      });
+      showAppToast("AI \u5df2\u62c6\u89e3\u4e3a " + created.length + " \u4e2a\u4efb\u52a1\uff0c\u5e76\u5efa\u7acb\u5148\u540e\u4f9d\u8d56");
+      if (created[0]) {
+        setSelectedTaskId(created[0]);
+        setGraphOpen(true);
+      }
+    },
+    [db.lists, store]
+  );
+
   const handleAddDependency = useCallback(
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
       const target = byId.get(taskId);
-      if (!target) return;
-      const current = target.dependsOn || [];
+      if (!target) return;      const current = target.dependsOn || [];
       if (current.includes(predecessorId)) return;
       if (wouldCreateCycle(taskId, predecessorId, byId)) {
         showAppToast('无法添加：这两个任务会形成循环依赖');
@@ -1082,6 +1108,7 @@ export function App() {
             sending={agent.sending}
             progressStage={agent.progressStage}
             error={agent.error}
+            onApplyTaskPlan={handleApplyTaskPlan}
             onSendMessage={agent.sendMessage}
             onStopSending={agent.stopSending}
             onConfirmActions={agent.confirmActions}

@@ -17,6 +17,7 @@ import {
   Infinity as InfinityIcon,
   Lightbulb,
   List as ListIcon,
+  Link2,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -1046,6 +1047,32 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     const pushCustom = (key: string, node: React.ReactNode) =>
       rows.push({ kind: 'custom', key, node });
 
+    /** 普通任务照常显示；有依赖关系的任务收进可折叠的「关联任务」子分组。 */
+    const pushGrouped = (groupKey: string, items: TodoTask[]) => {
+      const isLinked = (t: TodoTask) =>
+        (t.dependsOn || []).length > 0 ||
+        tasks.some((other) => (other.dependsOn || []).includes(t.id));
+      const plain = items.filter((t) => !isLinked(t));
+      const linked = items.filter(isLinked);
+      plain.forEach(pushTask);
+      if (linked.length === 0) return;
+      const key = 'rel:' + groupKey;
+      const collapsed = Boolean(collapsedSections[key]);
+      pushCustom(
+        key + '-header',
+        renderSectionHeader(
+          <>
+            <Link2 className="w-3.5 h-3.5 inline-block mr-1" />
+            关联任务
+          </>,
+          linked.length,
+          collapsed,
+          () => toggleSection(key)
+        )
+      );
+      if (!collapsed) linked.forEach(pushTask);
+    };
+
     if (activeView.type === 'trash') {
       if (sortedTrash.length === 0) {
         pushCustom(
@@ -1087,7 +1114,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             () => toggleSection(secKey)
           )
         );
-        if (!isCollapsed) sec.items.forEach(pushTask);
+        if (!isCollapsed) pushGrouped(secKey, sec.items);
       });
       if (activePrefs.showCompleted && completed.length > 0) {
         pushCustom('completed-header', <div className="pt-2">{renderCompletedHeader()}</div>);
@@ -1119,7 +1146,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             sec.isOverdue
           )
         );
-        if (!isCollapsed) sec.items.forEach(pushTask);
+        if (!isCollapsed) pushGrouped(sec.key, sec.items);
       });
       return rows;
     }

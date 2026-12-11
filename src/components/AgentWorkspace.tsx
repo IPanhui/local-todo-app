@@ -1,3 +1,4 @@
+import { decomposeTasks } from '../utils/aiPolish';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
@@ -57,6 +58,7 @@ interface AgentWorkspaceProps {
   sending: boolean;
   progressStage: string;
   error: string | null;
+  onApplyTaskPlan?: (items: { title: string; note: string; deps: number[] }[]) => void;
   onSendMessage: (opts: {
     message: string;
     conversationId?: string | null;
@@ -125,6 +127,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   progressStage,
   error,
   onSendMessage,
+  onApplyTaskPlan,
   onStopSending,
   onConfirmActions,
   onOpenAgentSettings,
@@ -133,6 +136,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
   onPreviewAttachment,
 }) => {
   const [input, setInput] = useState('');
+  const [decomposeError, setDecomposeError] = useState<string | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<TaskAttachment[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -411,6 +415,25 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
     if (pastedFiles.length > 0) {
       e.preventDefault();
       handleFileUpload(pastedFiles);
+    }
+  };
+
+  const [decomposing, setDecomposing] = useState(false);
+  const handleDecompose = async () => {
+    const text = input.trim();
+    if (!text || decomposing) return;
+    setDecomposing(true);
+    try {
+      const result = await decomposeTasks(text);
+      if (!result.available || result.tasks.length === 0) {
+        setDecomposeError(result.error || 'AI 暂时不可用，请先在设置里启用 AI');
+        return;
+      }
+      setDecomposeError(null);
+      onApplyTaskPlan?.(result.tasks);
+      setInput('');
+    } finally {
+      setDecomposing(false);
     }
   };
 
@@ -1383,6 +1406,18 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                         <Square className="w-3.5 h-3.5 fill-current" />
                       </button>
                     ) : (
+                      <>
+                      {onApplyTaskPlan && (
+                        <button
+                          type="button"
+                          onClick={handleDecompose}
+                          disabled={!input.trim() || decomposing}
+                          title="AI 拆解为有先后关系的任务"
+                          className="h-8 px-2.5 rounded-full text-[12px] flex items-center gap-1 border border-[#2564cf]/40 text-[#2564cf] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                        >
+                          {decomposing ? '拆解中…' : '拆解'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleSend()}
@@ -1393,6 +1428,7 @@ export const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
                       >
                         <ArrowUp className="w-4 h-4" />
                       </button>
+                      </>
                     )}
                   </div>
                 </div>

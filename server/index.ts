@@ -35,6 +35,7 @@ import {
   handleAgentChatTurn,
   suggestTagsWithAi,
   polishTextWithAi,
+  decomposeTasksWithAi,
   startTagSuggestionPrefetcher,
   loadAgentHistory,
   saveAgentHistory,
@@ -1627,6 +1628,15 @@ app.post('/api/agent/polish', async (req, res) => {
     res.json(result);
   } catch (err) {
     res.json({ available: false, text: '', error: (err as Error).message });
+  }
+});
+
+app.post('/api/agent/decompose', async (req, res) => {
+  try {
+    const result = await decomposeTasksWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, tasks: [], error: (err as Error).message });
   }
 });
 

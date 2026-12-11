@@ -2592,6 +2592,53 @@ export async function polishTextWithAi(
   }
 }
 
+
+export async function decomposeTasksWithAi(
+  ctx: AgentServerContext,
+  payload: { text?: string }
+): Promise<{
+  available: boolean;
+  tasks: { title: string; note: string; deps: number[] }[];
+  error?: string;
+}> {
+  try {
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, tasks: [] };
+    const text = (payload.text || '').trim();
+    if (!text) return { available: false, tasks: [] };
+    const prompt = [
+      '你是任务拆解助手。把用户的一段目标拆成 3~8 个可执行的待办事项，并给出先后依赖。',
+      '只输出 JSON，不要解释、不要 Markdown 代码块。格式：',
+      '{"tasks":[{"title":"短标题，<=40字","note":"可选备注","deps":[0]}]}',
+      'deps 表示"本任务要等哪些任务完成"，数组元素是其它任务在本数组中的下标；没有依赖就用 []。',
+      '不要出现循环依赖。任务之间尽量形成清晰的先后顺序。',
+      '----',
+      text.slice(0, 2000),
+    ].join('\n');
+    const result = await runOneShotPrompt(ctx, prompt, settings, POLISH_TIMEOUT_MS);
+    if (!result.available) return { available: false, tasks: [], error: 'AI 不可用' };
+    const cleaned = result.text.trim().replace(/^```[a-zA-Z]*\s*/i, '').replace(/```$/g, '').trim();
+    const jsonStart = cleaned.indexOf('{');
+    const jsonEnd = cleaned.lastIndexOf('}');
+    if (jsonStart < 0 || jsonEnd <= jsonStart) return { available: false, tasks: [], error: 'AI 输出无法解析' };
+    const parsed = JSON.parse(cleaned.slice(jsonStart, jsonEnd + 1)) as {
+      tasks?: { title?: string; note?: string; deps?: number[] }[];
+    };
+    const tasks = (parsed.tasks || [])
+      .filter((t) => typeof t?.title === 'string' && t.title.trim())
+      .slice(0, 12)
+      .map((t) => ({
+        title: String(t.title).trim().slice(0, 120),
+        note: typeof t.note === 'string' ? t.note : '',
+        deps: Array.isArray(t.deps) ? t.deps.filter((d) => Number.isInteger(d) && d >= 0) : [],
+      }));
+    return { available: tasks.length > 0, tasks };
+  } catch (err) {
+    return { available: false, tasks: [], error: (err as Error).message };
+  }
+}
+
 // --- Main Chat Orchestrator ---
 export async function handleAgentChatTurn(
   ctx: AgentServerContext,

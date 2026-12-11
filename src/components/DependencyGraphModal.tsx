@@ -43,6 +43,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [dropHint, setDropHint] = useState<string | null>(null);
   // 拖动节点后的位置偏移（相对于自动分层布局）
   const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  // 拖动节点时悬停在哪个节点上、以及会连成什么方向
+  const [dragOver, setDragOver] = useState<{ id: string; side: 'left' | 'right' } | null>(null);
   const nodeDragRef = useRef<{
     id: string;
     startX: number;
@@ -177,9 +179,34 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     return off ? { x: base.x + off.x, y: base.y + off.y } : base;
   };
 
-  /** 拖动节点：松手时若落在别的节点上，按左/右半边自动连线。 */
+  /** 把屏幕坐标换算成画布坐标（要考虑当前缩放与平移）。 */
+  const toGraphPoint = (clientX: number, clientY: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      gx: (clientX - rect.left - view.x) / view.scale,
+      gy: (clientY - rect.top - view.y) / view.scale,
+    };
+  };
+
+  /** 找到画布坐标下命中的节点。 */
+  const hitTestNode = (gx: number, gy: number, excludeId?: string) => {
+    for (const id of positions.keys()) {
+      if (id === excludeId) continue;
+      const pos = nodePos(id);
+      if (!pos) continue;
+      if (gx >= pos.x && gx <= pos.x + NODE_W && gy >= pos.y && gy <= pos.y + NODE_H) return id;
+    }
+    return null;
+  };
+
+  /**
+   * 拖动节点（参照 React Flow 的做法：拖拽增量除以缩放、3px 阈值区分点击、拖动时锁住选中）。
+   * 松手时若落在别的节点上：左半边=设为前置，右半边=设为后续。
+   */
   const onNodePointerDown = (e: React.PointerEvent, id: string) => {
     e.stopPropagation();
+    e.preventDefault();
     const base = offsets[id] || { x: 0, y: 0 };
     nodeDragRef.current = {
       id,
@@ -189,6 +216,9 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
       baseY: base.y,
       moved: false,
     };
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
     const onMove = (ev: PointerEvent) => {
       const drag = nodeDragRef.current;
       if (!drag) return;
@@ -196,39 +226,46 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
       const dy = (ev.clientY - drag.startY) / view.scale;
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
       setOffsets((prev) => ({ ...prev, [drag.id]: { x: drag.baseX + dx, y: drag.baseY + dy } }));
+
+      // 悬停高亮：拖动时实时提示会连成前置还是后续
+      const point = toGraphPoint(ev.clientX, ev.clientY);
+      if (!point) return;
+      const hit = hitTestNode(point.gx, point.gy, drag.id);
+      if (!hit) {
+        setDragOver(null);
+        return;
+      }
+      const pos = nodePos(hit);
+      if (!pos) {
+        setDragOver(null);
+        return;
+      }
+      setDragOver({ id: hit, side: point.gx < pos.x + NODE_W / 2 ? 'left' : 'right' });
     };
+
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      document.body.style.userSelect = previousSelect;
       const drag = nodeDragRef.current;
       nodeDragRef.current = null;
+      setDragOver(null);
       if (!drag) return;
       if (!drag.moved) {
         handleNodeClick(drag.id);
         return;
       }
       if (!onCreateDependency) return;
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const gx = (ev.clientX - rect.left - view.x) / view.scale;
-      const gy = (ev.clientY - rect.top - view.y) / view.scale;
-      let targetId: string | null = null;
-      for (const id2 of positions.keys()) {
-        if (id2 === drag.id) continue;
-        const pos = nodePos(id2);
-        if (!pos) continue;
-        if (gx >= pos.x && gx <= pos.x + NODE_W && gy >= pos.y && gy <= pos.y + NODE_H) {
-          targetId = id2;
-          break;
-        }
-      }
+      const point = toGraphPoint(ev.clientX, ev.clientY);
+      if (!point) return;
+      const targetId = hitTestNode(point.gx, point.gy, drag.id);
       if (!targetId) return;
       const tp = nodePos(targetId);
       if (!tp) return;
-      // 落在左边=被拖的成为前置，落在右边=被拖的成为后续
-      if (gx < tp.x + NODE_W / 2) onCreateDependency(drag.id, targetId);
+      if (point.gx < tp.x + NODE_W / 2) onCreateDependency(drag.id, targetId);
       else onCreateDependency(targetId, drag.id);
     };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
@@ -528,9 +565,24 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                               ? '#e8f5e9'
                               : '#ffffff'
                           }
-                          stroke={focused || picked ? '#2564cf' : darkMode ? '#4a4a49' : '#e1dfdd'}
-                          strokeWidth={focused || picked ? 2 : 1}
+                          stroke={
+                            dragOver?.id === task.id || focused || picked
+                              ? '#2564cf'
+                              : darkMode
+                              ? '#4a4a49'
+                              : '#e1dfdd'
+                          }
+                          strokeWidth={dragOver?.id === task.id ? 3 : focused || picked ? 2 : 1}
+                          strokeDasharray={dragOver?.id === task.id ? '6 3' : undefined}
                         />
+                        {dragOver?.id === task.id && (
+                          <g transform={`translate(${NODE_W / 2}, -9)`}>
+                            <rect x={-34} y={-10} width={68} height={17} rx={8.5} fill="#2564cf" />
+                            <text textAnchor="middle" y={2} fontSize="10.5" fill="#ffffff">
+                              {dragOver.side === 'left' ? '设为前置' : '设为后续'}
+                            </text>
+                          </g>
+                        )}
                         <foreignObject x={8} y={6} width={NODE_W - 26} height={NODE_H - 12}>
                           <div
                             className={`text-[11.5px] leading-[1.3] ${

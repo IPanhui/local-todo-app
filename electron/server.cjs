@@ -2819,6 +2819,39 @@ async function polishTextWithAi(ctx, payload) {
     return { available: false, text: "" };
   }
 }
+async function decomposeTasksWithAi(ctx, payload) {
+  try {
+    const db = ctx.readCurrentDb();
+    const settings = db.settings;
+    if (settings.aiEnabled === false) return { available: false, tasks: [] };
+    const text = (payload.text || "").trim();
+    if (!text) return { available: false, tasks: [] };
+    const prompt = [
+      "\u4F60\u662F\u4EFB\u52A1\u62C6\u89E3\u52A9\u624B\u3002\u628A\u7528\u6237\u7684\u4E00\u6BB5\u76EE\u6807\u62C6\u6210 3~8 \u4E2A\u53EF\u6267\u884C\u7684\u5F85\u529E\u4E8B\u9879\uFF0C\u5E76\u7ED9\u51FA\u5148\u540E\u4F9D\u8D56\u3002",
+      "\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3001\u4E0D\u8981 Markdown \u4EE3\u7801\u5757\u3002\u683C\u5F0F\uFF1A",
+      '{"tasks":[{"title":"\u77ED\u6807\u9898\uFF0C<=40\u5B57","note":"\u53EF\u9009\u5907\u6CE8","deps":[0]}]}',
+      'deps \u8868\u793A"\u672C\u4EFB\u52A1\u8981\u7B49\u54EA\u4E9B\u4EFB\u52A1\u5B8C\u6210"\uFF0C\u6570\u7EC4\u5143\u7D20\u662F\u5176\u5B83\u4EFB\u52A1\u5728\u672C\u6570\u7EC4\u4E2D\u7684\u4E0B\u6807\uFF1B\u6CA1\u6709\u4F9D\u8D56\u5C31\u7528 []\u3002',
+      "\u4E0D\u8981\u51FA\u73B0\u5FAA\u73AF\u4F9D\u8D56\u3002\u4EFB\u52A1\u4E4B\u95F4\u5C3D\u91CF\u5F62\u6210\u6E05\u6670\u7684\u5148\u540E\u987A\u5E8F\u3002",
+      "----",
+      text.slice(0, 2e3)
+    ].join("\n");
+    const result = await runOneShotPrompt(ctx, prompt, settings, POLISH_TIMEOUT_MS);
+    if (!result.available) return { available: false, tasks: [], error: "AI \u4E0D\u53EF\u7528" };
+    const cleaned = result.text.trim().replace(/^```[a-zA-Z]*\s*/i, "").replace(/```$/g, "").trim();
+    const jsonStart = cleaned.indexOf("{");
+    const jsonEnd = cleaned.lastIndexOf("}");
+    if (jsonStart < 0 || jsonEnd <= jsonStart) return { available: false, tasks: [], error: "AI \u8F93\u51FA\u65E0\u6CD5\u89E3\u6790" };
+    const parsed = JSON.parse(cleaned.slice(jsonStart, jsonEnd + 1));
+    const tasks = (parsed.tasks || []).filter((t) => typeof t?.title === "string" && t.title.trim()).slice(0, 12).map((t) => ({
+      title: String(t.title).trim().slice(0, 120),
+      note: typeof t.note === "string" ? t.note : "",
+      deps: Array.isArray(t.deps) ? t.deps.filter((d) => Number.isInteger(d) && d >= 0) : []
+    }));
+    return { available: tasks.length > 0, tasks };
+  } catch (err) {
+    return { available: false, tasks: [], error: err.message };
+  }
+}
 async function handleAgentChatTurn(ctx, payload, onProgress) {
   const userAttachments = Array.isArray(payload.attachments) ? payload.attachments.filter((a) => a && a.name && a.storedName) : [];
   const rawUserText = (payload.message || "").trim();
@@ -4398,6 +4431,14 @@ app.post("/api/agent/polish", async (req, res) => {
     res.json(result);
   } catch (err) {
     res.json({ available: false, text: "", error: err.message });
+  }
+});
+app.post("/api/agent/decompose", async (req, res) => {
+  try {
+    const result = await decomposeTasksWithAi(agentContext, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.json({ available: false, tasks: [], error: err.message });
   }
 });
 app.post("/api/agent/suggest-tags", async (req, res) => {

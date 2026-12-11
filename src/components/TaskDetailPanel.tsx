@@ -17,6 +17,8 @@ import {
   FolderOpen,
   Paperclip,
   PanelRightClose,
+  Link2,
+  Share2,
   Plus,
   Repeat,
   RotateCcw,
@@ -53,6 +55,7 @@ import { ProgressBar } from './ProgressBar';
 import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import { useFieldUndo } from '../hooks/useFieldUndo';
 import { RichNoteTextarea } from './RichNoteTextarea';
+import { blockReason, indexTasks } from '../utils/dependencies';
 import { TaskDependencies } from './TaskDependencies';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
@@ -189,6 +192,21 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
   const taskProgress = normalizeProgress(task.progress);
   const currentUndo = polishUndo[task.id];
+  const [relatedOpen, setRelatedOpen] = useState(true);
+  const relatedTasks = (allTasks || []).length
+    ? [...(task.dependsOn || [])
+        .map((id) => (allTasks || []).find((t) => t.id === id))
+        .filter(Boolean)
+        .map((t) => ({ ...(t as TodoTask), __successor: false }))]
+        .concat(
+          (allTasks || [])
+            .filter((t) => (t.dependsOn || []).includes(task.id))
+            .map((t) => ({ ...t, __successor: true }))
+        )
+    : [];
+  const blockedLabel = (allTasks || []).length
+    ? blockReason(task, indexTasks(allTasks || []))
+    : '';
   const titleUndo = useFieldUndo(task.title, (next) => onUpdateTask({ title: next }));
   // 子任务标题的多步撤回：每个 step 各自一条历史（Ctrl+Z / Ctrl+Shift+Z）。
   const stepUndoRef = useRef<Map<string, { stack: string[]; redo: string[]; last: number }>>(new Map());
@@ -810,6 +828,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               />
             </button>
 
+            {onOpenGraph && (
+              <button
+                type="button"
+                onClick={onOpenGraph}
+                title={`关系图（${(task.dependsOn || []).length} 个前置）`}
+                aria-label="关系图"
+                className="mt-0.5 p-1 rounded text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+              >
+                <Share2 className="w-[17px] h-[17px]" />
+              </button>
+            )}
+
             {aiEnabled && (
               <button
                 type="button"
@@ -948,6 +978,51 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 )}
               </div>
             ))}
+
+            {relatedTasks.length > 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRelatedOpen((v) => !v)}
+                  className={`w-full flex items-center gap-1.5 px-1 py-1 text-[11.5px] text-[#8a8886] cursor-pointer ${
+                    darkMode ? 'hover:text-[#f3f2f1]' : 'hover:text-[#323130]'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>关联任务（{relatedTasks.length}）</span>
+                  {blockedLabel && <span className="text-amber-600 dark:text-amber-400">{blockedLabel}</span>}
+                  <span className="ml-auto">{relatedOpen ? '收起' : '展开'}</span>
+                </button>
+                {relatedOpen && (
+                  <div className="space-y-0.5 pl-1">
+                    {relatedTasks.map((rel) => (
+                      <div key={rel.id} className="flex items-center gap-2 py-0.5">
+                        <span
+                          className={`w-3 h-3 rounded-sm border shrink-0 flex items-center justify-center ${
+                            rel.status === 'completed' ? 'bg-[#107c10] border-[#107c10]' : 'border-[#a19f9d]'
+                          }`}
+                        >
+                          {rel.status === 'completed' && <Check className="w-2 h-2 text-white" />}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => (rel.__successor ? undefined : onSelectTask?.(rel.id))}
+                          className={`flex-1 min-w-0 text-left text-[12.5px] truncate cursor-pointer ${
+                            rel.status === 'completed' ? 'line-through text-[#8a8886]' : ''
+                          }`}
+                          title={rel.__successor ? '后续任务' : '点击跳转并定位到该任务'}
+                        >
+                          {rel.title || '(无标题)'}
+                        </button>
+                        <span className="text-[10.5px] text-[#8a8886] shrink-0">
+                          {rel.__successor ? '后续' : '前置'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Add Step Input */}
             <form onSubmit={handleStepSubmit} className="flex items-center gap-2.5 pt-1 px-1">
