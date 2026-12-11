@@ -8,6 +8,8 @@ interface DependencyGraphModalProps {
   darkMode: boolean;
   /** All tasks available in the current page (used for layout + the drag list). */
   tasks: TodoTask[];
+  /** 当前列表 id：画布只显示这个列表里的依赖。 */
+  listId?: string | null;
   /** Task to centre on when opened from a task detail panel. */
   focusTaskId?: string | null;
   title?: string;
@@ -30,6 +32,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   open,
   darkMode,
   tasks,
+  listId,
   focusTaskId,
   title,
   onClose,
@@ -58,16 +61,20 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   } | null>(null);
   const dragRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const scopedTasks = useMemo(
+    () => (listId ? tasks.filter((t) => t.listId === listId) : tasks),
+    [tasks, listId]
+  );
   const byId = useMemo(() => {
     const map = new Map<string, TodoTask>();
-    for (const t of tasks) map.set(t.id, t);
+    for (const t of scopedTasks) map.set(t.id, t);
     return map;
   }, [tasks]);
 
   /** Nodes shown on the canvas: tasks that take part in a dependency + the focused one. */
   const graphTasks = useMemo(() => {
     const involved = new Set<string>();
-    for (const t of tasks) {
+    for (const t of scopedTasks) {
       if (predecessorsOf(t).length > 0) {
         involved.add(t.id);
         for (const p of predecessorsOf(t)) involved.add(p);
@@ -101,7 +108,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         }
       }
     }
-    return tasks.filter((t) => involved.has(t.id));
+    return scopedTasks.filter((t) => involved.has(t.id));
   }, [tasks, focusTaskId]);
 
   const { positions, edges, width, height } = useMemo(() => {
@@ -288,15 +295,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         return;
       }
       // 方向完全由「连线」时的点击顺序决定，这里不再按位置自动反转。
-      if (!onCreateDependency) return;
-      const point = toGraphPoint(ev.clientX, ev.clientY);
-      if (!point) return;
-      const targetId = hitTestNode(point.gx, point.gy, drag.id);
-      if (!targetId) return;
-      const tp = nodePos(targetId);
-      if (!tp) return;
-      if (point.gx < tp.x + NODE_W / 2) onCreateDependency(drag.id, targetId);
-      else onCreateDependency(targetId, drag.id);
+      // 拖拽只负责移动节点，连线必须在「连线」模式里点选。
     };
 
     window.addEventListener('pointermove', onMove);

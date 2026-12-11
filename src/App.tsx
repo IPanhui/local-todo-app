@@ -814,8 +814,19 @@ export function App() {
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
       const target = byId.get(taskId);
-      if (!target) return;      const current = target.dependsOn || [];
+      if (!target) return;
+      const current = target.dependsOn || [];
       if (current.includes(predecessorId)) return;
+      // 反转：如果两个任务已有反向依赖，先删掉旧的，再建立新方向
+      const predTask = byId.get(predecessorId);
+      if (predTask && (predTask.dependsOn || []).includes(taskId)) {
+        store.updateTask(predecessorId, {
+          dependsOn: (predTask.dependsOn || []).filter((id) => id !== taskId),
+        });
+        store.updateTask(taskId, { dependsOn: [...current, predecessorId] });
+        showAppToast('已反转这两个任务的先后顺序');
+        return;
+      }
       if (wouldCreateCycle(taskId, predecessorId, byId)) {
         showAppToast('无法添加：这两个任务会形成循环依赖');
         return;
@@ -1764,6 +1775,7 @@ export function App() {
         open={graphOpen}
         darkMode={darkMode}
         tasks={db.tasks}
+        listId={activeView.type === 'list' ? activeView.id : null}
         focusTaskId={activeDetailTask?.id ?? selectedTaskId ?? null}
         onClose={() => setGraphOpen(false)}
         onSelectTask={(id) => {

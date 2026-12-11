@@ -1152,23 +1152,54 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
         );
       }
-      // 计划内：不显示任何「关联任务」分组。前置未完成的任务直接隐藏，
-      // 完成一件后它解锁的下一件会自然出现在原来的日期分组里。
+      // 计划内：关联任务像子任务一样缩进折叠在第一件下面（没有组头，不隐藏后置）
+      const plannedAll = tasks.filter((t) => t.status !== 'completed' && t.dueDate);
+      const chains = buildDependencyGroups(plannedAll);
+      const chainOf = new Map<string, TodoTask[]>();
+      for (const chain of chains) for (const t of chain) chainOf.set(t.id, chain);
+      const renderedChain = new Set<string>();
+
       plannedSections.forEach((sec) => {
         const isCollapsed = Boolean(collapsedSections[sec.key]);
-        const ready = sec.items.filter((t) => !isBlocked(t, depById));
-        if (ready.length === 0) return;
         pushCustom(
           sec.key,
-          renderSectionHeader(
-            sec.title,
-            ready.length,
-            isCollapsed,
-            () => toggleSection(sec.key),
-            sec.isOverdue
-          )
+          renderSectionHeader(sec.title, sec.items.length, isCollapsed, () => toggleSection(sec.key), sec.isOverdue)
         );
-        if (!isCollapsed) ready.forEach(pushTask);
+        if (isCollapsed) return;
+        for (const item of sec.items) {
+          const chain = chainOf.get(item.id);
+          if (!chain) {
+            pushTask(item);
+            continue;
+          }
+          const lead = chain[0];
+          if (renderedChain.has(lead.id)) continue;
+          if (item.id !== lead.id) continue;
+          renderedChain.add(lead.id);
+          pushTask(lead);
+          const rest = chain.slice(1);
+          const openKey = 'chain:' + lead.id;
+          const open = collapsedSections[openKey] !== false;
+          pushCustom(
+            openKey,
+            <button
+              type="button"
+              onClick={() => toggleSection(openKey)}
+              className={`ml-11 mt-0.5 mb-1 flex items-center gap-1 text-[11.5px] text-[#8a8886] cursor-pointer ${darkMode ? 'hover:text-[#f3f2f1]' : 'hover:text-[#323130]'}`}
+            >
+              <Link2 className="w-3 h-3" />
+              关联 {rest.length} 项 · {open ? '收起' : '展开'}
+            </button>
+          );
+          if (open) for (const rel of rest) {
+            pushCustom(
+              'chain-row:' + rel.id,
+              <div className="ml-11 border-l border-dashed border-[#d1cfcd] dark:border-[#4a4a49] pl-2">
+                {buildTaskRow(rel, false)}
+              </div>
+            );
+          }
+        }
       });
       return rows;
     }
