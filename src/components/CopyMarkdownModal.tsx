@@ -6,7 +6,6 @@ import { getTodayStr } from '../utils/helpers';
 
 type RangeMode = 'today' | 'month' | 'quarter' | 'halfYear' | 'year' | 'all' | 'custom';
 type StatusScope = 'all' | 'todo' | 'done';
-type ListScope = 'current' | 'all';
 
 interface CopyMarkdownModalProps {
   open: boolean;
@@ -56,7 +55,6 @@ export const CopyMarkdownModal: React.FC<CopyMarkdownModalProps> = ({
   const today = getTodayStr();
   const [rangeMode, setRangeMode] = useState<RangeMode>('today');
   const [status, setStatus] = useState<StatusScope>('all');
-  const [listScope, setListScope] = useState<ListScope>(currentListId ? 'current' : 'all');
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -73,15 +71,11 @@ export const CopyMarkdownModal: React.FC<CopyMarkdownModalProps> = ({
       ? { mode: 'custom', from: '', to: '' }
       : { mode: 'custom', from: shiftDate(today, rangeMode === 'month' ? 1 : rangeMode === 'quarter' ? 3 : rangeMode === 'halfYear' ? 6 : 12), to: today };
 
-  const scopedTasks = listScope === 'current' && currentListId
-    ? tasks.filter((t) => t.listId === currentListId)
-    : tasks;
+  const scopedTasks = tasks;
 
   const result = buildTaskMarkdown(
     scopedTasks,
-    listScope === 'current' && currentListId
-      ? lists.filter((l) => l.id === currentListId)
-      : lists,
+    lists,
     range,
     today,
     status
@@ -130,28 +124,6 @@ export const CopyMarkdownModal: React.FC<CopyMarkdownModalProps> = ({
         </div>
 
         <div className="px-4 py-3 space-y-3">
-          <div>
-            <div className="text-[11.5px] text-[#8a8886] mb-1">列表范围</div>
-            <div className="flex items-center gap-1 flex-wrap">
-              {(
-                [
-                  { value: 'current' as const, label: currentListName ? `当前列表（${currentListName}）` : '当前列表' },
-                  { value: 'all' as const, label: '所有列表' },
-                ]
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setListScope(opt.value)}
-                  className={chip(listScope === opt.value)}
-                  style={listScope === opt.value ? { backgroundColor: '#2564cf' } : undefined}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div>
             <div className="text-[11.5px] text-[#8a8886] mb-1">状态</div>
             <div className="flex items-center gap-1 flex-wrap">

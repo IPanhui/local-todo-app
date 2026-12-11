@@ -1295,7 +1295,11 @@ export function App() {
                   setNoteModalOrigin(rect ?? null);
                   setNoteModalTaskId(activeDetailTask.id);
                 }}
-                onOpenTaskHistory={() => setTaskHistoryId(activeDetailTask.id)}
+                onOpenTaskHistory={() => {
+                  // 打开历史前先存一份当前状态，避免面板空着
+                  saveTaskSnapshot(activeDetailTask);
+                  setTaskHistoryId(activeDetailTask.id);
+                }}
                 taskAgentConversation={
                   aiEnabled
                     ? agent.conversations.find((c) => c.taskId === activeDetailTask.id) || null

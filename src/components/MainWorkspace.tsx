@@ -2418,8 +2418,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       <CopyMarkdownModal
         open={mdCopyOpen}
         darkMode={darkMode}
-        tasks={tasks}
-        lists={lists}
+        tasks={filteredTasks}
+        lists={currentList ? [currentList] : lists}
         currentListId={currentList?.id ?? null}
         currentListName={currentList?.displayName}
         onClose={() => setMdCopyOpen(false)}
