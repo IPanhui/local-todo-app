@@ -3,6 +3,7 @@ import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
 import { ContextMenu, ContextMenuState } from './components/ContextMenu';
+import { matchesShortcut, resolveShortcuts } from './utils/shortcuts';
 import { MainWorkspace } from './components/MainWorkspace';
 import {
   AttachmentPreviewModal,
@@ -90,6 +91,8 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);
   const [miniSearchOpen, setMiniSearchOpen] = useState(false);
+  // Effective keyboard shortcuts (defaults + user overrides).
+  const shortcuts = useMemo(() => resolveShortcuts(db.settings.shortcuts), [db.settings.shortcuts]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
@@ -301,7 +304,7 @@ export function App() {
         target?.tagName === 'TEXTAREA' ||
         target?.isContentEditable;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if (matchesShortcut(e, shortcuts.search)) {
         e.preventDefault();
         // In the mini window the search box sits collapsed behind an icon.
         if (miniMode) setMiniSearchOpen(true);
@@ -309,12 +312,18 @@ export function App() {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+      if (matchesShortcut(e, shortcuts.ai)) {
         if (!aiEnabled) return;
         e.preventDefault();
         handleSelectView(
           activeView.type === 'agent' ? previousView : { type: 'agent' }
         );
+        return;
+      }
+
+      if (matchesShortcut(e, shortcuts.toggleMini)) {
+        e.preventDefault();
+        handleToggleMiniMode();
         return;
       }
 
@@ -352,13 +361,13 @@ export function App() {
         !(activeView.type === 'smart' && activeView.id === 'calendar');
       if (!inListWorkspace) return;
 
-      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && activeView.type !== 'trash') {
+      if (matchesShortcut(e, shortcuts.newTask) && activeView.type !== 'trash') {
         e.preventDefault();
         addInputRef.current?.focus();
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleOrderIds.length > 0) {
+      if (matchesShortcut(e, shortcuts.selectAll) && visibleOrderIds.length > 0) {
         e.preventDefault();
         selectionAnchorIdRef.current = visibleOrderIds[0] || null;
         setSelectedTaskIds(visibleOrderIds);
@@ -389,7 +398,7 @@ export function App() {
         return;
       }
 
-      if (e.key === 'Delete') {
+      if (matchesShortcut(e, shortcuts.delete)) {
         if (activeView.type === 'trash') {
           if (selectedTaskIds.length > 0) {
             e.preventDefault();
@@ -410,17 +419,17 @@ export function App() {
       }
 
       if (selectedTaskId && activeView.type !== 'trash') {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (matchesShortcut(e, shortcuts.complete)) {
           e.preventDefault();
           store.toggleTaskComplete(selectedTaskId);
           return;
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
+        if (matchesShortcut(e, shortcuts.myDay)) {
           e.preventDefault();
           store.toggleTaskMyDay(selectedTaskId);
           return;
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+        if (matchesShortcut(e, shortcuts.important)) {
           e.preventDefault();
           store.toggleTaskImportant(selectedTaskId);
           return;
@@ -1011,6 +1020,8 @@ export function App() {
             }}
             onToggleComplete={(id) => store.toggleTaskComplete(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
+            onToggleMyDay={(id) => store.toggleTaskMyDay(id)}
+            onDeleteTask={(id) => store.deleteTask(id)}
             onTaskContextMenu={(e, task) => {
               e.preventDefault();
               e.stopPropagation();

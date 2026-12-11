@@ -13,13 +13,43 @@ type Entry = { title?: string; note?: string };
 type Snapshot = Record<string, Entry>;
 
 const MAX_TASKS = 30;
+const MAX_TEXT_CHARS = 20000;
+const STORAGE_KEY = 'todo-polish-undo-v1';
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 let snapshot: Snapshot = {};
 
+function persist(): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // storage may be unavailable or full: undo simply won't survive a restart
+  }
+}
+
+function restore(): void {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Snapshot;
+    for (const [taskId, entry] of Object.entries(parsed || {})) {
+      if (!taskId || !entry || typeof entry !== 'object') continue;
+      const clean: Entry = {};
+      if (typeof entry.title === 'string') clean.title = entry.title.slice(0, MAX_TEXT_CHARS);
+      if (typeof entry.note === 'string') clean.note = entry.note.slice(0, MAX_TEXT_CHARS);
+      if (clean.title !== undefined || clean.note !== undefined) entries.set(taskId, clean);
+    }
+    trim();
+    snapshot = Object.fromEntries(entries);
+  } catch {
+    // ignore corrupt storage
+  }
+}
+
 function emit(): void {
   snapshot = Object.fromEntries(entries);
+  persist();
   for (const listener of listeners) {
     try {
       listener();
@@ -37,6 +67,8 @@ function trim(): void {
   }
 }
 
+restore();
+
 export function subscribePolishUndo(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -51,7 +83,8 @@ export function getPolishUndoSnapshot(): Snapshot {
 /** Remember the pre-polish text for one task (one level per kind). */
 export function rememberPolishUndo(taskId: string, kind: PolishKind, text: string): void {
   if (!taskId) return;
-  entries.set(taskId, { ...(entries.get(taskId) || {}), [kind]: text });
+  const safe = (text || '').slice(0, MAX_TEXT_CHARS);
+  entries.set(taskId, { ...(entries.get(taskId) || {}), [kind]: safe });
   trim();
   emit();
 }

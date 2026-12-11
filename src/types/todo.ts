@@ -108,6 +108,8 @@ export type SortField =
   | 'createdDateTime'
   | 'progress';
 
+export type SwipeAction = 'none' | 'myDay' | 'complete' | 'important' | 'delete';
+
 export type AgentEngineType =
   | 'auto'
   | 'codex'
@@ -175,6 +177,11 @@ export interface AppSettings {
   showProgress?: boolean;
   /** Snooze duration used by the Windows toast buttons. */
   reminderSnooze?: '15m' | '1h' | 'tomorrow';
+  /** Trackpad horizontal swipe action on a task row. */
+  swipeLeftAction?: SwipeAction;
+  swipeRightAction?: SwipeAction;
+  /** Per-action keyboard combos; missing entries use the built-in defaults. */
+  shortcuts?: Record<string, string>;
   /** Preferred theme; `system` follows the OS light/dark setting. */
   themeMode?: 'light' | 'dark' | 'system';
   completionSound: boolean;

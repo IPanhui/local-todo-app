@@ -31,6 +31,7 @@ import {
   AgentEngineType,
   AppSettings,
   DetectedCliInfo,
+  SwipeAction,
   TaskAttachment,
   TodoList,
   TodoTask,
@@ -44,8 +45,22 @@ import {
   subscribePolishUndo,
 } from '../utils/polishUndo';
 import { normalizeCliOrder } from '../utils/text';
+import {
+  SHORTCUT_DEFS,
+  comboFromEvent,
+  resolveShortcuts,
+  type ShortcutId,
+} from '../utils/shortcuts';
 
 export type SettingsTab = 'general' | 'agent' | 'api' | 'data';
+
+const SWIPE_OPTIONS: { value: SwipeAction; label: string }[] = [
+  { value: 'myDay', label: '我的一天' },
+  { value: 'complete', label: '完成' },
+  { value: 'important', label: '重要' },
+  { value: 'delete', label: '删除' },
+  { value: 'none', label: '无' },
+];
 
 interface SettingsModalProps {
   open: boolean;
@@ -87,6 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [agentApiTesting, setAgentApiTesting] = useState(false);
   const [agentApiTestResult, setAgentApiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [scannedClis, setScannedClis] = useState<DetectedCliInfo[]>([]);
+  const [recordingShortcut, setRecordingShortcut] = useState<ShortcutId | null>(null);
   const [logExport, setLogExport] = useState<{ ok: boolean; text: string; path?: string } | null>(null);
   const [scanningClis, setScanningClis] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -96,6 +112,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ? settings.agentEngine
       : 'auto'
   );
+  const shortcutMap = resolveShortcuts(settings.shortcuts);
+
+  // Capture the next key combination while recording a shortcut.
+  useEffect(() => {
+    if (!recordingShortcut) return;
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        setRecordingShortcut(null);
+        return;
+      }
+      const combo = comboFromEvent(event);
+      if (!combo) return;
+      onUpdateSettings({
+        shortcuts: { ...(settings.shortcuts || {}), [recordingShortcut]: combo },
+      });
+      setRecordingShortcut(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordingShortcut, settings.shortcuts]);
   const [draggedCliEngine, setDraggedCliEngine] = useState<AgentEngineType | null>(null);
   const [dragOverCliEngine, setDragOverCliEngine] = useState<AgentEngineType | null>(null);
 
@@ -542,6 +581,98 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {toggleRow('显示“已完成”智能列表', '在左侧栏汇总所有已完成任务', settings.showCompletedSmartList, (v) =>
                   onUpdateSettings({ showCompletedSmartList: v })
                 )}
+              </div>
+
+              <div className="pt-3">
+                <div className="text-[12px] font-semibold text-[#2564cf] uppercase mb-1">
+                  触摸板手势
+                </div>
+                <div className="text-[11.5px] text-[#8a8886] mb-2">
+                  在任务上双指左右滑动时执行的动作（横向滚动鼠标滚轮同样生效）
+                </div>
+                {(
+                  [
+                    { key: 'swipeLeftAction' as const, label: '左滑' },
+                    { key: 'swipeRightAction' as const, label: '右滑' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const fallback: SwipeAction = key === 'swipeLeftAction' ? 'myDay' : 'delete';
+                  const current = settings[key] ?? fallback;
+                  return (
+                    <div key={key} className="flex items-center justify-between gap-3 py-2">
+                      <div className="text-[13px] font-medium">{label}</div>
+                      <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                        {SWIPE_OPTIONS.map((opt) => {
+                          const active = current === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => onUpdateSettings({ [key]: opt.value })}
+                              className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                                active
+                                  ? 'text-white'
+                                  : darkMode
+                                  ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                                  : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                              }`}
+                              style={active ? { backgroundColor: '#2564cf' } : undefined}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-3">
+                <div className="flex items-center justify-between gap-3 mb-1">
+                  <div className="text-[12px] font-semibold text-[#2564cf] uppercase">
+                    键盘快捷键
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ shortcuts: {} })}
+                    className={`text-[11.5px] px-2 py-1 rounded cursor-pointer ${
+                      darkMode
+                        ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                        : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                    }`}
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <div className="text-[11.5px] text-[#8a8886] mb-2">
+                  点右侧按钮后按下新的组合键即可修改，Esc 取消
+                </div>
+                {SHORTCUT_DEFS.map((def) => {
+                  const combo = shortcutMap[def.id] || '';
+                  const recording = recordingShortcut === def.id;
+                  return (
+                    <div
+                      key={def.id}
+                      className="flex items-center justify-between gap-3 py-1.5"
+                    >
+                      <div className="text-[13px]">{def.label}</div>
+                      <button
+                        type="button"
+                        onClick={() => setRecordingShortcut(recording ? null : def.id)}
+                        className={`min-w-[110px] px-2.5 py-1 rounded-md border text-[12px] cursor-pointer transition-colors ${
+                          recording
+                            ? 'border-[#2564cf] text-[#2564cf] animate-pulse'
+                            : darkMode
+                            ? 'border-[#3b3a39] text-[#c8c6c4] hover:bg-[#3b3a39]'
+                            : 'border-[#edebe9] text-[#605e5c] hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        {recording ? '按下组合键…' : combo || '未设置'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

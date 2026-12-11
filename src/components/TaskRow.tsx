@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Bell,
   Calendar,
@@ -36,6 +36,8 @@ interface TaskRowProps {
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
+  /** Trackpad horizontal swipe (left / right) on this row. */
+  onSwipe?: (direction: 'left' | 'right') => void;
   /** Show the inline progress bar (settings.showProgress). */
   showProgress?: boolean;
   /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
@@ -60,6 +62,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onDragStart,
   onDragOver,
   onDrop,
+  onSwipe,
   showProgress: showProgressProp = true,
   animateEnter = true,
 }) => {
@@ -85,6 +88,28 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     task.body.trim().length > 0 ||
     task.attachments.length > 0 ||
     task.categories.length > 0;
+
+  // Trackpad two-finger horizontal swipe: accumulate deltaX and fire once past the
+  // threshold, so a normal vertical scroll never triggers it.
+  const swipeAccRef = useRef(0);
+  const swipeResetRef = useRef<number | null>(null);
+  const handleWheel = (e: React.WheelEvent) => {
+    if (!onSwipe) return;
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    swipeAccRef.current += e.deltaX;
+    if (swipeResetRef.current) window.clearTimeout(swipeResetRef.current);
+    swipeResetRef.current = window.setTimeout(() => {
+      swipeAccRef.current = 0;
+    }, 700);
+    const THRESHOLD = 80;
+    if (swipeAccRef.current <= -THRESHOLD) {
+      swipeAccRef.current = 0;
+      onSwipe('left');
+    } else if (swipeAccRef.current >= THRESHOLD) {
+      swipeAccRef.current = 0;
+      onSwipe('right');
+    }
+  };
 
   const renderTitleWithTags = (text: string) => {
     const parts = text.split(/(#[\w\u4e00-\u9fa5_-]+)/g);
@@ -124,6 +149,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onDrop={onDrop}
       onClick={(e) => onSelect(e)}
       onContextMenu={onContextMenu}
+      onWheel={handleWheel}
       className={`task-row group flex items-start gap-3 px-4 select-none ${
         compactMode ? 'py-2' : 'py-2.5'
       } rounded-[4px] cursor-pointer ${

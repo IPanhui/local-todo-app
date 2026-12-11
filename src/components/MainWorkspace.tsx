@@ -114,6 +114,8 @@ interface MainWorkspaceProps {
   ) => void | Promise<void>;
   onToggleComplete: (taskId: string) => void;
   onToggleImportant: (taskId: string) => void;
+  onToggleMyDay: (taskId: string) => void;
+  onDeleteTask: (taskId: string) => void;
   onTaskContextMenu: (e: React.MouseEvent, task: TodoTask) => void;
   onReorderTasks: (draggedId: string, targetId: string) => void;
   onUpdateList: (listId: string, patch: Partial<TodoList>) => void;
@@ -178,6 +180,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   onCreateTaskFromFiles,
   onToggleComplete,
   onToggleImportant,
+  onToggleMyDay,
+  onDeleteTask,
   onTaskContextMenu,
   onReorderTasks,
   onUpdateList,
@@ -748,7 +752,26 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       onToggleComplete={() => onToggleComplete(task.id)}
       onToggleImportant={() => onToggleImportant(task.id)}
       onTagClick={onTagClick}
-      onContextMenu={(e) => onTaskContextMenu(e, task)}
+      onSwipe={(direction) => {
+        const action =
+          direction === 'left'
+            ? settings.swipeLeftAction || 'myDay'
+            : settings.swipeRightAction || 'delete';
+        if (action === 'none') return;
+        if (action === 'myDay') {
+          onToggleMyDay(task.id);
+          showToast('已切换「我的一天」');
+        } else if (action === 'complete') {
+          onToggleComplete(task.id);
+          showToast('已切换完成状态');
+        } else if (action === 'important') {
+          onToggleImportant(task.id);
+          showToast('已切换重要标记');
+        } else if (action === 'delete') {
+          onDeleteTask(task.id);
+          showToast('已移到回收站');
+        }
+      }}      onContextMenu={(e) => onTaskContextMenu(e, task)}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/task-id', task.id);
       }}
