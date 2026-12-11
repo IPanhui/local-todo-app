@@ -762,6 +762,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       onTagClick={onTagClick}
       swipeLeftLabel={SWIPE_LABELS[settings.swipeLeftAction || 'myDay'] || ''}
       swipeRightLabel={SWIPE_LABELS[settings.swipeRightAction || 'delete'] || ''}
+      swipeInvert={settings.swipeInvert === true}
       onSwipe={(direction) => {
         const action =
           direction === 'left'

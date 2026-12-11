@@ -191,6 +191,8 @@ export interface AppSettings {
   swipeLeftAction?: SwipeAction;
   /** When to auto-save a note version snapshot. */
   noteSnapshotMode?: NoteSnapshotMode;
+  /** Flip horizontal swipe direction when the trackpad reports inverted deltas. */
+  swipeInvert?: boolean;
   swipeRightAction?: SwipeAction;
   /** Per-action keyboard combos; missing entries use the built-in defaults. */
   shortcuts?: Record<string, string>;

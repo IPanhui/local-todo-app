@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bot,
   Check,
@@ -597,8 +598,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     { key: 'swipeLeftAction' as const, label: '左滑' },
                     { key: 'swipeRightAction' as const, label: '右滑' },
                   ] as const
-                ).map(({ key, label }) => {
-                  const fallback: SwipeAction = key === 'swipeLeftAction' ? 'myDay' : 'delete';
+                ).map(({ key, label }) => {                  const fallback: SwipeAction = key === 'swipeLeftAction' ? 'myDay' : 'delete';
                   const current = settings[key] ?? fallback;
                   return (
                     <div key={key} className="flex items-center justify-between gap-3 py-2">
@@ -628,6 +628,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   );
                 })}
+                {toggleRow(
+                  '反转滑动方向',
+                  '若左右滑时任务移动方向与手指相反，打开此项',
+                  settings.swipeInvert === true,
+                  (v) => onUpdateSettings({ swipeInvert: v })
+                )}
               </div>
 
               <div className="pt-3">
@@ -2411,6 +2417,19 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   // Note snapshots live on the task itself (max 5), so they survive closing the editor
   // and even restarting the app.
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [snapPanelPos, setSnapPanelPos] = useState<{ top: number; left: number } | null>(null);
+  const snapBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const toggleSnapshots = () => {
+    if (snapshotsOpen) {
+      setSnapshotsOpen(false);
+      return;
+    }
+    const rect = snapBtnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setSnapPanelPos({ top: rect.top - 8, left: Math.max(8, rect.right - 300) });
+    setSnapshotsOpen(true);
+  };
   const bodyRef = useRef('');
   bodyRef.current = task?.body || '';
   const taskRef = useRef(task);
@@ -2613,8 +2632,9 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             )}
             <div className="relative">
               <button
+                ref={snapBtnRef}
                 type="button"
-                onClick={() => setSnapshotsOpen((v) => !v)}
+                onClick={toggleSnapshots}
                 title="备注快照（最近 5 份）"
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
                   darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
@@ -2623,41 +2643,82 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                 <History className="w-3.5 h-3.5" />
                 <span>快照{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
               </button>
-              {snapshotsOpen && (
-                <div
-                  className={`absolute right-0 bottom-9 z-40 w-72 max-h-64 overflow-y-auto rounded-lg border shadow-xl p-1.5 animate-popover-up ${
-                    darkMode
-                      ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
-                      : 'bg-white border-[#edebe9] text-[#323130]'
-                  }`}
-                >
-                  {noteSnapshots.length === 0 ? (
-                    <div className="px-2 py-2 text-[12px] text-[#8a8886]">
-                      还没有快照。{snapshotMode === 'off' ? '快照功能已关闭。' : '编辑后关闭窗口会自动保存一份。'}
-                    </div>
-                  ) : (
-                    noteSnapshots.map((snap) => (
+              {snapshotsOpen &&
+                snapPanelPos &&
+                createPortal(
+                  <div
+                    style={{
+                      position: 'fixed',
+                      top: snapPanelPos.top,
+                      left: snapPanelPos.left,
+                      transform: 'translateY(-100%)',
+                    }}
+                    className={`z-[80] w-[300px] max-h-[320px] overflow-y-auto rounded-lg border shadow-2xl p-1.5 ${
+                      darkMode
+                        ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                        : 'bg-white border-[#edebe9] text-[#323130]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between px-1.5 py-1">
+                      <span className="text-[11.5px] font-semibold text-[#8a8886]">
+                        备注快照（最多 5 份）
+                      </span>
                       <button
-                        key={snap.at}
                         type="button"
-                        onClick={() => {
-                          saveSnapshot(task.body);
-                          onUpdateBody(snap.text);
-                          setSnapshotsOpen(false);
-                        }}
-                        className={`w-full text-left px-2 py-1.5 rounded cursor-pointer ${
+                        onClick={() => saveSnapshot(task.body)}
+                        className={`text-[11.5px] px-1.5 py-0.5 rounded cursor-pointer ${
                           darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
                         }`}
                       >
-                        <div className="text-[11.5px] text-[#8a8886]">
-                          {formatRelativeDateTime(snap.at)}
-                        </div>
-                        <div className="text-[12px] truncate">{snap.text.slice(0, 60) || '(空)'}</div>
+                        立即存一份
                       </button>
-                    ))
-                  )}
-                </div>
-              )}
+                    </div>
+                    {noteSnapshots.length === 0 ? (
+                      <div className="px-2 py-2 text-[12px] text-[#8a8886]">
+                        {snapshotMode === 'off'
+                          ? '快照功能已关闭（设置 → 常规 → 备注快照）。'
+                          : '还没有快照。点「立即存一份」或关闭编辑窗口即可生成。'}
+                      </div>
+                    ) : (
+                      noteSnapshots.map((snap) => (
+                        <div
+                          key={snap.at}
+                          className={`flex items-start gap-1 rounded px-1 py-1 ${
+                            darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              saveSnapshot(task.body);
+                              onUpdateBody(snap.text);
+                              setSnapshotsOpen(false);
+                            }}
+                            className="flex-1 text-left px-1 py-0.5 cursor-pointer"
+                          >
+                            <div className="text-[11.5px] text-[#8a8886]">
+                              {formatRelativeDateTime(snap.at)}
+                            </div>
+                            <div className="text-[12px] truncate">{snap.text.slice(0, 60) || '(空)'}</div>
+                          </button>
+                          <button
+                            type="button"
+                            title="删除该快照"
+                            onClick={() =>
+                              onUpdateTaskFor?.(task.id, {
+                                bodySnapshots: noteSnapshots.filter((s) => s.at !== snap.at),
+                              })
+                            }
+                            className="p-1 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>,
+                  document.body
+                )}
             </div>
             <button
               type="button"

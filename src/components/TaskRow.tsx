@@ -41,6 +41,8 @@ interface TaskRowProps {
   /** Action labels shown while swiping (for the coloured hint strip). */
   swipeLeftLabel?: string;
   swipeRightLabel?: string;
+  /** Flip the horizontal direction (some trackpad drivers report inverted deltaX). */
+  swipeInvert?: boolean;
   /** Show the inline progress bar (settings.showProgress). */
   showProgress?: boolean;
   /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
@@ -68,6 +70,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onSwipe,
   swipeLeftLabel = '',
   swipeRightLabel = '',
+  swipeInvert = false,
   showProgress: showProgressProp = true,
   animateEnter = true,
 }) => {
@@ -124,7 +127,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const handleWheel = (e: React.WheelEvent) => {
     if (!onSwipe) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-    const next = Math.max(-SWIPE_LIMIT, Math.min(SWIPE_LIMIT, swipeOffsetRef.current + e.deltaX));
+    const delta = swipeInvert ? -e.deltaX : e.deltaX;
+    const next = Math.max(-SWIPE_LIMIT, Math.min(SWIPE_LIMIT, swipeOffsetRef.current + delta));
     swipeOffsetRef.current = next;
     setSwipeOffset(next);
     if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
