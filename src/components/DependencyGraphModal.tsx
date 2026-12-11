@@ -350,48 +350,10 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     [linkMode, linkFrom, onCreateDependency]
   );
 
-  /** Drop a task dragged from the left list: left half = predecessor, right half = successor. */
+  // 拖拽不会自动连线：只能在「连线」模式里依次点两个节点。
   const handleDrop = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDropHint(null);
-    const draggedId = e.dataTransfer.getData(DRAG_MIME);
-    if (!draggedId || !onCreateDependency) return;
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const gx = (e.clientX - rect.left - view.x) / view.scale;
-    const gy = (e.clientY - rect.top - view.y) / view.scale;
-
-    // Prefer the node under the cursor; otherwise the focused node; otherwise nearest.
-    let targetId: string | null = null;
-    for (const [id, pos] of positions) {
-      if (gx >= pos.x && gx <= pos.x + NODE_W && gy >= pos.y && gy <= pos.y + NODE_H) {
-        targetId = id;
-        break;
-      }
-    }
-    if (!targetId && focusId && positions.has(focusId)) targetId = focusId;
-    if (!targetId) {
-      let best = Infinity;
-      for (const [id, pos] of positions) {
-        const d = Math.hypot(pos.x + NODE_W / 2 - gx, pos.y + NODE_H / 2 - gy);
-        if (d < best) {
-          best = d;
-          targetId = id;
-        }
-      }
-    }
-    if (!targetId || targetId === draggedId) return;
-
-    const targetPos = positions.get(targetId);
-    if (!targetPos) return;
-    const dropLeft = gx < targetPos.x + NODE_W / 2;
-    if (dropLeft) {
-      // 放在左侧：被拖的任务成为前置
-      onCreateDependency(draggedId, targetId);
-    } else {
-      // 放在右侧：被拖的任务成为后续
-      onCreateDependency(targetId, draggedId);
-    }
   };
 
   const candidates = useMemo(() => {
@@ -534,7 +496,6 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 return (
                   <div
                     key={task.id}
-                    draggable
                     onDragStart={(e) => {
                       e.dataTransfer.setData(DRAG_MIME, task.id);
                       e.dataTransfer.setData('text/plain', task.title);

@@ -1014,9 +1014,27 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                         >
                           {rel.title || '(无标题)'}
                         </button>
-                        <span className="text-[10.5px] text-[#8a8886] shrink-0">
+                        <button
+                          type="button"
+                          title={rel.__successor ? '点击改为前置' : '点击改为后续'}
+                          onClick={() => {
+                            if (!onAddDependency || !onRemoveDependency) return;
+                            if (rel.__successor) {
+                              onRemoveDependency(rel.id, task.id);
+                              onAddDependency(task.id, rel.id);
+                            } else {
+                              onRemoveDependency(task.id, rel.id);
+                              onAddDependency(rel.id, task.id);
+                            }
+                          }}
+                          className={
+                            rel.__successor
+                              ? 'shrink-0 px-1.5 py-0.5 rounded text-[10.5px] cursor-pointer bg-[#2564cf]/12 text-[#2564cf] dark:text-[#78a5f2]'
+                              : 'shrink-0 px-1.5 py-0.5 rounded text-[10.5px] cursor-pointer bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          }
+                        >
                           {rel.__successor ? '后续' : '前置'}
-                        </span>
+                        </button>
                       </div>
                     ))}
                   </div>
