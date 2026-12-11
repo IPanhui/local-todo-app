@@ -446,6 +446,33 @@ app.on('second-instance', () => {
     let preMiniBounds = null;
     // Export the AI agent log through a native save dialog (renderer downloads can be
     // silently blocked, which is why the plain <a download> button appeared to do nothing).
+    ipcMain.handle('open-external', async (_ev, url) => {
+      try {
+        const target = String(url || '');
+        if (!/^https?:\/\//i.test(target) && !/^mailto:/i.test(target)) return { ok: false };
+        await shell.openExternal(target);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || '打开失败' };
+      }
+    });
+
+    ipcMain.handle('save-text-file', async (_ev, payload) => {
+      try {
+        const { content = '', defaultName = 'export.md', filters } = payload || {};
+        const result = await dialog.showSaveDialog(mainWindow, {
+          title: '保存文件',
+          defaultPath: path.join(app.getPath('documents'), String(defaultName)),
+          filters: Array.isArray(filters) && filters.length ? filters : [{ name: 'Markdown', extensions: ['md'] }],
+        });
+        if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+        fs.writeFileSync(result.filePath, String(content), 'utf8');
+        logDebug('save-text-file -> ' + result.filePath);
+        return { ok: true, path: result.filePath };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || '保存失败' };
+      }
+    });
     ipcMain.handle('export-agent-log', async () => {
       try {
         const src = path.join(os.homedir(), '.microsoft-todo-local', 'ai-agent.log');

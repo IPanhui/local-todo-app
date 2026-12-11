@@ -24,6 +24,7 @@ import { useLocalTodoStore } from './hooks/useLocalTodoStore';
 import { useReminderNotifier } from './hooks/useReminderNotifier';
 import { ListGroup, SmartListId, TaskAttachment, TodoDatabase, TodoList, TodoTask } from './types/todo';
 import { computeNextSelection, getTodayStr } from './utils/helpers';
+import { saveTextFile } from './utils/desktop';
 import { collectTags } from './utils/tags';
 import { prefetchTagSuggestions } from './hooks/useTagAssist';
 import {
@@ -91,6 +92,9 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);
   const [miniSearchOpen, setMiniSearchOpen] = useState(false);
+  // Day tick: bumping it re-renders day-dependent views (overdue / today / tomorrow).
+  const [, setDayTick] = useState(0);
+  const dayRef = useRef(getTodayStr());
   // Effective keyboard shortcuts (defaults + user overrides).
   const shortcuts = useMemo(() => resolveShortcuts(db.settings.shortcuts), [db.settings.shortcuts]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -441,6 +445,23 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  // Crossing midnight with the app left open: regroup (yesterday's leftovers become
+  // overdue) and clear "My Day", matching Microsoft To Do.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const today = getTodayStr();
+      if (today === dayRef.current) return;
+      dayRef.current = today;
+      const stale = db.tasks.filter((t) => t.myDayDate && t.myDayDate !== today);
+      for (const task of stale) {
+        store.updateTask(task.id, { myDayDate: null });
+      }
+      setDayTick((v) => v + 1);
+      if (stale.length > 0) showAppToast('已进入新的一天，「我的一天」已清空');
+    }, 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, [db.tasks, store]);
+
   // Theme: `themeMode` wins; fall back to the legacy boolean `darkMode`.
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
@@ -565,7 +586,7 @@ export function App() {
       setSelectedTaskIds([]);
       selectionAnchorIdRef.current = null;
     };
-    if (db.settings.confirmBeforeDelete) {
+    if (db.settings.confirmBeforeDelete !== false) {
       const retentionDays =
         typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
       setConfirmModal({
@@ -591,7 +612,7 @@ export function App() {
       setSelectedTaskIds((prev) => prev.filter((id) => id !== taskId));
       store.deleteTask(taskId);
     };
-    if (db.settings.confirmBeforeDelete) {
+    if (db.settings.confirmBeforeDelete !== false) {
       const t = db.tasks.find((x) => x.id === taskId);
       const retentionDays =
         typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
@@ -623,7 +644,7 @@ export function App() {
       setSelectedTaskId(null);
       store.deleteList(listId);
     };
-    if (db.settings.confirmBeforeDelete) {
+    if (db.settings.confirmBeforeDelete !== false) {
       setConfirmModal({
         title: '删除列表',
         message: `确定要删除列表“${list.displayName}”及其中的所有任务吗？`,
@@ -649,7 +670,7 @@ export function App() {
       setSelectedTaskId(null);
       store.deleteGroupWithLists(groupId);
     };
-    if (childLists.length > 0 || db.settings.confirmBeforeDelete) {
+    if (childLists.length > 0 || db.settings.confirmBeforeDelete !== false) {
       setConfirmModal({
         title: childLists.length > 0 ? '删除任务组及全部列表' : '删除任务组',
         message:
@@ -665,6 +686,61 @@ export function App() {
       return;
     }
     doDelete();
+  };
+
+  const handleExportMarkdown = async (range: {
+    mode: 'today' | 'custom';
+    from?: string;
+    to?: string;
+  }) => {
+    const today = getTodayStr();
+    const from = range.mode === 'today' ? today : range.from || '';
+    const to = range.mode === 'today' ? today : range.to || '';
+    const anchorDate = (t: (typeof db.tasks)[number]) => t.dueDate || t.myDayDate || '';
+
+    const selected = db.tasks.filter((t) => {
+      if (t.status === 'completed') return false;
+      const date = anchorDate(t);
+      if (!date) return false;
+      if (from && date < from) return false;
+      if (to && date > to) return false;
+      return true;
+    });
+
+    const lines: string[] = [];
+    const label = range.mode === 'today' ? `今天（${today}）` : `${from || '最早'} ~ ${to || '最新'}`;
+    lines.push(`# To Do 导出 · ${label}`);
+    lines.push('');
+    lines.push(`导出时间：${new Date().toLocaleString('zh-CN')} · 共 ${selected.length} 项`);
+    lines.push('');
+
+    for (const list of db.lists) {
+      const items = selected.filter((t) => t.listId === list.id);
+      if (items.length === 0) continue;
+      lines.push(`## ${list.displayName}`);
+      lines.push('');
+      for (const task of items) {
+        const meta: string[] = [];
+        if (task.dueDate) meta.push(`截止 ${task.dueDate}`);
+        if (task.reminderDateTime) meta.push(`提醒 ${task.reminderDateTime.replace('T', ' ')}`);
+        if (task.importance === 'high') meta.push('重要');
+        if (typeof task.progress === 'number' && task.progress > 0) meta.push(`进度 ${task.progress}%`);
+        lines.push(`- [ ] ${task.title}${meta.length ? `（${meta.join(' · ')}）` : ''}`);
+        if (task.body.trim()) {
+          for (const line of task.body.trim().split(/\r?\n/)) {
+            lines.push(`  > ${line}`);
+          }
+        }
+        for (const step of task.checklistItems || []) {
+          lines.push(`  - [${step.isChecked ? 'x' : ' '}] ${step.displayName}`);
+        }
+      }
+      lines.push('');
+    }
+
+    const content = lines.join('\n').trimEnd() + '\n';
+    const fileName = `todo-${range.mode === 'today' ? today : `${from || 'all'}-${to || 'all'}`}.md`;
+    return saveTextFile(content, fileName);
   };
 
   const handleExportBackup = () => {
@@ -1021,7 +1097,7 @@ export function App() {
             onToggleComplete={(id) => store.toggleTaskComplete(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onToggleMyDay={(id) => store.toggleTaskMyDay(id)}
-            onDeleteTask={(id) => store.deleteTask(id)}
+            onDeleteTask={(id) => handleDeleteTaskWithConfirm(id)}
             onTaskContextMenu={(e, task) => {
               e.preventDefault();
               e.stopPropagation();
@@ -1470,6 +1546,7 @@ export function App() {
         }}
         onUpdateSettings={store.updateSettings}
         onExportBackup={handleExportBackup}
+        onExportMarkdown={handleExportMarkdown}
         onResetDemo={store.resetDatabase}
       />
 

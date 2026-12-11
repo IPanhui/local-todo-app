@@ -485,7 +485,7 @@ export function createInitialDatabase(): TodoDatabase {
       notificationsEnabled: true,
       minimizeToTray: true,
       smartDateRecognition: true,
-      confirmBeforeDelete: false,
+      confirmBeforeDelete: true,
       addNewTasksOnTop: true,
       moveStarredToTop: true,
       showAllSmartList: true,

@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   notifyReminder: (payload) => ipcRenderer.send('notify-reminder', payload || {}),
   exportAgentLog: () => ipcRenderer.invoke('export-agent-log'),
   openPath: (target) => ipcRenderer.invoke('open-path', target),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  saveTextFile: (payload) => ipcRenderer.invoke('save-text-file', payload),
 });

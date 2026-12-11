@@ -49,6 +49,8 @@ import {
   subscribePolishUndo,
 } from '../utils/polishUndo';
 import { ProgressBar } from './ProgressBar';
+import { openExternalUrl } from '../utils/desktop';
+import { useFieldUndo } from '../hooks/useFieldUndo';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -170,6 +172,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
   const taskProgress = normalizeProgress(task.progress);
   const currentUndo = polishUndo[task.id];
+  const titleUndo = useFieldUndo(task.title, (next) => onUpdateTask({ title: next }));
+  const noteUndo = useFieldUndo(task.body, (next) => onUpdateTask({ body: next }));
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
     anchor: { x: number; y: number };
@@ -674,11 +678,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 rows={2}
                 value={task.title}
                 onChange={(e) => {
-                  onUpdateTask({ title: e.target.value });
+                  titleUndo.apply(e.target.value);
                   window.requestAnimationFrame(() => tagAssist.syncToken());
                 }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (titleUndo.onKeyDown(e)) return;
                   tagAssist.onKeyDown(e);
                   if (e.defaultPrevented) return;
                   if (e.key === 'Enter') {
@@ -1563,12 +1568,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               rows={4}
               value={task.body}
               onChange={(e) => {
-                onUpdateTask({ body: e.target.value });
+                noteUndo.apply(e.target.value);
                 window.requestAnimationFrame(() => noteAssist.syncToken());
               }}
               onSelect={() => noteAssist.syncToken()}
               onClick={() => noteAssist.syncToken()}
-              onKeyDown={(e) => noteAssist.onKeyDown(e)}
+              onKeyDown={(e) => {
+                if (noteUndo.onKeyDown(e)) return;
+                noteAssist.onKeyDown(e);
+              }}
               onBlur={() => noteAssist.close()}
               placeholder="添加备注"
               className="w-full resize-y bg-transparent text-[13px] outline-none leading-relaxed placeholder:text-[#8a8886]"
@@ -1596,8 +1604,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     <a
                       key={url}
                       href={url}
-                      target="_blank"
-                      rel="noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openExternalUrl(url);
+                      }}
                       title={`文件名：${fileName}\n完整链接：${url}`}
                       className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded text-[11px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:underline truncate"
                     >

@@ -43,6 +43,8 @@ import {
 } from '../types/todo';
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
 import { polishText } from '../utils/aiPolish';
+import { useFieldUndo } from '../hooks/useFieldUndo';
+import { openExternalUrl } from '../utils/desktop';
 import {
   forgetPolishUndo,
   getPolishUndoSnapshot,
@@ -76,6 +78,11 @@ interface SettingsModalProps {
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onExportBackup: () => void;
+  onExportMarkdown?: (range: {
+    mode: 'today' | 'custom';
+    from?: string;
+    to?: string;
+  }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
   onResetDemo: () => void;
 }
 
@@ -96,6 +103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onUpdateSettings,
   onExportBackup,
+  onExportMarkdown,
   onResetDemo,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
@@ -108,6 +116,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [agentApiTestResult, setAgentApiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [scannedClis, setScannedClis] = useState<DetectedCliInfo[]>([]);
   const [recordingShortcut, setRecordingShortcut] = useState<ShortcutId | null>(null);
+  const [mdMode, setMdMode] = useState<'today' | 'custom'>('today');
+  const [mdFrom, setMdFrom] = useState('');
+  const [mdTo, setMdTo] = useState('');
+  const [mdBusy, setMdBusy] = useState(false);
+  const [mdMsg, setMdMsg] = useState<string | null>(null);
   const [logExport, setLogExport] = useState<{ ok: boolean; text: string; path?: string } | null>(null);
   const [scanningClis, setScanningClis] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -1765,6 +1778,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
 
+              {/* Markdown export with a date range */}
+              <div className="pt-3 border-t border-[#edebe9] dark:border-[#3b3a39] space-y-2">
+                <div>
+                  <div className="text-[12px] font-semibold text-[#2564cf] uppercase">
+                    导出 Markdown
+                  </div>
+                  <div className="text-[11.5px] text-[#8a8886] mt-0.5">
+                    按截止日期筛选，含备注与子任务，按列表分组；完成后弹出保存对话框
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {(
+                    [
+                      { value: 'today' as const, label: '今天' },
+                      { value: 'custom' as const, label: '自定义范围' },
+                    ]
+                  ).map((opt) => {
+                    const active = mdMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setMdMode(opt.value)}
+                        className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                          active
+                            ? 'text-white'
+                            : darkMode
+                            ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                            : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                        }`}
+                        style={active ? { backgroundColor: '#2564cf' } : undefined}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                  {mdMode === 'custom' && (
+                    <>
+                      <input
+                        type="date"
+                        value={mdFrom}
+                        onChange={(e) => setMdFrom(e.target.value)}
+                        className={`px-2 py-1 rounded border text-[12px] outline-none ${
+                          darkMode
+                            ? 'bg-[#1f1e1d] border-[#3b3a39] text-[#f3f2f1]'
+                            : 'bg-white border-[#edebe9] text-[#323130]'
+                        }`}
+                      />
+                      <span className="text-[12px] text-[#8a8886]">~</span>
+                      <input
+                        type="date"
+                        value={mdTo}
+                        onChange={(e) => setMdTo(e.target.value)}
+                        className={`px-2 py-1 rounded border text-[12px] outline-none ${
+                          darkMode
+                            ? 'bg-[#1f1e1d] border-[#3b3a39] text-[#f3f2f1]'
+                            : 'bg-white border-[#edebe9] text-[#323130]'
+                        }`}
+                      />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={mdBusy}
+                    onClick={async () => {
+                      if (!onExportMarkdown) return;
+                      setMdBusy(true);
+                      setMdMsg(null);
+                      const res = await onExportMarkdown({
+                        mode: mdMode,
+                        from: mdFrom || undefined,
+                        to: mdTo || undefined,
+                      });
+                      setMdBusy(false);
+                      if (res.ok) setMdMsg(`已导出：${res.path || ''}`);
+                      else if (res.canceled) setMdMsg('已取消');
+                      else setMdMsg(res.error || '导出失败');
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] bg-[#2564cf] text-white hover:bg-[#1e53b0] cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {mdBusy ? '导出中…' : '导出 Markdown'}
+                  </button>
+                </div>
+                {mdMsg && <div className="text-[11.5px] text-[#8a8886] break-all">{mdMsg}</div>}
+              </div>
+
               {/* Backup & Reset */}
               <div className="flex items-center gap-2 pt-3 border-t border-[#edebe9] dark:border-[#3b3a39]">
                 <button
@@ -2443,6 +2543,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   // is opened, and a single shared slot both leaked across tasks and lost the undo.
   const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
   const currentPolishUndo = task ? polishUndo[task.id]?.note : undefined;
+  const bodyUndo = useFieldUndo(task?.body ?? '', (next) => onUpdateBody(next));
 
   // Note snapshots live on the task itself (max 5), so they survive closing the editor
   // and even restarting the app.
@@ -2475,7 +2576,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       const at = Date.parse(s.at);
       return Number.isNaN(at) || at >= cutoff;
     });
-    const next = [{ at: new Date().toISOString(), text: value }, ...kept].slice(0, 30);
+    const next = [{ at: new Date().toISOString(), text: value }, ...kept];
     lastSnapshotsRef.current = next;
     onUpdateTaskFor(taskId, { bodySnapshots: next });
   };
@@ -2710,8 +2811,9 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
           <textarea
             ref={textareaRef}
             value={task.body}
-            onChange={(e) => onUpdateBody(e.target.value)}
+            onChange={(e) => bodyUndo.apply(e.target.value)}
             onKeyDown={(e) => {
+              if (bodyUndo.onKeyDown(e)) return;
               if (e.key === 'Escape') {
                 e.stopPropagation();
                 requestClose();
@@ -2736,8 +2838,10 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                   <a
                     key={url}
                     href={url}
-                    target="_blank"
-                    rel="noreferrer"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openExternalUrl(url);
+                    }}
                     className="inline-flex items-center gap-1 max-w-full px-2.5 py-1 rounded-md text-[12px] bg-[#2564cf]/10 text-[#2564cf] dark:text-[#78a5f2] hover:underline truncate"
                   >
                     <ExternalLink className="w-3 h-3 shrink-0" />
