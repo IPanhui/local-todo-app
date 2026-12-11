@@ -2216,7 +2216,13 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const [initialBody, setInitialBody] = useState('');
   const [copied, setCopied] = useState(false);
   const [polishing, setPolishing] = useState(false);
-  const [polishBackup, setPolishBackup] = useState<string | null>(null);
+  // Undo snapshot is tied to the task it was taken from: the modal instance is reused
+  // when another task is opened, and an unscoped snapshot would restore the wrong text.
+  const [polishBackup, setPolishBackup] = useState<{ taskId: string; text: string } | null>(
+    null
+  );
+  const currentPolishBackup =
+    polishBackup && task && polishBackup.taskId === task.id ? polishBackup : null;
 
   // Reset the closing flag whenever a different task opens the editor,
   // otherwise a previously-closed modal keeps the exit animation (opacity 0).
@@ -2226,6 +2232,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       return;
     }
     setClosing(false);
+    setPolishBackup(null);
+    setPolishing(false);
     const panel = panelRef.current;
     if (!panel || !originRect) return;
     const rect = panel.getBoundingClientRect();
@@ -2278,11 +2286,12 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const handlePolish = async () => {
     if (polishing || !task.body.trim()) return;
     const original = task.body;
+    const ownerId = task.id;
     setPolishing(true);
     const polished = await polishText(original, 'note');
     setPolishing(false);
     if (!polished || polished === original) return;
-    setPolishBackup(original);
+    setPolishBackup({ taskId: ownerId, text: original });
     onUpdateBody(polished);
   };
 
@@ -2354,11 +2363,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               )}
               <span>润色</span>
             </button>
-            {polishBackup !== null && (
+            {currentPolishBackup !== null && (
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateBody(polishBackup);
+                  onUpdateBody(currentPolishBackup.text);
                   setPolishBackup(null);
                 }}
                 title="撤销润色，恢复原文"
