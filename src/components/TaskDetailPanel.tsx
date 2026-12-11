@@ -193,6 +193,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const taskProgress = normalizeProgress(task.progress);
   const currentUndo = polishUndo[task.id];
   const [relatedOpen, setRelatedOpen] = useState(true);
+  const [stepDropActive, setStepDropActive] = useState(false);
   const relatedTasks = (allTasks || []).length
     ? [...(task.dependsOn || [])
         .map((id) => (allTasks || []).find((t) => t.id === id))
@@ -867,8 +868,28 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             )}
           </div>
 
-          {/* Steps */}
-          <div className="mt-3 space-y-1">
+          {/* Steps：把任务拖进来 = 自动加为关联任务（作为本任务的后续） */}
+          <div
+            className={`mt-3 space-y-1 rounded-md transition-colors ${
+              stepDropActive ? 'bg-[#2564cf]/8 ring-1 ring-[#2564cf]/40' : ''
+            }`}
+            onDragOver={(e) => {
+              if (!onAddDependency) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'link';
+              setStepDropActive(true);
+            }}
+            onDragLeave={() => setStepDropActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setStepDropActive(false);
+              if (!onAddDependency) return;
+              const draggedId =
+                e.dataTransfer.getData('text/task-id') || e.dataTransfer.getData('text/plain');
+              if (!draggedId || draggedId === task.id) return;
+              onAddDependency(draggedId, task.id);
+            }}
+          >
             {task.checklistItems.map((step) => (
               <div
                 key={step.id}
@@ -1055,6 +1076,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             )}
 
             {/* Add Step Input */}
+            {stepDropActive && (
+              <div className="px-1 pb-1 text-[11px] text-[#2564cf]">松开：把它加为后续任务</div>
+            )}
             <form onSubmit={handleStepSubmit} className="flex items-center gap-2.5 pt-1 px-1">
               <Plus className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
               <input
