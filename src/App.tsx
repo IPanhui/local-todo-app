@@ -19,6 +19,8 @@ import { ActiveView, Sidebar } from './components/Sidebar';
 import { TagsView } from './components/TagsView';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { TaskHistoryModal } from './components/TaskHistoryModal';
+import { DependencyGraphModal } from './components/DependencyGraphModal';
+import { wouldCreateCycle, indexTasks } from './utils/dependencies';
 import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
@@ -101,6 +103,7 @@ export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   // 任务级快照「任务历史」：关闭详情面板或切换任务时，若内容有变化自动存一份。
   const [taskHistoryId, setTaskHistoryId] = useState<string | null>(null);
+  const [graphOpen, setGraphOpen] = useState(false);
   const prevSelectedIdRef = useRef<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
@@ -757,6 +760,33 @@ export function App() {
     prevSelectedIdRef.current = selectedTaskId;
   }, [selectedTaskId, db.tasks, saveTaskSnapshot]);
 
+  const handleAddDependency = useCallback(
+    (taskId: string, predecessorId: string) => {
+      const byId = indexTasks(db.tasks);
+      const target = byId.get(taskId);
+      if (!target) return;
+      const current = target.dependsOn || [];
+      if (current.includes(predecessorId)) return;
+      if (wouldCreateCycle(taskId, predecessorId, byId)) {
+        showAppToast('无法添加：这两个任务会形成循环依赖');
+        return;
+      }
+      store.updateTask(taskId, { dependsOn: [...current, predecessorId] });
+    },
+    [db.tasks, store]
+  );
+
+  const handleRemoveDependency = useCallback(
+    (taskId: string, predecessorId: string) => {
+      const target = db.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      store.updateTask(taskId, {
+        dependsOn: (target.dependsOn || []).filter((id) => id !== predecessorId),
+      });
+    },
+    [db.tasks, store]
+  );
+
   const handleExportMarkdown = async (range: {
     mode: 'today' | 'custom';
     from?: string;
@@ -1167,6 +1197,7 @@ export function App() {
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onToggleMyDay={(id) => store.toggleTaskMyDay(id)}
             onDeleteTask={(id) => handleDeleteTaskWithConfirm(id)}
+            onOpenGraph={() => setGraphOpen(true)}
             onTaskContextMenu={(e, task) => {
               e.preventDefault();
               e.stopPropagation();
@@ -1295,6 +1326,11 @@ export function App() {
                   setNoteModalOrigin(rect ?? null);
                   setNoteModalTaskId(activeDetailTask.id);
                 }}
+                allTasks={db.tasks}
+                onAddDependency={handleAddDependency}
+                onRemoveDependency={handleRemoveDependency}
+                onSelectTask={(id) => setSelectedTaskId(id)}
+                onOpenGraph={() => setGraphOpen(true)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着
                   saveTaskSnapshot(activeDetailTask);
@@ -1671,6 +1707,17 @@ export function App() {
             status: snapshot.status,
             bodyLastModifiedDateTime: new Date().toISOString(),
           });
+        }}
+      />
+
+      <DependencyGraphModal
+        open={graphOpen}
+        darkMode={darkMode}
+        tasks={db.tasks}
+        onClose={() => setGraphOpen(false)}
+        onSelectTask={(id) => {
+          setGraphOpen(false);
+          setSelectedTaskId(id);
         }}
       />
 

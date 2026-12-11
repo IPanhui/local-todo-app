@@ -52,6 +52,8 @@ interface TaskRowProps {
   swipeRightLabel?: string;
   /** Flip the horizontal direction (some trackpad drivers report inverted deltaX). */
   swipeInvert?: boolean;
+  /** 依赖标记：前置未完成时显示「等待中」。 */
+  blockedLabel?: string;
   /** Action types, used to colour the revealed panel (like Microsoft To Do). */
   swipeLeftAction?: SwipeAction;
   swipeRightAction?: SwipeAction;
@@ -83,6 +85,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   swipeLeftLabel = '',
   swipeRightLabel = '',
   swipeInvert = false,
+  blockedLabel = '',
   swipeLeftAction = 'none',
   swipeRightAction = 'none',
   showProgress: showProgressProp = true,
@@ -274,6 +277,11 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           }`}
         >
           {renderTitleWithTags(task.title)}
+          {blockedLabel && (
+            <span className="ml-2 inline-flex items-center gap-1 align-middle px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400 whitespace-nowrap">
+              {blockedLabel}
+            </span>
+          )}
           {showProgress && (
             <span className="inline-flex items-center gap-1.5 ml-2 align-middle whitespace-nowrap">
               <span

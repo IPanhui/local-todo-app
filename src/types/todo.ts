@@ -60,7 +60,9 @@ export interface TodoTask {
   bodyLastModifiedDateTime: string | null;
   /** Recent note versions (newest first, capped at 5). */
   bodySnapshots?: NoteSnapshot[];
-  /** Full-task snapshots (newest first), used by 任务历史. */
+  /** Predecessor task ids this task waits for (依赖). */
+  dependsOn?: string[];
+  /** Full-task snapshots (newest first), used by 任务快照. */
   taskSnapshots?: TaskSnapshot[];
   checklistItems: ChecklistItem[];
   attachments: TaskAttachment[];

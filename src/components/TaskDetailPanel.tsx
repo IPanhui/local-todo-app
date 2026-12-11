@@ -53,6 +53,7 @@ import { ProgressBar } from './ProgressBar';
 import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import { useFieldUndo } from '../hooks/useFieldUndo';
 import { RichNoteTextarea } from './RichNoteTextarea';
+import { TaskDependencies } from './TaskDependencies';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -111,6 +112,12 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 依赖关系相关。 */
+  allTasks?: TodoTask[];
+  onAddDependency?: (taskId: string, predecessorId: string) => void;
+  onRemoveDependency?: (taskId: string, predecessorId: string) => void;
+  onSelectTask?: (taskId: string) => void;
+  onOpenGraph?: () => void;
   /** 打开「任务快照」（任务级快照）。 */
   onOpenTaskHistory?: () => void;
   taskAgentConversation?: AgentConversation | null;
@@ -154,6 +161,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onPreviewAttachment,
   onExpandNote,
   onOpenTaskHistory,
+  allTasks,
+  onAddDependency,
+  onRemoveDependency,
+  onSelectTask,
+  onOpenGraph,
   taskAgentConversation,
   agentSending = false,
   agentProgress = '',
@@ -1898,6 +1910,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           </div>
         )}
       </div>
+
+      {allTasks && onAddDependency && onRemoveDependency && onSelectTask && onOpenGraph && (
+        <div className="px-4">
+          <TaskDependencies
+            task={task}
+            allTasks={allTasks}
+            darkMode={darkMode}
+            onAddDependency={onAddDependency}
+            onRemoveDependency={onRemoveDependency}
+            onSelectTask={onSelectTask}
+            onOpenGraph={onOpenGraph}
+          />
+        </div>
+      )}
 
       {/* Footer */}
       <div

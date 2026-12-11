@@ -98,7 +98,8 @@ export const RichNoteTextarea: React.FC<RichNoteTextareaProps> = ({
         onSelect={onSelect}
         onBlur={onBlur}
         onScroll={syncScroll}
-        className={`relative bg-transparent caret-[#323130] dark:caret-[#f3f2f1] text-transparent selection:bg-[#2564cf]/25 placeholder:text-[#8a8886] ${className}`}
+        style={{ caretColor: "#2564cf" }}
+        className={`relative bg-transparent text-transparent selection:bg-[#2564cf]/25 placeholder:text-[#8a8886] ${className}`}
       />
     </div>
   );
