@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Link2, Maximize2, Minus, Plus, Search, X } from 'lucide-react';
+import { Check, Link2, Maximize2, Minus, Plus, Search, Trash2, X } from 'lucide-react';
 import { TodoTask } from '../types/todo';
 import { buildDependencyGraph, indexTasks, predecessorsOf, successorsOf } from '../utils/dependencies';
 
@@ -44,6 +44,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [focusId, setFocusId] = useState<string | null>(null);
   const [linkMode, setLinkMode] = useState(false);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{ kind: 'node' | 'edge'; id: string } | null>(null);
+  const [clearArmed, setClearArmed] = useState(false);
   const [query, setQuery] = useState('');
   const [dropHint, setDropHint] = useState<string | null>(null);
   // 拖动节点后的位置偏移（相对于自动分层布局）
@@ -73,6 +75,17 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
 
   /** Nodes shown on the canvas: tasks that take part in a dependency + the focused one. */
   const graphTasks = useMemo(() => {
+    if (focusTaskId) {
+      // 每个任务有自己的画布：只显示它 + 直接关联的前置/后续
+      const focus = scopedTasks.find((t) => t.id === focusTaskId);
+      if (!focus) return [];
+      const ids = new Set<string>([focus.id, ...predecessorsOf(focus)]);
+      for (const t of scopedTasks) {
+        if (predecessorsOf(t).includes(focus.id)) ids.add(t.id);
+      }
+      return scopedTasks.filter((t) => ids.has(t.id));
+    }
+    // 从列表打开：显示当前列表里有依赖的任务
     const involved = new Set<string>();
     for (const t of scopedTasks) {
       if (predecessorsOf(t).length > 0) {
@@ -80,36 +93,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         for (const p of predecessorsOf(t)) involved.add(p);
       }
     }
-    if (focusTaskId) {
-      // 从详情打开时：只画当前任务所在的那条链（所有前置 + 所有后续）
-      const byId = indexTasks(tasks);
-      const seen = new Set<string>([focusTaskId]);
-      const walk = (id: string, dir: 'up' | 'down') => {
-        const task = byId.get(id);
-        if (!task) return;
-        const next =
-          dir === 'up'
-            ? predecessorsOf(task)
-            : tasks.filter((t) => predecessorsOf(t).includes(id)).map((t) => t.id);
-        for (const nid of next) {
-          if (seen.has(nid)) continue;
-          seen.add(nid);
-          walk(nid, dir);
-        }
-      };
-      walk(focusTaskId, 'up');
-      walk(focusTaskId, 'down');
-      for (const id of seen) involved.add(id);
-    } else {
-      for (const t of tasks) {
-        if (predecessorsOf(t).length > 0) {
-          involved.add(t.id);
-          for (const p of predecessorsOf(t)) involved.add(p);
-        }
-      }
-    }
     return scopedTasks.filter((t) => involved.has(t.id));
-  }, [tasks, focusTaskId]);
+  }, [scopedTasks, focusTaskId]);
 
   const { positions, edges, width, height } = useMemo(() => {
     const graph = buildDependencyGraph(graphTasks);
@@ -179,6 +164,33 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     for (const id of [...up, ...down]) all.add(id);
     return all;
   }, [focusId, byId, tasks]);
+
+  // 选中节点/连线后按 Delete 删除
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (!selected || !onRemoveDependency) return;
+      e.preventDefault();
+      if (selected.kind === 'edge') {
+        const [from, to] = selected.id.split('->');
+        if (from && to) onRemoveDependency(to, from);
+      } else if (focusTaskId) {
+        // 节点：删除它与当前任务之间的依赖关系（移出画布）
+        const nodeId = selected.id;
+        const focus = focusTaskId;
+        const focusTask = scopedTasks.find((t) => t.id === focus);
+        const node = scopedTasks.find((t) => t.id === nodeId);
+        if (focusTask && node) {
+          if (predecessorsOf(focusTask).includes(nodeId)) onRemoveDependency(focus, nodeId);
+          else if (predecessorsOf(node).includes(focus)) onRemoveDependency(nodeId, focus);
+        }
+      }
+      setSelected(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, selected, onRemoveDependency, focusTaskId, scopedTasks]);
 
   const zoomBy = (factor: number, clientX?: number, clientY?: number) => {
     setView((v) => {
@@ -313,7 +325,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         setLinkFrom(null);
         return;
       }
-      setFocusId((prev) => (prev === taskId ? null : taskId));
+      setFocusId(taskId);
+      setSelected({ kind: 'node', id: taskId });
     },
     [linkMode, linkFrom, onCreateDependency]
   );
@@ -395,6 +408,32 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {onRemoveDependency && edges.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!clearArmed) {
+                    setClearArmed(true);
+                    window.setTimeout(() => setClearArmed(false), 4000);
+                    return;
+                  }
+                  for (const edge of edges) onRemoveDependency(edge.to, edge.from);
+                  setSelected(null);
+                  setClearArmed(false);
+                }}
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[12px] cursor-pointer ${
+                  clearArmed
+                    ? 'bg-[#d13438] text-white'
+                    : darkMode
+                    ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                    : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                }`}
+                title="清空画布上的所有依赖关系"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{clearArmed ? '确认清空？' : '清空画布'}</span>
+              </button>
+            )}
             {onCreateDependency && (
               <button
                 type="button"
@@ -549,15 +588,42 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                     const y2 = to.y + NODE_H / 2;
                     const midX = (x1 + x2) / 2;
                     return (
-                      <path
-                        key={`${edge.from}-${edge.to}-${i}`}
-                        d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-                        stroke={highlight ? '#2564cf' : darkMode ? '#5c5c5c' : '#c8c6c4'}
-                        strokeWidth={highlight ? 2.2 : 1.4}
-                        fill="none"
-                        markerEnd="url(#dep-arrow)"
-                        opacity={chain && !highlight ? 0.35 : 1}
-                      />
+                      <g key={`${edge.from}-${edge.to}-${i}`}>
+                        <path
+                          d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
+                          stroke="transparent"
+                          strokeWidth={14}
+                          fill="none"
+                          className="cursor-pointer"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setSelected({ kind: 'edge', id: edge.from + '->' + edge.to });
+                          }}
+                        />
+                        <path
+                          d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
+                          stroke={
+                            selected?.kind === 'edge' && selected.id === edge.from + '->' + edge.to
+                              ? '#d13438'
+                              : highlight
+                              ? '#2564cf'
+                              : darkMode
+                              ? '#5c5c5c'
+                              : '#c8c6c4'
+                          }
+                          strokeWidth={
+                            selected?.kind === 'edge' && selected.id === edge.from + '->' + edge.to
+                              ? 3
+                              : highlight
+                              ? 2.2
+                              : 1.4
+                          }
+                          fill="none"
+                          markerEnd="url(#dep-arrow)"
+                          opacity={chain && !highlight ? 0.35 : 1}
+                          pointerEvents="none"
+                        />
+                      </g>
                     );
                   })}
                   {graphTasks.map((task) => {
@@ -631,6 +697,26 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                             {task.title || '(无标题)'}
                           </div>
                         </foreignObject>
+                        {selected?.kind === 'node' && selected.id === task.id && onRemoveDependency && focusTaskId && (
+                          <g
+                            transform={`translate(${NODE_W - 4}, -4)`}
+                            className="cursor-pointer"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              const focusTask = scopedTasks.find((t) => t.id === focusTaskId);
+                              if (!focusTask) return;
+                              if (predecessorsOf(focusTask).includes(task.id)) {
+                                onRemoveDependency(focusTaskId, task.id);
+                              } else if (predecessorsOf(task).includes(focusTaskId)) {
+                                onRemoveDependency(task.id, focusTaskId);
+                              }
+                              setSelected(null);
+                            }}
+                          >
+                            <circle r={9} cx={9} cy={9} fill="#d13438" />
+                            <path d="M 6 6 L 12 12 M 12 6 L 6 12" stroke="#fff" strokeWidth={1.8} strokeLinecap="round" />
+                          </g>
+                        )}
                         {done && (
                           <g transform={`translate(${NODE_W - 20}, 8)`}>
                             <circle r={7} cx={7} cy={7} fill="#107c10" />
@@ -656,7 +742,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
           <span>从左栏拖任务到画布：左侧=前置，右侧=后续</span>
           <span>拖动空白处平移 · 滚轮缩放</span>
           <span>点节点高亮整条链（再点取消）</span>
-          <span>双击节点打开任务</span>
+          <span>双击节点打开任务 · 选中节点/连线后按 Delete 或点红色 × 移出画布</span>
           {linkMode && <span className="text-[#2564cf]">{linkFrom ? '已选前置，请点后续节点' : '请点前置节点'}</span>}
         </div>
       </div>
