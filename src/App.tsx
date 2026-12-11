@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Check, Clock, RotateCcw, X } from 'lucide-react';
 import { AgentWorkspace } from './components/AgentWorkspace';
 import { CalendarView } from './components/CalendarView';
@@ -18,6 +18,7 @@ import { MyDaySuggestionsDrawer } from './components/MyDaySuggestionsDrawer';
 import { ActiveView, Sidebar } from './components/Sidebar';
 import { TagsView } from './components/TagsView';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
+import { TaskHistoryModal } from './components/TaskHistoryModal';
 import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
@@ -98,6 +99,9 @@ export function App() {
   // Effective keyboard shortcuts (defaults + user overrides).
   const shortcuts = useMemo(() => resolveShortcuts(db.settings.shortcuts), [db.settings.shortcuts]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  // 任务级快照「任务历史」：关闭详情面板或切换任务时，若内容有变化自动存一份。
+  const [taskHistoryId, setTaskHistoryId] = useState<string | null>(null);
+  const prevSelectedIdRef = useRef<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [visibleOrderIds, setVisibleOrderIds] = useState<string[]>([]);
   const selectionAnchorIdRef = useRef<string | null>(null);
@@ -688,6 +692,71 @@ export function App() {
     doDelete();
   };
 
+  const taskSnapshotSignature = (task: TodoTask) =>
+    JSON.stringify([
+      task.title,
+      task.body,
+      task.importance,
+      task.progress ?? 0,
+      task.dueDate,
+      task.reminderDateTime,
+      task.status,
+      (task.checklistItems || []).map((s) => [s.id, s.displayName, s.isChecked]),
+    ]);
+
+  const saveTaskSnapshot = useCallback(
+    (task: TodoTask) => {
+      if ((db.settings.taskSnapshotMode ?? 'onClose') === 'off') return;
+      const existing = task.taskSnapshots || [];
+      if (existing[0] && taskSnapshotSignature(task) === existing[0].signature) return;
+      const at = new Date().toISOString();
+      const snapshot = {
+        at,
+        title: task.title,
+        body: task.body,
+        checklistItems: task.checklistItems || [],
+        dueDate: task.dueDate,
+        reminderDateTime: task.reminderDateTime,
+        importance: task.importance,
+        progress: task.progress ?? 0,
+        status: task.status,
+        signature: taskSnapshotSignature(task),
+      };
+      const retentionDays = db.settings.taskSnapshotRetentionDays ?? 90;
+      const cutoff =
+        retentionDays > 0 ? Date.now() - retentionDays * 24 * 60 * 60 * 1000 : 0;
+      const kept = existing.filter((s) => {
+        const t = Date.parse(s.at);
+        return Number.isNaN(t) || t >= cutoff;
+      });
+      let next = [snapshot, ...kept];
+      const limitMb = db.settings.snapshotSizeLimitMb ?? 0;
+      if (limitMb > 0) {
+        const limitBytes = limitMb * 1024 * 1024;
+        let size = 0;
+        const trimmed: typeof next = [];
+        for (const snap of next) {
+          size += JSON.stringify(snap).length;
+          if (size > limitBytes) break;
+          trimmed.push(snap);
+        }
+        next = trimmed;
+      }
+      store.updateTask(task.id, { taskSnapshots: next });
+    },
+    [db.settings.taskSnapshotMode, db.settings.taskSnapshotRetentionDays, db.settings.snapshotSizeLimitMb, store]
+  );
+
+  // 关闭详情面板或切换任务时，把有变化的任务存进「任务历史」
+  useEffect(() => {
+    const prevId = prevSelectedIdRef.current;
+    if (prevId && prevId !== selectedTaskId) {
+      const prevTask = db.tasks.find((t) => t.id === prevId);
+      if (prevTask) saveTaskSnapshot(prevTask);
+    }
+    prevSelectedIdRef.current = selectedTaskId;
+  }, [selectedTaskId, db.tasks, saveTaskSnapshot]);
+
   const handleExportMarkdown = async (range: {
     mode: 'today' | 'custom';
     from?: string;
@@ -1226,6 +1295,7 @@ export function App() {
                   setNoteModalOrigin(rect ?? null);
                   setNoteModalTaskId(activeDetailTask.id);
                 }}
+                onOpenTaskHistory={() => setTaskHistoryId(activeDetailTask.id)}
                 taskAgentConversation={
                   aiEnabled
                     ? agent.conversations.find((c) => c.taskId === activeDetailTask.id) || null
@@ -1572,6 +1642,32 @@ export function App() {
         }}
         snapshotMode={db.settings.noteSnapshotMode ?? 'onClose'}
         snapshotRetentionDays={db.settings.noteSnapshotRetentionDays ?? 30}
+        snapshotSizeLimitMb={db.settings.snapshotSizeLimitMb ?? 0}
+      />
+
+      <TaskHistoryModal
+        open={Boolean(taskHistoryId)}
+        darkMode={darkMode}
+        task={db.tasks.find((t) => t.id === taskHistoryId)}
+        onClose={() => setTaskHistoryId(null)}
+        onSaveNow={() => {
+          const target = db.tasks.find((t) => t.id === taskHistoryId);
+          if (target) saveTaskSnapshot(target);
+        }}
+        onRestore={(snapshot) => {
+          if (!taskHistoryId) return;
+          store.updateTask(taskHistoryId, {
+            title: snapshot.title,
+            body: snapshot.body,
+            checklistItems: snapshot.checklistItems,
+            dueDate: snapshot.dueDate,
+            reminderDateTime: snapshot.reminderDateTime,
+            importance: snapshot.importance,
+            progress: snapshot.progress,
+            status: snapshot.status,
+            bodyLastModifiedDateTime: new Date().toISOString(),
+          });
+        }}
       />
 
       <ListEmojiModal

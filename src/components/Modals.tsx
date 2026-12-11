@@ -44,7 +44,7 @@ import {
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
 import { polishText } from '../utils/aiPolish';
 import { useFieldUndo } from '../hooks/useFieldUndo';
-import { openExternalUrl } from '../utils/desktop';
+import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import {
   forgetPolishUndo,
   getPolishUndoSnapshot,
@@ -702,13 +702,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-center justify-between gap-3 py-2">
                   <div className="text-[13px] font-medium">保留天数</div>
                   <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
-                    {[7, 14, 30, 90].map((days) => {
-                      const active = (settings.noteSnapshotRetentionDays ?? 30) === days;
+                    {[
+                      { days: 7, label: '7 天' },
+                      { days: 14, label: '14 天' },
+                      { days: 30, label: '30 天' },
+                      { days: 90, label: '90 天' },
+                      { days: 0, label: '一直保存' },
+                    ].map((opt) => {
+                      const active = (settings.noteSnapshotRetentionDays ?? 30) === opt.days;
                       return (
                         <button
-                          key={days}
+                          key={opt.days}
                           type="button"
-                          onClick={() => onUpdateSettings({ noteSnapshotRetentionDays: days })}
+                          onClick={() => onUpdateSettings({ noteSnapshotRetentionDays: opt.days })}
                           className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
                             active
                               ? 'text-white'
@@ -718,7 +724,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }`}
                           style={active ? { backgroundColor: '#2564cf' } : undefined}
                         >
-                          {days} 天
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="text-[13px] font-medium">存储上限</div>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    {[
+                      { mb: 0, label: '不限' },
+                      { mb: 10, label: '10 MB' },
+                      { mb: 50, label: '50 MB' },
+                      { mb: 200, label: '200 MB' },
+                    ].map((opt) => {
+                      const active = (settings.snapshotSizeLimitMb ?? 0) === opt.mb;
+                      return (
+                        <button
+                          key={opt.mb}
+                          type="button"
+                          onClick={() => onUpdateSettings({ snapshotSizeLimitMb: opt.mb })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3">
+                <div className="text-[12px] font-semibold text-[#2564cf] uppercase mb-1">
+                  任务历史（任务级快照）
+                </div>
+                <div className="text-[11.5px] text-[#8a8886] mb-2">
+                  关闭任务详情或切换任务时，若内容有变化自动保存一份；详情面板里点「历史」查看与恢复
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="text-[13px] font-medium">保存时机</div>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    {[
+                      { value: 'onClose' as const, label: '关闭详情时' },
+                      { value: 'off' as const, label: '关闭功能' },
+                    ].map((opt) => {
+                      const active = (settings.taskSnapshotMode ?? 'onClose') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onUpdateSettings({ taskSnapshotMode: opt.value })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="text-[13px] font-medium">保留天数</div>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    {[
+                      { days: 30, label: '30 天' },
+                      { days: 90, label: '90 天' },
+                      { days: 180, label: '180 天' },
+                      { days: 0, label: '一直保存' },
+                    ].map((opt) => {
+                      const active = (settings.taskSnapshotRetentionDays ?? 90) === opt.days;
+                      return (
+                        <button
+                          key={opt.days}
+                          type="button"
+                          onClick={() => onUpdateSettings({ taskSnapshotRetentionDays: opt.days })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {opt.label}
                         </button>
                       );
                     })}
@@ -1786,93 +1889,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
 
-              {/* Markdown export with a date range */}
-              <div className="pt-3 border-t border-[#edebe9] dark:border-[#3b3a39] space-y-2">
-                <div>
-                  <div className="text-[12px] font-semibold text-[#2564cf] uppercase">
-                    导出 Markdown
-                  </div>
-                  <div className="text-[11.5px] text-[#8a8886] mt-0.5">
-                    按截止日期筛选，含备注与子任务，按列表分组；完成后弹出保存对话框
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {(
-                    [
-                      { value: 'today' as const, label: '今天' },
-                      { value: 'custom' as const, label: '自定义范围' },
-                    ]
-                  ).map((opt) => {
-                    const active = mdMode === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setMdMode(opt.value)}
-                        className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
-                          active
-                            ? 'text-white'
-                            : darkMode
-                            ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
-                            : 'text-[#605e5c] hover:bg-[#f3f2f1]'
-                        }`}
-                        style={active ? { backgroundColor: '#2564cf' } : undefined}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                  {mdMode === 'custom' && (
-                    <>
-                      <input
-                        type="date"
-                        value={mdFrom}
-                        onChange={(e) => setMdFrom(e.target.value)}
-                        className={`px-2 py-1 rounded border text-[12px] outline-none ${
-                          darkMode
-                            ? 'bg-[#1f1e1d] border-[#3b3a39] text-[#f3f2f1]'
-                            : 'bg-white border-[#edebe9] text-[#323130]'
-                        }`}
-                      />
-                      <span className="text-[12px] text-[#8a8886]">~</span>
-                      <input
-                        type="date"
-                        value={mdTo}
-                        onChange={(e) => setMdTo(e.target.value)}
-                        className={`px-2 py-1 rounded border text-[12px] outline-none ${
-                          darkMode
-                            ? 'bg-[#1f1e1d] border-[#3b3a39] text-[#f3f2f1]'
-                            : 'bg-white border-[#edebe9] text-[#323130]'
-                        }`}
-                      />
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    disabled={mdBusy}
-                    onClick={async () => {
-                      if (!onExportMarkdown) return;
-                      setMdBusy(true);
-                      setMdMsg(null);
-                      const res = await onExportMarkdown({
-                        mode: mdMode,
-                        from: mdFrom || undefined,
-                        to: mdTo || undefined,
-                      });
-                      setMdBusy(false);
-                      if (res.ok) setMdMsg(`已导出：${res.path || ''}`);
-                      else if (res.canceled) setMdMsg('已取消');
-                      else setMdMsg(res.error || '导出失败');
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] bg-[#2564cf] text-white hover:bg-[#1e53b0] cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    {mdBusy ? '导出中…' : '导出 Markdown'}
-                  </button>
-                </div>
-                {mdMsg && <div className="text-[11.5px] text-[#8a8886] break-all">{mdMsg}</div>}
-              </div>
-
               {/* Backup & Reset */}
               <div className="flex items-center gap-2 pt-3 border-t border-[#edebe9] dark:border-[#3b3a39]">
                 <button
@@ -2525,8 +2541,10 @@ interface NoteEditorModalProps {
   onUpdateTaskFor?: (taskId: string, patch: Partial<TodoTask>) => void;
   /** When to auto-save a note version snapshot. */
   snapshotMode?: NoteSnapshotMode;
-  /** Snapshot retention in days (Obsidian-style). */
+  /** Snapshot retention in days (Obsidian-style); 0 = forever. */
   snapshotRetentionDays?: number;
+  /** Cap on snapshot storage in MB; 0 = unlimited. */
+  snapshotSizeLimitMb?: number;
 }
 
 export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
@@ -2539,6 +2557,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onUpdateTaskFor,
   snapshotMode = 'onClose',
   snapshotRetentionDays = 30,
+  snapshotSizeLimitMb = 0,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -2578,13 +2597,27 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
         ? currentTask.bodySnapshots || []
         : lastSnapshotsRef.current;
     if (list[0]?.text === value) return;
-    // Obsidian-style retention: drop versions older than the configured days, keep 30 max.
-    const cutoff = Date.now() - Math.max(1, snapshotRetentionDays) * 24 * 60 * 60 * 1000;
+    // Retention: 0 天 = 一直保存；超过天数或超过存储上限时从最旧的开始丢弃。
+    const cutoff =
+      snapshotRetentionDays > 0
+        ? Date.now() - snapshotRetentionDays * 24 * 60 * 60 * 1000
+        : 0;
     const kept = list.filter((s) => {
       const at = Date.parse(s.at);
       return Number.isNaN(at) || at >= cutoff;
     });
-    const next = [{ at: new Date().toISOString(), text: value }, ...kept];
+    let next = [{ at: new Date().toISOString(), text: value }, ...kept];
+    if (snapshotSizeLimitMb > 0) {
+      const limitBytes = snapshotSizeLimitMb * 1024 * 1024;
+      let size = 0;
+      const trimmed: typeof next = [];
+      for (const snap of next) {
+        size += JSON.stringify(snap).length;
+        if (size > limitBytes) break;
+        trimmed.push(snap);
+      }
+      next = trimmed;
+    }
     lastSnapshotsRef.current = next;
     onUpdateTaskFor(taskId, { bodySnapshots: next });
   };
@@ -2820,6 +2853,12 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             ref={textareaRef}
             value={task.body}
             onChange={(e) => bodyUndo.apply(e.target.value)}
+            onClick={(e) => {
+              // Click a link in the note to open it; Alt/Ctrl+click edits its text.
+              if (e.altKey || e.ctrlKey || e.metaKey) return;
+              const url = urlAtTextareaCaret(e.currentTarget);
+              if (url) openExternalUrl(url);
+            }}
             onKeyDown={(e) => {
               if (bodyUndo.onKeyDown(e)) return;
               if (e.key === 'Escape') {

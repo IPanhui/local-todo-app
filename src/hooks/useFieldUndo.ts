@@ -1,10 +1,12 @@
 import { useRef } from 'react';
 
 /**
- * Multi-step undo for a controlled text field.
+ * Multi-step undo / redo for a controlled text field.
  *
  * Snapshots are pushed at most once per `groupMs` so a burst of typing undoes as one
- * step instead of one character at a time. Ctrl/Cmd+Z restores the previous snapshot.
+ * step instead of one character at a time.
+ *
+ * Shortcuts: Ctrl/Cmd+Z = 撤回, Ctrl/Cmd+Shift+Z 或 Ctrl+Y = 反撤回（重做）。
  */
 export function useFieldUndo(
   value: string,
@@ -12,16 +14,17 @@ export function useFieldUndo(
   max = 20,
   groupMs = 800
 ) {
-  const stackRef = useRef<string[]>([]);
+  const undoStackRef = useRef<string[]>([]);
+  const redoStackRef = useRef<string[]>([]);
   const lastPushRef = useRef(0);
 
   const apply = (next: string) => {
     const now = Date.now();
     if (now - lastPushRef.current > groupMs) {
-      // Only record a real edit, not an identical value.
       if (next !== value) {
-        stackRef.current.push(value);
-        if (stackRef.current.length > max) stackRef.current.shift();
+        undoStackRef.current.push(value);
+        if (undoStackRef.current.length > max) undoStackRef.current.shift();
+        redoStackRef.current = [];
       }
     }
     lastPushRef.current = now;
@@ -29,20 +32,41 @@ export function useFieldUndo(
   };
 
   const undo = (): boolean => {
-    const prev = stackRef.current.pop();
+    const prev = undoStackRef.current.pop();
     if (prev === undefined) return false;
+    redoStackRef.current.push(value);
+    if (redoStackRef.current.length > max) redoStackRef.current.shift();
+    lastPushRef.current = 0;
     onChange(prev);
     return true;
   };
 
+  const redo = (): boolean => {
+    const next = redoStackRef.current.pop();
+    if (next === undefined) return false;
+    undoStackRef.current.push(value);
+    if (undoStackRef.current.length > max) undoStackRef.current.shift();
+    lastPushRef.current = 0;
+    onChange(next);
+    return true;
+  };
+
   const onKeyDown = (e: React.KeyboardEvent): boolean => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return false;
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) {
       e.preventDefault();
       undo();
+      return true;
+    }
+    if ((key === 'z' && e.shiftKey) || key === 'y') {
+      e.preventDefault();
+      redo();
       return true;
     }
     return false;
   };
 
-  return { apply, undo, onKeyDown };
+  return { apply, undo, redo, onKeyDown };
 }

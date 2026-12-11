@@ -28,6 +28,20 @@ export interface TaskAttachment {
 
 export type CategoryColor = 'blue' | 'green' | 'orange' | 'purple' | 'red' | 'yellow';
 
+/** A full copy of a task, used by 任务历史（任务级快照）. */
+export interface TaskSnapshot {
+  at: string;
+  title: string;
+  body: string;
+  checklistItems: ChecklistItem[];
+  dueDate: string | null;
+  reminderDateTime: string | null;
+  importance: Importance;
+  progress: number;
+  status: 'notStarted' | 'completed';
+  /** Signature used to skip unchanged snapshots. */
+  signature?: string;
+}
 export interface TodoTask {
   id: string;
   listId: string;
@@ -46,6 +60,8 @@ export interface TodoTask {
   bodyLastModifiedDateTime: string | null;
   /** Recent note versions (newest first, capped at 5). */
   bodySnapshots?: NoteSnapshot[];
+  /** Full-task snapshots (newest first), used by 任务历史. */
+  taskSnapshots?: TaskSnapshot[];
   checklistItems: ChecklistItem[];
   attachments: TaskAttachment[];
   order: number;
@@ -193,6 +209,11 @@ export interface AppSettings {
   noteSnapshotMode?: NoteSnapshotMode;
   /** How many days note snapshots are kept (Obsidian-style retention). */
   noteSnapshotRetentionDays?: number;
+  /** Task-level snapshot retention in days (0 = forever). */
+  taskSnapshotMode?: 'onClose' | 'off';
+  taskSnapshotRetentionDays?: number;
+  /** Cap on total snapshot storage in MB (0 = unlimited). */
+  snapshotSizeLimitMb?: number;
   /** Flip horizontal swipe direction when the trackpad reports inverted deltas. */
   swipeInvert?: boolean;
   swipeRightAction?: SwipeAction;

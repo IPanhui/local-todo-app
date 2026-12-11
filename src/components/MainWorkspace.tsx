@@ -66,6 +66,8 @@ import { useTagAssist } from '../hooks/useTagAssist';
 import { TagSummary } from '../utils/tags';
 import { normalizeProgress } from '../utils/progress';
 import { TaskRow } from './TaskRow';
+import { CopyMarkdownModal } from './CopyMarkdownModal';
+import { useFieldUndo } from '../hooks/useFieldUndo';
 import { Virtuoso } from 'react-virtuoso';
 
 interface MainWorkspaceProps {
@@ -236,9 +238,12 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const [completedExpanded, setCompletedExpanded] = useState(true);
   const [printMode, setPrintMode] = useState(false);
+  const [mdCopyOpen, setMdCopyOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [renameText, setRenameText] = useState('');
+  const renameUndo = useFieldUndo(renameText, setRenameText);
+  const addUndo = useFieldUndo(newTitle, setNewTitle);
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const wallpaperInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -1362,7 +1367,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                 <input
                   autoFocus
                   value={renameText}
-                  onChange={(e) => setRenameText(e.target.value)}
+                  onChange={(e) => renameUndo.apply(e.target.value)}
                   onBlur={() => {
                     if (renameText.trim()) {
                       onUpdateList(currentList.id, { displayName: renameText.trim() });
@@ -1624,14 +1629,17 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
                       <button
                         type="button"
-                        onClick={handleCopyTodayCompletedMarkdown}
-                        title="将当前列表今天已完成的任务复制为 Markdown 文本"
+                        onClick={() => {
+                          setShowOptionsMenu(false);
+                          setMdCopyOpen(true);
+                        }}
+                        title="选择范围（今天 / 自定义日期）后复制为 Markdown"
                         className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
                           darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
                         }`}
                       >
                         <ClipboardCopy className="w-4 h-4 text-[#8a8886]" />
-                        <span>复制为 Markdown 格式</span>
+                        <span>复制为 Markdown…</span>
                       </button>
 
                       {currentList && !currentList.isDefault && (
@@ -1935,11 +1943,14 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                   setInputFocused(false);
                   tagAssist.close();
                 }}
-                onKeyDown={(e) => tagAssist.onKeyDown(e)}
+                onKeyDown={(e) => {
+                  if (addUndo.onKeyDown(e)) return;
+                  tagAssist.onKeyDown(e);
+                }}
                 onSelect={() => tagAssist.syncToken()}
                 onClick={() => tagAssist.syncToken()}
                 onChange={(e) => {
-                  setNewTitle(e.target.value);
+                  addUndo.apply(e.target.value);
                   setIgnoreSmartDate(false);
                   window.requestAnimationFrame(() => tagAssist.syncToken());
                 }}
@@ -2404,6 +2415,13 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         )}
       </div>
       )}
+      <CopyMarkdownModal
+        open={mdCopyOpen}
+        darkMode={darkMode}
+        tasks={tasks}
+        lists={lists}
+        onClose={() => setMdCopyOpen(false)}
+      />
     </main>
   );
 };

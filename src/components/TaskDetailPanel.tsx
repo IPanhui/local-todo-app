@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   GripVertical,
+  History,
   Loader2,
   Maximize2,
   MoreHorizontal,
@@ -49,7 +50,7 @@ import {
   subscribePolishUndo,
 } from '../utils/polishUndo';
 import { ProgressBar } from './ProgressBar';
-import { openExternalUrl } from '../utils/desktop';
+import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import { useFieldUndo } from '../hooks/useFieldUndo';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
@@ -109,6 +110,8 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 打开「任务历史」（任务级快照）。 */
+  onOpenTaskHistory?: () => void;
   taskAgentConversation?: AgentConversation | null;
   agentSending?: boolean;
   agentProgress?: string;
@@ -149,6 +152,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onRemoveAttachment,
   onPreviewAttachment,
   onExpandNote,
+  onOpenTaskHistory,
   taskAgentConversation,
   agentSending = false,
   agentProgress = '',
@@ -173,6 +177,49 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const taskProgress = normalizeProgress(task.progress);
   const currentUndo = polishUndo[task.id];
   const titleUndo = useFieldUndo(task.title, (next) => onUpdateTask({ title: next }));
+  // 子任务标题的多步撤回：每个 step 各自一条历史（Ctrl+Z / Ctrl+Shift+Z）。
+  const stepUndoRef = useRef<Map<string, { stack: string[]; redo: string[]; last: number }>>(new Map());
+  const stepHistory = (id: string) => {
+    let entry = stepUndoRef.current.get(id);
+    if (!entry) {
+      entry = { stack: [], redo: [], last: 0 };
+      stepUndoRef.current.set(id, entry);
+    }
+    return entry;
+  };
+  const applyStepEdit = (id: string, prev: string, next: string) => {
+    const entry = stepHistory(id);
+    const now = Date.now();
+    if (now - entry.last > 800 && next !== prev) {
+      entry.stack.push(prev);
+      if (entry.stack.length > 20) entry.stack.shift();
+      entry.redo = [];
+    }
+    entry.last = now;
+    onUpdateStep(id, next);
+  };
+  const stepUndoKey = (id: string, current: string, e: React.KeyboardEvent): boolean => {
+    if (!(e.ctrlKey || e.metaKey)) return false;
+    const key = e.key.toLowerCase();
+    const entry = stepHistory(id);
+    if (key === 'z' && !e.shiftKey) {
+      const prev = entry.stack.pop();
+      if (prev === undefined) return false;
+      entry.redo.push(current);
+      e.preventDefault();
+      onUpdateStep(id, prev);
+      return true;
+    }
+    if ((key === 'z' && e.shiftKey) || key === 'y') {
+      const next = entry.redo.pop();
+      if (next === undefined) return false;
+      entry.stack.push(current);
+      e.preventDefault();
+      onUpdateStep(id, next);
+      return true;
+    }
+    return false;
+  };
   const noteUndo = useFieldUndo(task.body, (next) => onUpdateTask({ body: next }));
   const [datePickerKind, setDatePickerKind] = useState<{
     kind: 'due' | 'reminder';
@@ -826,10 +873,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     if (el) autoResizeStepTextarea(el);
                   }}
                   onChange={(e) => {
-                    onUpdateStep(step.id, e.target.value);
+                    applyStepEdit(step.id, step.displayName, e.target.value);
                     autoResizeStepTextarea(e.currentTarget);
                   }}
                   onKeyDown={(e) => {
+                    if (stepUndoKey(step.id, step.displayName, e)) return;
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       e.currentTarget.blur();
@@ -1559,6 +1607,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     <Maximize2 className="w-3.5 h-3.5" />
                   </button>
                 )}
+                {onOpenTaskHistory && (
+                  <button
+                    type="button"
+                    onClick={onOpenTaskHistory}
+                    title={`任务历史（${(task.taskSnapshots || []).length} 个版本）`}
+                    aria-label="任务历史"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>历史{(task.taskSnapshots || []).length ? `(${(task.taskSnapshots || []).length})` : ''}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1572,7 +1632,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 window.requestAnimationFrame(() => noteAssist.syncToken());
               }}
               onSelect={() => noteAssist.syncToken()}
-              onClick={() => noteAssist.syncToken()}
+              onClick={(e) => {
+                noteAssist.syncToken();
+                // Clicking a URL inside the note opens it (Microsoft To Do behaviour);
+                // hold Alt/Ctrl to place the caret and edit it instead.
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
+                const url = urlAtTextareaCaret(e.currentTarget);
+                if (url) openExternalUrl(url);
+              }}
               onKeyDown={(e) => {
                 if (noteUndo.onKeyDown(e)) return;
                 noteAssist.onKeyDown(e);

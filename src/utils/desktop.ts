@@ -53,3 +53,21 @@ export async function saveTextFile(content: string, defaultName: string): Promis
     return { ok: false, error: (err as Error).message };
   }
 }
+
+/**
+ * URL under the click in a textarea.
+ *
+ * Textareas cannot host real anchors, so the note field detects a link around the caret
+ * and opens it — the same behaviour as Microsoft To Do's rich note editor.
+ */
+export function urlAtTextareaCaret(el: HTMLTextAreaElement): string | null {
+  const text = el.value || '';
+  const pos = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+  let start = pos;
+  while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
+  let end = pos;
+  while (end < text.length && !/\s/.test(text[end])) end += 1;
+  const token = text.slice(start, end);
+  const match = token.match(/https?:\/\/[^\s<>"{}|\\^\\[\]]+/i);
+  return match ? match[0] : null;
+}
