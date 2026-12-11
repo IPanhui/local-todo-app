@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Link2, Maximize2, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Link2, Maximize2, Minus, Plus, Scan, Search, Trash2, X } from 'lucide-react';
 import { TodoTask } from '../types/todo';
 import { buildDependencyGraph, indexTasks, predecessorsOf, successorsOf } from '../utils/dependencies';
 
@@ -122,17 +122,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     setQuery('');
     setOffsets({});
     setFocusId(focusTaskId ?? null);
-    const target = focusTaskId ? positions.get(focusTaskId) : undefined;
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (target && rect) {
-      setView({
-        x: rect.width / 2 - (target.x + NODE_W / 2),
-        y: rect.height / 2 - (target.y + NODE_H / 2),
-        scale: 1,
-      });
-    } else {
-      setView({ x: 0, y: 0, scale: 1 });
-    }
+    // 打开后自动适应画布，避免节点跑到视野外
+    window.setTimeout(() => fitToContent(), 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, focusTaskId]);
 
@@ -164,6 +155,34 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     for (const id of [...up, ...down]) all.add(id);
     return all;
   }, [focusId, byId, tasks]);
+
+  /** 自适应：把所有节点缩放平移到画布内。 */
+  const fitToContent = () => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect || positions.size === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of positions.keys()) {
+      const pos = nodePos(id);
+      if (!pos) continue;
+      minX = Math.min(minX, pos.x);
+      minY = Math.min(minY, pos.y);
+      maxX = Math.max(maxX, pos.x + NODE_W);
+      maxY = Math.max(maxY, pos.y + NODE_H);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = 40;
+    const contentW = Math.max(1, maxX - minX);
+    const contentH = Math.max(1, maxY - minY);
+    const scale = Math.min(1.4, Math.max(0.35, Math.min((rect.width - pad * 2) / contentW, (rect.height - pad * 2) / contentH)));
+    setView({
+      scale,
+      x: (rect.width - contentW * scale) / 2 - minX * scale,
+      y: (rect.height - contentH * scale) / 2 - minY * scale,
+    });
+  };
 
   // 选中节点/连线后按 Delete 删除
   useEffect(() => {
@@ -463,6 +482,14 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
             </button>
             <button
               type="button"
+              onClick={fitToContent}
+              className={`p-1 rounded cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
+              title="自适应画布"
+            >
+              <Scan className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 const target = focusTaskId ? positions.get(focusTaskId) : undefined;
                 const rect = containerRef.current?.getBoundingClientRect();
@@ -623,6 +650,20 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                           opacity={chain && !highlight ? 0.35 : 1}
                           pointerEvents="none"
                         />
+                        {selected?.kind === 'edge' && selected.id === edge.from + '->' + edge.to && onRemoveDependency && (
+                          <g
+                            transform={`translate(${(x1 + x2 + 6 * midX) / 8}, ${(y1 + y2) / 2})`}
+                            className="cursor-pointer"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onRemoveDependency(edge.to, edge.from);
+                              setSelected(null);
+                            }}
+                          >
+                            <circle r={9} fill="#d13438" />
+                            <path d="M -3.5 -3.5 L 3.5 3.5 M 3.5 -3.5 L -3.5 3.5" stroke="#fff" strokeWidth={1.8} strokeLinecap="round" />
+                          </g>
+                        )}
                       </g>
                     );
                   })}
