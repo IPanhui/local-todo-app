@@ -131,6 +131,14 @@ interface MainWorkspaceProps {
   onToggleMiniMode: () => void;
 }
 
+const SWIPE_LABELS: Record<string, string> = {
+  myDay: '☀ 我的一天',
+  complete: '✓ 完成',
+  important: '★ 重要',
+  delete: '🗑 删除',
+  none: '',
+};
+
 const SORT_LABELS: Record<SortField, string> = {
   manual: '默认顺序',
   importance: '重要性',
@@ -752,6 +760,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       onToggleComplete={() => onToggleComplete(task.id)}
       onToggleImportant={() => onToggleImportant(task.id)}
       onTagClick={onTagClick}
+      swipeLeftLabel={SWIPE_LABELS[settings.swipeLeftAction || 'myDay'] || ''}
+      swipeRightLabel={SWIPE_LABELS[settings.swipeRightAction || 'delete'] || ''}
       onSwipe={(direction) => {
         const action =
           direction === 'left'

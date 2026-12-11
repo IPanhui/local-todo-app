@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Bell,
   Calendar,
@@ -38,6 +38,9 @@ interface TaskRowProps {
   onDrop?: (e: React.DragEvent) => void;
   /** Trackpad horizontal swipe (left / right) on this row. */
   onSwipe?: (direction: 'left' | 'right') => void;
+  /** Action labels shown while swiping (for the coloured hint strip). */
+  swipeLeftLabel?: string;
+  swipeRightLabel?: string;
   /** Show the inline progress bar (settings.showProgress). */
   showProgress?: boolean;
   /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
@@ -63,6 +66,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onDragOver,
   onDrop,
   onSwipe,
+  swipeLeftLabel = '',
+  swipeRightLabel = '',
   showProgress: showProgressProp = true,
   animateEnter = true,
 }) => {
@@ -89,26 +94,41 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     task.attachments.length > 0 ||
     task.categories.length > 0;
 
-  // Trackpad two-finger horizontal swipe: accumulate deltaX and fire once past the
-  // threshold, so a normal vertical scroll never triggers it.
-  const swipeAccRef = useRef(0);
-  const swipeResetRef = useRef<number | null>(null);
+  // Trackpad two-finger horizontal swipe, Microsoft To Do style: the row follows the
+  // gesture, and the action only fires when the gesture ends past the threshold, so
+  // sliding back cancels it.
+  const SWIPE_LIMIT = 140;
+  const SWIPE_THRESHOLD = 80;
+  const swipeOffsetRef = useRef(0);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const swipeTimerRef = useRef<number | null>(null);
+
+  const finishSwipe = () => {
+    const offset = swipeOffsetRef.current;
+    if (!onSwipe || Math.abs(offset) < SWIPE_THRESHOLD) {
+      swipeOffsetRef.current = 0;
+      setSwipeOffset(0);
+      return;
+    }
+    const direction: 'left' | 'right' = offset < 0 ? 'left' : 'right';
+    // Snap a bit further, then fire and spring back.
+    swipeOffsetRef.current = direction === 'left' ? -SWIPE_LIMIT : SWIPE_LIMIT;
+    setSwipeOffset(swipeOffsetRef.current);
+    window.setTimeout(() => {
+      swipeOffsetRef.current = 0;
+      setSwipeOffset(0);
+      onSwipe(direction);
+    }, 130);
+  };
+
   const handleWheel = (e: React.WheelEvent) => {
     if (!onSwipe) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-    swipeAccRef.current += e.deltaX;
-    if (swipeResetRef.current) window.clearTimeout(swipeResetRef.current);
-    swipeResetRef.current = window.setTimeout(() => {
-      swipeAccRef.current = 0;
-    }, 700);
-    const THRESHOLD = 80;
-    if (swipeAccRef.current <= -THRESHOLD) {
-      swipeAccRef.current = 0;
-      onSwipe('left');
-    } else if (swipeAccRef.current >= THRESHOLD) {
-      swipeAccRef.current = 0;
-      onSwipe('right');
-    }
+    const next = Math.max(-SWIPE_LIMIT, Math.min(SWIPE_LIMIT, swipeOffsetRef.current + e.deltaX));
+    swipeOffsetRef.current = next;
+    setSwipeOffset(next);
+    if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
+    swipeTimerRef.current = window.setTimeout(finishSwipe, 320);
   };
 
   const renderTitleWithTags = (text: string) => {
@@ -141,7 +161,22 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   };
 
   return (
-    <div
+    <div className="relative overflow-hidden">
+      {swipeOffset !== 0 && (
+        <div className="absolute inset-0 flex items-center justify-between px-4 select-none pointer-events-none">
+          <span
+            className={`flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md bg-[#2564cf]/12 text-[#2564cf] transition-opacity ${swipeOffset > 0 ? 'opacity-100' : 'opacity-0'} `}
+          >
+            {swipeRightLabel}
+          </span>
+          <span
+            className={`flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md bg-[#2564cf]/12 text-[#2564cf] transition-opacity ${swipeOffset < 0 ? 'opacity-100' : 'opacity-0'} `}
+          >
+            {swipeLeftLabel}
+          </span>
+        </div>
+      )}
+      <div
       draggable
       data-task-id={task.id}
       onDragStart={onDragStart}
@@ -150,6 +185,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onClick={(e) => onSelect(e)}
       onContextMenu={onContextMenu}
       onWheel={handleWheel}
+      style={{
+        transform: `translateX(${swipeOffset}px)`,
+        transition: swipeOffset === 0 ? 'transform 200ms cubic-bezier(0.22,1,0.36,1)' : 'none',
+        position: 'relative',
+        zIndex: 1,
+      }}
       className={`task-row group flex items-start gap-3 px-4 select-none ${
         compactMode ? 'py-2' : 'py-2.5'
       } rounded-[4px] cursor-pointer ${
@@ -337,6 +378,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       >
         <Star className={`w-[17px] h-[17px] ${isImportant ? 'fill-current animate-check-pop' : ''}`} />
       </button>
+      </div>
     </div>
   );
 };

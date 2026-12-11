@@ -12,6 +12,7 @@ import {
   FolderOpen,
   GripVertical,
   HardDrive,
+  History,
   KeyRound,
   RefreshCw,
   RotateCcw,
@@ -31,6 +32,7 @@ import {
   AgentEngineType,
   AppSettings,
   DetectedCliInfo,
+  NoteSnapshotMode,
   SwipeAction,
   TaskAttachment,
   TodoList,
@@ -626,6 +628,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="pt-3">
+                <div className="text-[12px] font-semibold text-[#2564cf] uppercase mb-1">
+                  备注快照
+                </div>
+                <div className="text-[11.5px] text-[#8a8886] mb-2">
+                  放大编辑备注时按此频率保存快照，每个任务保留最近 5 份，关闭弹窗后仍可恢复
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="text-[13px] font-medium">保存频率</div>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    {(
+                      [
+                        { value: 'onClose', label: '关闭时' },
+                        { value: '1m', label: '每 1 分钟' },
+                        { value: '5m', label: '每 5 分钟' },
+                        { value: '15m', label: '每 15 分钟' },
+                        { value: 'off', label: '关闭功能' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (settings.noteSnapshotMode ?? 'onClose') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onUpdateSettings({ noteSnapshotMode: opt.value })}
+                          className={`px-2.5 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+                            active
+                              ? 'text-white'
+                              : darkMode
+                              ? 'text-[#c8c6c4] hover:bg-[#3b3a39]'
+                              : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                          }`}
+                          style={active ? { backgroundColor: '#2564cf' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="pt-3">
@@ -2336,6 +2380,10 @@ interface NoteEditorModalProps {
   originRect?: { x: number; y: number; width: number; height: number } | null;
   onClose: () => void;
   onUpdateBody: (body: string) => void;
+  /** Needed to persist note snapshots; takes the task id so saving still works while closing. */
+  onUpdateTaskFor?: (taskId: string, patch: Partial<TodoTask>) => void;
+  /** When to auto-save a note version snapshot. */
+  snapshotMode?: NoteSnapshotMode;
 }
 
 export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
@@ -2345,6 +2393,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   originRect,
   onClose,
   onUpdateBody,
+  onUpdateTaskFor,
+  snapshotMode = 'onClose',
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -2357,6 +2407,54 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   // is opened, and a single shared slot both leaked across tasks and lost the undo.
   const polishUndo = useSyncExternalStore(subscribePolishUndo, getPolishUndoSnapshot);
   const currentPolishUndo = task ? polishUndo[task.id]?.note : undefined;
+
+  // Note snapshots live on the task itself (max 5), so they survive closing the editor
+  // and even restarting the app.
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const bodyRef = useRef('');
+  bodyRef.current = task?.body || '';
+  const taskRef = useRef(task);
+  taskRef.current = task;
+  const lastBodyRef = useRef<{ taskId: string; body: string } | null>(null);
+  if (task && (task.body || '').trim()) lastBodyRef.current = { taskId: task.id, body: task.body };
+  const noteSnapshots = task?.bodySnapshots || [];
+
+  const saveSnapshotFor = (taskId: string, text: string) => {
+    if (!onUpdateTaskFor || !taskId) return;
+    const value = (text || '').trim();
+    if (!value) return;
+    const currentTask = taskRef.current;
+    const list =
+      currentTask && currentTask.id === taskId ? currentTask.bodySnapshots || [] : [];
+    if (list[0]?.text === value) return;
+    const next = [{ at: new Date().toISOString(), text: value }, ...list].slice(0, 5);
+    onUpdateTaskFor(taskId, { bodySnapshots: next });
+  };
+  const saveSnapshot = (text: string) => {
+    if (task) saveSnapshotFor(task.id, text);
+  };
+
+  // The editor stays mounted with `task=null` when closed, so watch the id transition
+  // and persist the last version of the task that was open.
+  const prevTaskIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const currentId = task?.id ?? null;
+    const prevId = prevTaskIdRef.current;
+    if (prevId && prevId !== currentId && snapshotMode !== 'off') {
+      const last = lastBodyRef.current;
+      if (last && last.taskId === prevId) saveSnapshotFor(prevId, last.body);
+    }
+    prevTaskIdRef.current = currentId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
+
+  useEffect(() => {
+    if (snapshotMode === 'off' || snapshotMode === 'onClose') return;
+    const minutes = snapshotMode === '1m' ? 1 : snapshotMode === '5m' ? 5 : 15;
+    const timer = window.setInterval(() => saveSnapshot(bodyRef.current), minutes * 60 * 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, snapshotMode]);
 
   // Reset the closing flag whenever a different task opens the editor,
   // otherwise a previously-closed modal keeps the exit animation (opacity 0).
@@ -2379,6 +2477,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   const requestClose = () => {
     if (closing) return;
+    if (snapshotMode !== 'off') saveSnapshot(bodyRef.current);
     setClosing(true);
     window.setTimeout(() => onClose(), 190);
   };
@@ -2512,6 +2611,54 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                 <span>撤销润色</span>
               </button>
             )}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSnapshotsOpen((v) => !v)}
+                title="备注快照（最近 5 份）"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] transition-colors cursor-pointer ${
+                  darkMode ? 'hover:bg-[#323130] text-[#c8c6c4]' : 'hover:bg-[#f3f2f1] text-[#605e5c]'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>快照{noteSnapshots.length ? `(${noteSnapshots.length})` : ''}</span>
+              </button>
+              {snapshotsOpen && (
+                <div
+                  className={`absolute right-0 bottom-9 z-40 w-72 max-h-64 overflow-y-auto rounded-lg border shadow-xl p-1.5 animate-popover-up ${
+                    darkMode
+                      ? 'bg-[#292827] border-[#3b3a39] text-[#f3f2f1]'
+                      : 'bg-white border-[#edebe9] text-[#323130]'
+                  }`}
+                >
+                  {noteSnapshots.length === 0 ? (
+                    <div className="px-2 py-2 text-[12px] text-[#8a8886]">
+                      还没有快照。{snapshotMode === 'off' ? '快照功能已关闭。' : '编辑后关闭窗口会自动保存一份。'}
+                    </div>
+                  ) : (
+                    noteSnapshots.map((snap) => (
+                      <button
+                        key={snap.at}
+                        type="button"
+                        onClick={() => {
+                          saveSnapshot(task.body);
+                          onUpdateBody(snap.text);
+                          setSnapshotsOpen(false);
+                        }}
+                        className={`w-full text-left px-2 py-1.5 rounded cursor-pointer ${
+                          darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                        }`}
+                      >
+                        <div className="text-[11.5px] text-[#8a8886]">
+                          {formatRelativeDateTime(snap.at)}
+                        </div>
+                        <div className="text-[12px] truncate">{snap.text.slice(0, 60) || '(空)'}</div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={handleCopy}

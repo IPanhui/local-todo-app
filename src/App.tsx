@@ -1490,6 +1490,10 @@ export function App() {
             store.updateTask(noteModalTask.id, { body });
           }
         }}
+        onUpdateTaskFor={(id, patch) => {
+          store.updateTask(id, patch);
+        }}
+        snapshotMode={db.settings.noteSnapshotMode ?? 'onClose'}
       />
 
       <ListEmojiModal

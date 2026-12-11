@@ -44,6 +44,8 @@ export interface TodoTask {
   categories: CategoryColor[];
   body: string;
   bodyLastModifiedDateTime: string | null;
+  /** Recent note versions (newest first, capped at 5). */
+  bodySnapshots?: NoteSnapshot[];
   checklistItems: ChecklistItem[];
   attachments: TaskAttachment[];
   order: number;
@@ -107,6 +109,14 @@ export type SortField =
   | 'title'
   | 'createdDateTime'
   | 'progress';
+
+export type NoteSnapshotMode = 'off' | 'onClose' | '1m' | '5m' | '15m';
+
+export interface NoteSnapshot {
+  /** ISO timestamp of when the snapshot was taken. */
+  at: string;
+  text: string;
+}
 
 export type SwipeAction = 'none' | 'myDay' | 'complete' | 'important' | 'delete';
 
@@ -179,6 +189,8 @@ export interface AppSettings {
   reminderSnooze?: '15m' | '1h' | 'tomorrow';
   /** Trackpad horizontal swipe action on a task row. */
   swipeLeftAction?: SwipeAction;
+  /** When to auto-save a note version snapshot. */
+  noteSnapshotMode?: NoteSnapshotMode;
   swipeRightAction?: SwipeAction;
   /** Per-action keyboard combos; missing entries use the built-in defaults. */
   shortcuts?: Record<string, string>;
