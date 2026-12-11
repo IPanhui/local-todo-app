@@ -1714,6 +1714,7 @@ export function App() {
         open={graphOpen}
         darkMode={darkMode}
         tasks={db.tasks}
+        focusTaskId={activeDetailTask?.id ?? selectedTaskId ?? null}
         onClose={() => setGraphOpen(false)}
         onSelectTask={(id) => {
           setGraphOpen(false);
