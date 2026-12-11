@@ -15,6 +15,7 @@ interface DependencyGraphModalProps {
   onSelectTask: (taskId: string) => void;
   /** 连线：先点前置、再点后续（从左侧拖拽时也会走这个回调）。 */
   onCreateDependency?: (predecessorId: string, successorId: string) => void;
+  onRemoveDependency?: (successorId: string, predecessorId: string) => void;
 }
 
 const NODE_W = 176;
@@ -34,6 +35,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   onClose,
   onSelectTask,
   onCreateDependency,
+  onRemoveDependency,
 }) => {
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [dropHint, setDropHint] = useState<string | null>(null);
   // 拖动节点后的位置偏移（相对于自动分层布局）
   const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  const offsetsRef = useRef<Record<string, { x: number; y: number }>>({});
   // 拖动节点时悬停在哪个节点上、以及会连成什么方向
   const [dragOver, setDragOver] = useState<{ id: string; side: 'left' | 'right' } | null>(null);
   const nodeDragRef = useRef<{
@@ -175,7 +178,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const nodePos = (id: string) => {
     const base = positions.get(id);
     if (!base) return null;
-    const off = offsets[id];
+    const off = offsetsRef.current[id] || offsets[id];
     return off ? { x: base.x + off.x, y: base.y + off.y } : base;
   };
 
@@ -225,7 +228,9 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
       const dx = (ev.clientX - drag.startX) / view.scale;
       const dy = (ev.clientY - drag.startY) / view.scale;
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      setOffsets((prev) => ({ ...prev, [drag.id]: { x: drag.baseX + dx, y: drag.baseY + dy } }));
+      const nextOffset = { x: drag.baseX + dx, y: drag.baseY + dy };
+      offsetsRef.current = { ...offsetsRef.current, [drag.id]: nextOffset };
+      setOffsets((prev) => ({ ...prev, [drag.id]: nextOffset }));
 
       // 悬停高亮：拖动时实时提示会连成前置还是后续
       const point = toGraphPoint(ev.clientX, ev.clientY);
@@ -254,6 +259,24 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
       if (!drag.moved) {
         handleNodeClick(drag.id);
         return;
+      }
+      // 拖动后按节点的左右位置校正依赖方向：左边永远是前置。
+      const xCenter = (id: string) => {
+        const pos = nodePos(id);
+        return pos ? pos.x + NODE_W / 2 : null;
+      };
+      if (onRemoveDependency && onCreateDependency) {
+        for (const t of graphTasks) {
+          for (const predId of predecessorsOf(t)) {
+            const px = xCenter(predId);
+            const tx = xCenter(t.id);
+            if (px === null || tx === null) continue;
+            if (px > tx) {
+              onRemoveDependency(t.id, predId);
+              onCreateDependency(t.id, predId);
+            }
+          }
+        }
       }
       if (!onCreateDependency) return;
       const point = toGraphPoint(ev.clientX, ev.clientY);

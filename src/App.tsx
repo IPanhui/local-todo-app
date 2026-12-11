@@ -1773,6 +1773,9 @@ export function App() {
         onCreateDependency={(predecessorId, successorId) =>
           handleAddDependency(successorId, predecessorId)
         }
+        onRemoveDependency={(successorId, predecessorId) =>
+          handleRemoveDependency(successorId, predecessorId)
+        }
       />
 
       <ListEmojiModal
