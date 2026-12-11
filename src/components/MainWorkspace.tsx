@@ -2420,6 +2420,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
         darkMode={darkMode}
         tasks={tasks}
         lists={lists}
+        currentListId={currentList?.id ?? null}
+        currentListName={currentList?.displayName}
         onClose={() => setMdCopyOpen(false)}
       />
     </main>

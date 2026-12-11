@@ -44,6 +44,7 @@ import {
 import { extractUrls, formatFileSize, formatRelativeDateTime } from '../utils/helpers';
 import { polishText } from '../utils/aiPolish';
 import { useFieldUndo } from '../hooks/useFieldUndo';
+import { RichNoteTextarea } from './RichNoteTextarea';
 import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import {
   forgetPolishUndo,
@@ -2849,10 +2850,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
         {/* Editor body */}
         <div className="flex-1 min-h-0 flex flex-col px-5 py-4">
-          <textarea
-            ref={textareaRef}
+          <RichNoteTextarea
+            textareaRef={textareaRef}
+            autoFocus
             value={task.body}
-            onChange={(e) => bodyUndo.apply(e.target.value)}
+            onChange={(next) => bodyUndo.apply(next)}
             onClick={(e) => {
               // Click a link in the note to open it; Alt/Ctrl+click edits its text.
               if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -2870,7 +2872,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               }
             }}
             placeholder="在这里输入详细备注、会议记录、清单或链接…"
-            className="flex-1 w-full resize-none bg-transparent text-[14px] leading-[1.7] outline-none placeholder:text-[#8a8886]"
+            wrapperClassName="flex-1 min-h-0 flex"
+            className="flex-1 w-full resize-none leading-[1.7] outline-none"
           />
 
           {noteLinks.length > 0 && (

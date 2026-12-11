@@ -52,6 +52,7 @@ import {
 import { ProgressBar } from './ProgressBar';
 import { openExternalUrl, urlAtTextareaCaret } from '../utils/desktop';
 import { useFieldUndo } from '../hooks/useFieldUndo';
+import { RichNoteTextarea } from './RichNoteTextarea';
 import { DueDateOptions } from './DueDateOptions';
 import { TagCorrectionBubble, TagSuggestList } from './TagAssist';
 import { useTagAssist, prefetchTagSuggestions } from '../hooks/useTagAssist';
@@ -1623,12 +1624,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             )}
           </div>
           <div className="relative">
-            <textarea
-              ref={noteTextareaRef}
+            <RichNoteTextarea
+              textareaRef={noteTextareaRef}
               rows={4}
               value={task.body}
-              onChange={(e) => {
-                noteUndo.apply(e.target.value);
+              onChange={(next) => {
+                noteUndo.apply(next);
                 window.requestAnimationFrame(() => noteAssist.syncToken());
               }}
               onSelect={() => noteAssist.syncToken()}
@@ -1646,7 +1647,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               }}
               onBlur={() => noteAssist.close()}
               placeholder="添加备注"
-              className="w-full resize-y bg-transparent text-[13px] outline-none leading-relaxed placeholder:text-[#8a8886]"
+              wrapperClassName="w-full"
+              className="w-full resize-y text-[13px] outline-none leading-relaxed"
             />
             {noteAssist.token && (
               <TagSuggestList
@@ -1917,6 +1919,25 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         </button>
 
         <span>创建于 {formatRelativeDateTime(task.createdDateTime).split(' ')[0]}</span>
+
+        {onOpenTaskHistory && (
+          <button
+            type="button"
+            onClick={onOpenTaskHistory}
+            title="查看任务历史（任务级快照）"
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11.5px] cursor-pointer ${
+              darkMode
+                ? 'text-[#c8c6c4] hover:bg-[#323130]'
+                : 'text-[#605e5c] hover:bg-[#edebe9]'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>
+              任务历史
+              {(task.taskSnapshots || []).length ? `（${(task.taskSnapshots || []).length}）` : ''}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
