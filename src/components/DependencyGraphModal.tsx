@@ -260,24 +260,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         handleNodeClick(drag.id);
         return;
       }
-      // 拖动后按节点的左右位置校正依赖方向：左边永远是前置。
-      const xCenter = (id: string) => {
-        const pos = nodePos(id);
-        return pos ? pos.x + NODE_W / 2 : null;
-      };
-      if (onRemoveDependency && onCreateDependency) {
-        for (const t of graphTasks) {
-          for (const predId of predecessorsOf(t)) {
-            const px = xCenter(predId);
-            const tx = xCenter(t.id);
-            if (px === null || tx === null) continue;
-            if (px > tx) {
-              onRemoveDependency(t.id, predId);
-              onCreateDependency(t.id, predId);
-            }
-          }
-        }
-      }
+      // 方向完全由「连线」时的点击顺序决定，这里不再按位置自动反转。
       if (!onCreateDependency) return;
       const point = toGraphPoint(ev.clientX, ev.clientY);
       if (!point) return;

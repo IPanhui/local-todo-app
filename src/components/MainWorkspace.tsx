@@ -70,7 +70,7 @@ import { normalizeProgress } from '../utils/progress';
 import { TaskRow } from './TaskRow';
 import { CopyMarkdownModal } from './CopyMarkdownModal';
 import { useFieldUndo } from '../hooks/useFieldUndo';
-import { blockReason, indexTasks } from '../utils/dependencies';
+import { blockReason, buildDependencyGroups, indexTasks, isBlocked } from '../utils/dependencies';
 import { Virtuoso } from 'react-virtuoso';
 
 interface MainWorkspaceProps {
@@ -1047,6 +1047,50 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     const pushCustom = (key: string, node: React.ReactNode) =>
       rows.push({ kind: 'custom', key, node });
 
+    /**
+     * 关联任务按先后折叠在一起：默认只显示当前可做的那一件，完成一件后自动显示下一件；
+     * 点分组头可展开整条链。
+     */
+    const depById = indexTasks(tasks);
+    const pushLinkedGroups = (sectionKey: string, items: TodoTask[]) => {
+      const groups = buildDependencyGroups(items);
+      if (groups.length === 0) {
+        items.forEach(pushTask);
+        return;
+      }
+      const groupOf = new Map<string, TodoTask[]>();
+      for (const group of groups) for (const t of group) groupOf.set(t.id, group);
+      const rendered = new Set<string>();
+      for (const item of items) {
+        const group = groupOf.get(item.id);
+        if (!group) {
+          pushTask(item);
+          continue;
+        }
+        const groupKey = 'dep:' + sectionKey + ':' + group.map((t) => t.id).join(',');
+        if (rendered.has(groupKey)) continue;
+        rendered.add(groupKey);
+        const open = Boolean(collapsedSections['open:' + groupKey]);
+        const doneCount = group.filter((t) => t.status === 'completed').length;
+        pushCustom(
+          groupKey + '-header',
+          renderSectionHeader(
+            <>
+              <Link2 className="w-3.5 h-3.5 inline-block mr-1" />
+              关联任务 · 已完成 {doneCount}/{group.length}
+            </>,
+            group.length,
+            !open,
+            () => toggleSection('open:' + groupKey)
+          )
+        );
+        const visible = open
+          ? group
+          : group.filter((t) => t.status !== 'completed' && !isBlocked(t, depById));
+        visible.forEach(pushTask);
+      }
+    };
+
     if (activeView.type === 'trash') {
       if (sortedTrash.length === 0) {
         pushCustom(
@@ -1108,20 +1152,50 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
         );
       }
+      // 计划内：把有依赖的任务从各自的日期分组里抽出来，单独折叠成「关联任务」组
+      const plannedAll = plannedSections.flatMap((sec) => sec.items);
+      const plannedGroups = buildDependencyGroups(plannedAll);
+      const groupedIds = new Set(plannedGroups.flat().map((t) => t.id));
+
       plannedSections.forEach((sec) => {
         const isCollapsed = Boolean(collapsedSections[sec.key]);
+        const rest = sec.items.filter((t) => !groupedIds.has(t.id));
+        if (rest.length === 0) return;
         pushCustom(
           sec.key,
           renderSectionHeader(
             sec.title,
-            sec.items.length,
+            rest.length,
             isCollapsed,
             () => toggleSection(sec.key),
             sec.isOverdue
           )
         );
-        if (!isCollapsed) sec.items.forEach(pushTask);
+        if (!isCollapsed) rest.forEach(pushTask);
       });
+
+      for (const group of plannedGroups) {
+        const groupKey = 'dep:planned:' + group.map((t) => t.id).join(',');
+        const open = Boolean(collapsedSections['open:' + groupKey]);
+        const doneCount = group.filter((t) => t.status === 'completed').length;
+        pushCustom(
+          groupKey + '-header',
+          renderSectionHeader(
+            <>
+              <Link2 className="w-3.5 h-3.5 inline-block mr-1" />
+              关联任务 · 已完成 {doneCount}/{group.length}
+            </>,
+            group.length,
+            !open,
+            () => toggleSection('open:' + groupKey),
+            false
+          )
+        );
+        const visible = open
+          ? group
+          : group.filter((t) => t.status !== 'completed' && !isBlocked(t, depById));
+        visible.forEach(pushTask);
+      }
       return rows;
     }
 

@@ -109,3 +109,61 @@ export function buildDependencyGraph(tasks: TodoTask[]): {
 
   return { layers, edges };
 }
+
+/**
+ * 把有依赖关系的任务连成组（无向连通分量），组内按先后排序（前置在前）。
+ * 只有 size >= 2 的组才会返回。
+ */
+export function buildDependencyGroups(tasks: TodoTask[]): TodoTask[][] {
+  const ids = new Set(tasks.map((t) => t.id));
+  const byId = indexTasks(tasks);
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let cur = id;
+    while (parent.get(cur) && parent.get(cur) !== cur) cur = parent.get(cur) as string;
+    return cur;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  for (const t of tasks) parent.set(t.id, t.id);
+  for (const t of tasks) {
+    for (const pred of predecessorsOf(t)) {
+      if (ids.has(pred)) union(t.id, pred);
+    }
+  }
+  const buckets = new Map<string, TodoTask[]>();
+  for (const t of tasks) {
+    const root = find(t.id);
+    const list = buckets.get(root) || [];
+    list.push(t);
+    buckets.set(root, list);
+  }
+  const groups: TodoTask[][] = [];
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    // 拓扑排序（前置在前）
+    const remaining = new Set(list.map((t) => t.id));
+    const ordered: TodoTask[] = [];
+    while (remaining.size > 0) {
+      let picked: TodoTask | null = null;
+      for (const id of remaining) {
+        const task = byId.get(id);
+        if (!task) continue;
+        const predsInside = predecessorsOf(task).filter((p) => remaining.has(p));
+        if (predsInside.length === 0) {
+          picked = task;
+          break;
+        }
+      }
+      if (!picked) break;
+      remaining.delete(picked.id);
+      ordered.push(picked);
+    }
+    for (const t of list) if (!ordered.includes(t)) ordered.push(t);
+    groups.push(ordered);
+  }
+  return groups;
+}
