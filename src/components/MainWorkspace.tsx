@@ -244,6 +244,12 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   const [printMode, setPrintMode] = useState(false);
   const [mdCopyOpen, setMdCopyOpen] = useState(false);
   const taskIndex = useMemo(() => indexTasks(tasks), [tasks]);
+  // 从「关联任务」等地方跳转过来时，把选中任务滚动到可见区域
+  useEffect(() => {
+    if (!selectedTaskId) return;
+    const el = document.querySelector(`.task-row[data-task-id="${selectedTaskId}"]`);
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [selectedTaskId]);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [renameText, setRenameText] = useState('');

@@ -20,7 +20,7 @@ import { TagsView } from './components/TagsView';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { TaskHistoryModal } from './components/TaskHistoryModal';
 import { DependencyGraphModal } from './components/DependencyGraphModal';
-import { wouldCreateCycle, indexTasks } from './utils/dependencies';
+import { wouldCreateCycle, indexTasks, isBlocked } from './utils/dependencies';
 import { TopBar } from './components/TopBar';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useLocalTodoStore } from './hooks/useLocalTodoStore';
@@ -432,7 +432,7 @@ export function App() {
       if (selectedTaskId && activeView.type !== 'trash') {
         if (matchesShortcut(e, shortcuts.complete)) {
           e.preventDefault();
-          store.toggleTaskComplete(selectedTaskId);
+          toggleCompleteGuarded(selectedTaskId);
           return;
         }
         if (matchesShortcut(e, shortcuts.myDay)) {
@@ -760,6 +760,29 @@ export function App() {
     prevSelectedIdRef.current = selectedTaskId;
   }, [selectedTaskId, db.tasks, saveTaskSnapshot]);
 
+  /** 前置未完成时不允许完成后置任务。 */
+  const guardComplete = useCallback(
+    (taskId: string): boolean => {
+      const target = db.tasks.find((t) => t.id === taskId);
+      if (!target) return false;
+      if (target.status === 'completed') return true;
+      if (isBlocked(target, indexTasks(db.tasks))) {
+        showAppToast('前置任务还没完成，先完成前置任务');
+        return false;
+      }
+      return true;
+    },
+    [db.tasks]
+  );
+
+  const toggleCompleteGuarded = useCallback(
+    (taskId: string) => {
+      if (!guardComplete(taskId)) return;
+      toggleCompleteGuarded(taskId);
+    },
+    [guardComplete, store]
+  );
+
   const handleAddDependency = useCallback(
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
@@ -925,7 +948,7 @@ export function App() {
     } else if (smartId === 'completed') {
       const t = db.tasks.find((x) => x.id === taskId);
       if (t && t.status !== 'completed') {
-        store.toggleTaskComplete(taskId);
+        toggleCompleteGuarded(taskId);
       }
     } else if (smartId === 'planned' || smartId === 'calendar') {
       const t = db.tasks.find((x) => x.id === taskId);
@@ -1092,7 +1115,7 @@ export function App() {
             onSelectTask={(id) => {
               setSelectedTaskId((prev) => (prev === id ? null : id));
             }}
-            onToggleComplete={(id) => store.toggleTaskComplete(id)}
+            onToggleComplete={(id) => toggleCompleteGuarded(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onSetTaskDueDate={(id, dueDate) => store.updateTask(id, { dueDate })}
             onAddTask={addTaskWithTagPrefetch}
@@ -1193,7 +1216,7 @@ export function App() {
                 );
               }
             }}
-            onToggleComplete={(id) => store.toggleTaskComplete(id)}
+            onToggleComplete={(id) => toggleCompleteGuarded(id)}
             onToggleImportant={(id) => store.toggleTaskImportant(id)}
             onToggleMyDay={(id) => store.toggleTaskMyDay(id)}
             onDeleteTask={(id) => handleDeleteTaskWithConfirm(id)}
@@ -1293,7 +1316,7 @@ export function App() {
                 accentColor={activeAccent}
                 onClose={() => setSelectedTaskId(null)}
                 onUpdateTask={(patch) => store.updateTask(activeDetailTask.id, patch)}
-                onToggleComplete={() => store.toggleTaskComplete(activeDetailTask.id)}
+                onToggleComplete={() => toggleCompleteGuarded(activeDetailTask.id)}
                 onToggleImportant={() => store.toggleTaskImportant(activeDetailTask.id)}
                 onToggleMyDay={() => store.toggleTaskMyDay(activeDetailTask.id)}
                 onDeleteTask={() => handleDeleteTaskWithConfirm(activeDetailTask.id)}
@@ -1413,7 +1436,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    store.toggleTaskComplete(remTask.id);
+                    toggleCompleteGuarded(remTask.id);
                     dismissReminder(remTask.id);
                   }}
                   className="flex items-center gap-1 px-2 py-1 rounded bg-[#107c41] text-white cursor-pointer"

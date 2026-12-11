@@ -41,6 +41,16 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [dropHint, setDropHint] = useState<string | null>(null);
+  // 拖动节点后的位置偏移（相对于自动分层布局）
+  const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  const nodeDragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+    moved: boolean;
+  } | null>(null);
   const dragRef = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const byId = useMemo(() => {
@@ -86,6 +96,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     setLinkMode(false);
     setLinkFrom(null);
     setQuery('');
+    setOffsets({});
     setFocusId(focusTaskId ?? null);
     const target = focusTaskId ? positions.get(focusTaskId) : undefined;
     const rect = containerRef.current?.getBoundingClientRect();
@@ -157,6 +168,69 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   };
   const onPointerUp = () => {
     dragRef.current = null;
+  };
+
+  const nodePos = (id: string) => {
+    const base = positions.get(id);
+    if (!base) return null;
+    const off = offsets[id];
+    return off ? { x: base.x + off.x, y: base.y + off.y } : base;
+  };
+
+  /** 拖动节点：松手时若落在别的节点上，按左/右半边自动连线。 */
+  const onNodePointerDown = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    const base = offsets[id] || { x: 0, y: 0 };
+    nodeDragRef.current = {
+      id,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: base.x,
+      baseY: base.y,
+      moved: false,
+    };
+    const onMove = (ev: PointerEvent) => {
+      const drag = nodeDragRef.current;
+      if (!drag) return;
+      const dx = (ev.clientX - drag.startX) / view.scale;
+      const dy = (ev.clientY - drag.startY) / view.scale;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      setOffsets((prev) => ({ ...prev, [drag.id]: { x: drag.baseX + dx, y: drag.baseY + dy } }));
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      const drag = nodeDragRef.current;
+      nodeDragRef.current = null;
+      if (!drag) return;
+      if (!drag.moved) {
+        handleNodeClick(drag.id);
+        return;
+      }
+      if (!onCreateDependency) return;
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const gx = (ev.clientX - rect.left - view.x) / view.scale;
+      const gy = (ev.clientY - rect.top - view.y) / view.scale;
+      let targetId: string | null = null;
+      for (const id2 of positions.keys()) {
+        if (id2 === drag.id) continue;
+        const pos = nodePos(id2);
+        if (!pos) continue;
+        if (gx >= pos.x && gx <= pos.x + NODE_W && gy >= pos.y && gy <= pos.y + NODE_H) {
+          targetId = id2;
+          break;
+        }
+      }
+      if (!targetId) return;
+      const tp = nodePos(targetId);
+      if (!tp) return;
+      // 落在左边=被拖的成为前置，落在右边=被拖的成为后续
+      if (gx < tp.x + NODE_W / 2) onCreateDependency(drag.id, targetId);
+      else onCreateDependency(targetId, drag.id);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const handleNodeClick = useCallback(
@@ -396,8 +470,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 </defs>
                 <g transform={`translate(${view.x}, ${view.y}) scale(${view.scale})`}>
                   {edges.map((edge, i) => {
-                    const from = positions.get(edge.from);
-                    const to = positions.get(edge.to);
+                    const from = nodePos(edge.from);
+                    const to = nodePos(edge.to);
                     if (!from || !to) return null;
                     const highlight = chain && chain.has(edge.from) && chain.has(edge.to);
                     const x1 = from.x + NODE_W;
@@ -418,7 +492,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                     );
                   })}
                   {graphTasks.map((task) => {
-                    const pos = positions.get(task.id);
+                    const pos = nodePos(task.id);
                     if (!pos) return null;
                     const done = task.status === 'completed';
                     const focused = focusId === task.id;
@@ -428,16 +502,12 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                         key={task.id}
                         transform={`translate(${pos.x}, ${pos.y})`}
                         opacity={nodeOpacity(task.id)}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleNodeClick(task.id);
-                        }}
+                        onPointerDown={(e) => onNodePointerDown(e, task.id)}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
                           onSelectTask(task.id);
                         }}
-                        className="cursor-pointer"
+                        className="cursor-grab active:cursor-grabbing"
                       >
                         <rect
                           width={NODE_W}

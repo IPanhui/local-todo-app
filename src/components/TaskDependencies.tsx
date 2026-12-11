@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { DependencyPickerModal } from './DependencyPickerModal';
 import { Check, Link2, Plus, Search, X } from 'lucide-react';
 import { TodoTask } from '../types/todo';
 import { blockReason, indexTasks, predecessorsOf, successorsOf } from '../utils/dependencies';
@@ -25,7 +26,6 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
-  const [query, setQuery] = useState('');
 
   const predecessors = predecessorsOf(task)
     .map((id) => byId.get(id))
@@ -33,13 +33,6 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   const successors = successorsOf(task.id, allTasks);
   const blocked = blockReason(task, byId);
 
-  const candidates = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return allTasks
-      .filter((t) => t.id !== task.id && !predecessorsOf(task).includes(t.id))
-      .filter((t) => (q ? t.title.toLowerCase().includes(q) : true))
-      .slice(0, 8);
-  }, [allTasks, query, task]);
 
   return (
     <div
@@ -74,7 +67,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setPicking((v) => !v)}
+            onClick={() => setPicking(true)}
             className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-[#2564cf] hover:bg-[#2564cf]/10 cursor-pointer"
           >
             <Plus className="w-3 h-3" />
@@ -82,46 +75,6 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           </button>
         </div>
       </div>
-
-      {picking && (
-        <div className="mb-2">
-          <div
-            className={`flex items-center gap-1.5 px-2 py-1 rounded border ${
-              darkMode ? 'bg-[#1f1e1d] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
-            }`}
-          >
-            <Search className="w-3.5 h-3.5 text-[#8a8886]" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索任务，添加为前置…"
-              className="flex-1 min-w-0 bg-transparent text-[12px] outline-none"
-            />
-          </div>
-          <div className="mt-1 max-h-40 overflow-y-auto">
-            {candidates.length === 0 && (
-              <div className="px-2 py-1.5 text-[11.5px] text-[#8a8886]">没有可选任务</div>
-            )}
-            {candidates.map((candidate) => (
-              <button
-                key={candidate.id}
-                type="button"
-                onClick={() => {
-                  onAddDependency(task.id, candidate.id);
-                  setPicking(false);
-                  setQuery('');
-                }}
-                className={`w-full text-left px-2 py-1 rounded text-[12px] cursor-pointer truncate ${
-                  darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
-                }`}
-              >
-                {candidate.title || '(无标题)'}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {predecessors.length === 0 && successors.length === 0 ? (
         <div className="text-[11.5px] text-[#8a8886]">
@@ -175,6 +128,14 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           ))}
         </div>
       )}
+      <DependencyPickerModal
+        open={picking}
+        darkMode={darkMode}
+        task={task}
+        allTasks={allTasks}
+        onClose={() => setPicking(false)}
+        onPick={(id) => onAddDependency(task.id, id)}
+      />
     </div>
   );
 };
