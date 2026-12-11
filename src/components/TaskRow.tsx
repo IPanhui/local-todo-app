@@ -9,7 +9,7 @@ import {
   Star,
   Sun,
 } from 'lucide-react';
-import { TodoList, TodoTask } from '../types/todo';
+import { SwipeAction, TodoList, TodoTask } from '../types/todo';
 import { normalizeProgress, progressColor } from '../utils/progress';
 import {
   formatDueDateLabel,
@@ -17,6 +17,15 @@ import {
   formatReminderLabel,
   getTodayStr,
 } from '../utils/helpers';
+
+/** Panel colour per swipe action, mirroring Microsoft To Do's blue / green / red cues. */
+const SWIPE_COLORS: Record<SwipeAction, string> = {
+  myDay: '#2564cf',
+  complete: '#107c10',
+  important: '#ca5010',
+  delete: '#d13438',
+  none: '#a19f9d',
+};
 
 interface TaskRowProps {
   task: TodoTask;
@@ -43,6 +52,9 @@ interface TaskRowProps {
   swipeRightLabel?: string;
   /** Flip the horizontal direction (some trackpad drivers report inverted deltaX). */
   swipeInvert?: boolean;
+  /** Action types, used to colour the revealed panel (like Microsoft To Do). */
+  swipeLeftAction?: SwipeAction;
+  swipeRightAction?: SwipeAction;
   /** Show the inline progress bar (settings.showProgress). */
   showProgress?: boolean;
   /** Disable the mount-in animation for virtualized lists (avoids jank while fast scrolling). */
@@ -71,6 +83,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   swipeLeftLabel = '',
   swipeRightLabel = '',
   swipeInvert = false,
+  swipeLeftAction = 'none',
+  swipeRightAction = 'none',
   showProgress: showProgressProp = true,
   animateEnter = true,
 }) => {
@@ -136,7 +150,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const handleWheel = (e: React.WheelEvent) => {
     if (!onSwipe) return;
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-    const delta = swipeInvert ? -e.deltaX : e.deltaX;
+    // Default follows the finger; some trackpad drivers report the opposite sign, hence the toggle.
+    const delta = swipeInvert ? e.deltaX : -e.deltaX;
     const limit = maxTravel();
     const next = Math.max(-limit, Math.min(limit, swipeOffsetRef.current + delta));
     swipeOffsetRef.current = next;
@@ -178,29 +193,21 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   return (
     <div ref={swipeRowRef} className="relative overflow-hidden rounded-[4px]">
       {swipeOffset !== 0 && (
-        <>
-          {/* Hint pinned to the trailing edge that gets uncovered by the row. */}
-          <div
-            className={`absolute inset-y-0 left-0 flex items-center pl-4 pr-2 select-none pointer-events-none transition-opacity ${
-              swipeOffset > 0 ? 'opacity-100' : 'opacity-0'
-            }`}
-            style={{ background: 'rgba(37,100,207,0.14)' }}
-          >
-            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#2564cf]">
-              {swipeRightLabel}
-            </span>
-          </div>
-          <div
-            className={`absolute inset-y-0 right-0 flex items-center pr-4 pl-2 select-none pointer-events-none transition-opacity ${
-              swipeOffset < 0 ? 'opacity-100' : 'opacity-0'
-            }`}
-            style={{ background: 'rgba(209,52,56,0.14)' }}
-          >
-            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#d13438]">
-              {swipeLeftLabel}
-            </span>
-          </div>
-        </>
+        <div
+          className="absolute inset-y-0 flex items-center justify-center overflow-hidden select-none pointer-events-none"
+          style={{
+            width: Math.abs(swipeOffset),
+            left: swipeOffset > 0 ? 0 : undefined,
+            right: swipeOffset < 0 ? 0 : undefined,
+            backgroundColor:
+              swipeOffset > 0 ? SWIPE_COLORS[swipeRightAction] : SWIPE_COLORS[swipeLeftAction],
+            borderRadius: 4,
+          }}
+        >
+          <span className="flex items-center gap-1.5 px-2 text-[12px] font-semibold text-white whitespace-nowrap">
+            {swipeOffset > 0 ? swipeRightLabel : swipeLeftLabel}
+          </span>
+        </div>
       )}
       <div
       draggable

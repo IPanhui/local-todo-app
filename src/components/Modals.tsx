@@ -34,6 +34,7 @@ import {
   AgentEngineType,
   AppSettings,
   DetectedCliInfo,
+  NoteSnapshot,
   NoteSnapshotMode,
   SwipeAction,
   TaskAttachment,
@@ -2452,6 +2453,10 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   taskRef.current = task;
   const lastBodyRef = useRef<{ taskId: string; body: string } | null>(null);
   if (task && (task.body || '').trim()) lastBodyRef.current = { taskId: task.id, body: task.body };
+  // Keep the newest known snapshot list: after closing, `task` is null and we must not
+  // overwrite the existing history with a single-item list.
+  const lastSnapshotsRef = useRef<NoteSnapshot[]>([]);
+  if (task) lastSnapshotsRef.current = task.bodySnapshots || [];
   const noteSnapshots = task?.bodySnapshots || [];
 
   const saveSnapshotFor = (taskId: string, text: string) => {
@@ -2460,7 +2465,9 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     if (!value) return;
     const currentTask = taskRef.current;
     const list =
-      currentTask && currentTask.id === taskId ? currentTask.bodySnapshots || [] : [];
+      currentTask && currentTask.id === taskId
+        ? currentTask.bodySnapshots || []
+        : lastSnapshotsRef.current;
     if (list[0]?.text === value) return;
     // Obsidian-style retention: drop versions older than the configured days, keep 30 max.
     const cutoff = Date.now() - Math.max(1, snapshotRetentionDays) * 24 * 60 * 60 * 1000;
@@ -2469,6 +2476,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       return Number.isNaN(at) || at >= cutoff;
     });
     const next = [{ at: new Date().toISOString(), text: value }, ...kept].slice(0, 30);
+    lastSnapshotsRef.current = next;
     onUpdateTaskFor(taskId, { bodySnapshots: next });
   };
   const saveSnapshot = (text: string) => {
@@ -2518,7 +2526,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   const requestClose = () => {
     if (closing) return;
-    if (snapshotMode !== 'off') saveSnapshot(bodyRef.current);
+    // Snapshots are written by the task-id effect below, so closing saves exactly once.
     setClosing(true);
     window.setTimeout(() => onClose(), 190);
   };
