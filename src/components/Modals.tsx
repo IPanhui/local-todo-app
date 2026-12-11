@@ -547,9 +547,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {toggleRow('将带有星标的任务移至顶部', '自动优先显示重要任务', settings.moveStarredToTop, (v) =>
                   onUpdateSettings({ moveStarredToTop: v })
                 )}
-                {toggleRow('删除前确认', '删除任务或列表前弹出确认框', settings.confirmBeforeDelete, (v) =>
-                  onUpdateSettings({ confirmBeforeDelete: v })
-                )}
+                <div className="flex items-center justify-between py-2.5 gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium">删除前确认</div>
+                    <div className="text-[11.5px] text-[#8a8886]">
+                      始终开启：删除任务或列表都会弹出确认框（防误删）
+                    </div>
+                  </div>
+                  <span className="text-[11.5px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
+                    始终开启
+                  </span>
+                </div>
                 {toggleRow('紧凑列表视图', '减小任务卡片内边距以显示更多任务', settings.compactMode, (v) =>
                   onUpdateSettings({ compactMode: v })
                 )}

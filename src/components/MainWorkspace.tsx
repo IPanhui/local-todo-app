@@ -781,8 +781,8 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           onToggleImportant(task.id);
           showToast('已切换重要标记');
         } else if (action === 'delete') {
+          // 走确认流程，结果由确认框回调提示
           onDeleteTask(task.id);
-          showToast('已移到回收站');
         }
       }}      onContextMenu={(e) => onTaskContextMenu(e, task)}
       onDragStart={(e) => {

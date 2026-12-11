@@ -586,7 +586,7 @@ export function App() {
       setSelectedTaskIds([]);
       selectionAnchorIdRef.current = null;
     };
-    if (db.settings.confirmBeforeDelete !== false) {
+    if (true) { // 删除一律确认，防止误删
       const retentionDays =
         typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
       setConfirmModal({
@@ -612,7 +612,7 @@ export function App() {
       setSelectedTaskIds((prev) => prev.filter((id) => id !== taskId));
       store.deleteTask(taskId);
     };
-    if (db.settings.confirmBeforeDelete !== false) {
+    if (true) { // 删除一律确认，防止误删
       const t = db.tasks.find((x) => x.id === taskId);
       const retentionDays =
         typeof db.settings.trashRetentionDays === 'number' ? db.settings.trashRetentionDays : 30;
@@ -644,7 +644,7 @@ export function App() {
       setSelectedTaskId(null);
       store.deleteList(listId);
     };
-    if (db.settings.confirmBeforeDelete !== false) {
+    if (true) { // 删除一律确认，防止误删
       setConfirmModal({
         title: '删除列表',
         message: `确定要删除列表“${list.displayName}”及其中的所有任务吗？`,
@@ -670,7 +670,7 @@ export function App() {
       setSelectedTaskId(null);
       store.deleteGroupWithLists(groupId);
     };
-    if (childLists.length > 0 || db.settings.confirmBeforeDelete !== false) {
+    if (childLists.length > 0 || true) { // 删除一律确认
       setConfirmModal({
         title: childLists.length > 0 ? '删除任务组及全部列表' : '删除任务组',
         message:
