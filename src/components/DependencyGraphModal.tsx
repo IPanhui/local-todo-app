@@ -362,7 +362,18 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     setDropHint(null);
     const draggedId = e.dataTransfer.getData(DRAG_MIME);
     if (!draggedId) return;
+    // 先加入画布
     setPinned((prev) => (prev.includes(draggedId) ? prev : [...prev, draggedId]));
+    // 若落在某个节点上，按左右半边自动连线
+    if (!onCreateDependency) return;
+    const point = toGraphPoint(e.clientX, e.clientY);
+    if (!point) return;
+    const targetId = hitTestNode(point.gx, point.gy, draggedId);
+    if (!targetId) return;
+    const tp = nodePos(targetId);
+    if (!tp) return;
+    if (point.gx < tp.x + NODE_W / 2) onCreateDependency(draggedId, targetId);
+    else onCreateDependency(targetId, draggedId);
   };
 
   const candidates = useMemo(() => {
@@ -398,7 +409,28 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {onRemoveDependency && edges.length > 0 && (
+            {onCreateDependency && graphTasks.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const timeOf = (t: TodoTask) => t.reminderDateTime || t.dueDate || '';
+                  const ordered = [...graphTasks]
+                    .filter((t) => timeOf(t))
+                    .sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
+                  for (let i = 1; i < ordered.length; i += 1) {
+                    onCreateDependency(ordered[i - 1].id, ordered[i].id);
+                  }
+                }}
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[12px] cursor-pointer ${
+                  darkMode ? 'text-[#c8c6c4] hover:bg-[#3b3a39]' : 'text-[#605e5c] hover:bg-[#f3f2f1]'
+                }`}
+                title="按截止日期/提醒时间顺序自动连线（早的在前）"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>按时间连线</span>
+              </button>
+            )}
+            {onRemoveDependency && (
               <button
                 type="button"
                 onClick={() => {
@@ -421,7 +453,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 title="清空画布上的所有依赖关系"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{clearArmed ? '确认清空？' : '清空画布'}</span>
+                <span>{clearArmed ? '确认清除？' : '清除连线'}</span>
               </button>
             )}
             {onCreateDependency && (
@@ -753,7 +785,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
         </div>
 
         <div className={`px-4 py-2 border-t text-[11.5px] text-[#8a8886] flex flex-wrap gap-x-4 gap-y-1 ${darkMode ? 'border-[#3b3a39]' : 'border-[#edebe9]'}`}>
-          <span>从左栏双击或拖到画布 = 加入画布（不会自动连线）；连线请用「连线」按钮</span>
+          <span>双击左侧=加入画布；拖到空白=加入画布，拖到节点左右=自动连线；也可用「连线」按钮</span>
           <span>拖动空白处平移 · 滚轮缩放</span>
           <span>点节点高亮整条链（再点取消）</span>
           <span>双击节点打开任务 · 选中节点/连线后按 Delete 或点红色 × 移出画布</span>

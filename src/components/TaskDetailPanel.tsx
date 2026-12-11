@@ -1035,6 +1035,18 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                         >
                           {rel.__successor ? '后续' : '前置'}
                         </button>
+                        <button
+                          type="button"
+                          title="清除这条关联"
+                          onClick={() => {
+                            if (!onRemoveDependency) return;
+                            if (rel.__successor) onRemoveDependency(rel.id, task.id);
+                            else onRemoveDependency(task.id, rel.id);
+                          }}
+                          className="shrink-0 p-0.5 rounded text-[#8a8886] hover:text-[#d13438] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
                       </div>
                     ))}
                   </div>
