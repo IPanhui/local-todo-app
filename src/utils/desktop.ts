@@ -63,11 +63,21 @@ export async function saveTextFile(content: string, defaultName: string): Promis
 export function urlAtTextareaCaret(el: HTMLTextAreaElement): string | null {
   const text = el.value || '';
   const pos = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
-  let start = pos;
-  while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
-  let end = pos;
-  while (end < text.length && !/\s/.test(text[end])) end += 1;
-  const token = text.slice(start, end);
-  const match = token.match(/https?:\/\/[^\s<>"{}|\\^\\[\]]+/i);
-  return match ? match[0] : null;
+  if (pos <= 0) return null;
+  // Expand to the surrounding non-space token, then require the caret to sit INSIDE
+  // a URL match — clicking elsewhere on the line must not open the link.
+  let tokenStart = pos;
+  while (tokenStart > 0 && !/\s/.test(text[tokenStart - 1])) tokenStart -= 1;
+  let tokenEnd = pos;
+  while (tokenEnd < text.length && !/\s/.test(text[tokenEnd])) tokenEnd += 1;
+  const token = text.slice(tokenStart, tokenEnd);
+  const re = /https?:\/\/[^\s<>"{}|\\^`\[\]]+/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(token)) !== null) {
+    const absStart = tokenStart + match.index;
+    const absEnd = absStart + match[0].length;
+    // Allow a click one character past the end (caret lands after the last char).
+    if (pos >= absStart && pos <= absEnd) return match[0];
+  }
+  return null;
 }

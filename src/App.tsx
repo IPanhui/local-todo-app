@@ -1719,6 +1719,9 @@ export function App() {
           setGraphOpen(false);
           setSelectedTaskId(id);
         }}
+        onCreateDependency={(predecessorId, successorId) =>
+          handleAddDependency(successorId, predecessorId)
+        }
       />
 
       <ListEmojiModal
