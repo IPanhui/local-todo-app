@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Link2,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -92,6 +93,7 @@ interface ContextMenuProps {
     action: 'steps' | 'summarize' | 'schedule' | 'chat'
   ) => void;
   onDeleteTask: (taskId: string) => void;
+  onDissolveRelations?: (taskId: string) => void;
   // List actions
   onRenameList: (list: TodoList) => void;
   onPickListEmoji: (list: TodoList) => void;
@@ -137,6 +139,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onCopyTaskText,
   onAiTaskAction,
   onDeleteTask,
+  onDissolveRelations,
   onRenameList,
   onPickListEmoji,
   onDuplicateList,
@@ -770,6 +773,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Trash2 className="w-4 h-4 shrink-0" />
           <span>删除任务</span>
         </button>
+        {onDissolveRelations && (task.dependsOn || []).length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onDissolveRelations(task.id);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <Link2 className="w-4 h-4 shrink-0" />
+              <span>解散关联</span>
+            </button>
+          )}
       </div>
       )}
       {dateAnchor && (

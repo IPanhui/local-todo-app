@@ -14,6 +14,7 @@ interface TaskDependenciesProps {
   onOpenGraph?: () => void;
   onToggleComplete?: (taskId: string) => void;
   onAddNewSubtask?: (title: string) => void;
+  onDissolveRelations?: () => void;
 }
 
 /**
@@ -29,11 +30,13 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onSelectTask,
   onToggleComplete,
   onAddNewSubtask,
+  onDissolveRelations,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
 
   const timeOf = (t: TodoTask) => t.reminderDateTime || t.dueDate || t.createdDateTime || '';
@@ -169,7 +172,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           <button
             type="button"
             title="更多"
-            onClick={() => setPicking(true)}
+            onClick={() => setMoreOpen((v) => !v)}
             className={`p-1 rounded cursor-pointer ${
               darkMode ? 'text-[#a19f9d] hover:bg-[#3b3a39]' : 'text-[#8a8886] hover:bg-[#edebe9]'
             }`}
@@ -178,6 +181,33 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           </button>
         </div>
       </div>
+
+      {moreOpen && (
+        <div className={`absolute right-3 bottom-2 w-36 rounded-md border shadow-xl py-1 z-40 ${menuCls}`}>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreOpen(false);
+              setPicking(true);
+            }}
+            className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
+          >
+            添加已有任务
+          </button>
+          {onDissolveRelations && (
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onDissolveRelations();
+              }}
+              className={`w-full text-left px-3 py-1.5 text-[12px] text-[#d13438] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
+            >
+              解散关联
+            </button>
+          )}
+        </div>
+      )}
 
       <DependencyPickerModal
         open={picking}

@@ -115,6 +115,8 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 解散本任务的关联（把自己和子任务都脱离）。 */
+  onDissolveRelations?: () => void;
   /** 直接输入标题新建子任务（= 本任务的后续）。 */
   onAddNewSubtask?: (title: string) => void;
   /** 勾选任意关联任务的完成状态。 */
@@ -170,6 +172,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onOpenTaskHistory,
   onToggleTaskComplete,
   onAddNewSubtask,
+  onDissolveRelations,
   allTasks,
   onAddDependency,
   onRemoveDependency,
@@ -881,6 +884,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               onOpenGraph={onOpenGraph}
               onToggleComplete={onToggleTaskComplete}
               onAddNewSubtask={onAddNewSubtask}
+              onDissolveRelations={onDissolveRelations}
             />
           </div>
         )}

@@ -844,6 +844,25 @@ export function App() {
     [db.tasks, store]
   );
 
+  /** 解散关联：本任务脱离父任务，且它的子任务一并脱离。 */
+  const handleDissolveRelations = useCallback(
+    (taskId: string) => {
+      const byId = indexTasks(db.tasks);
+      const target = byId.get(taskId);
+      if (!target) return;
+      store.updateTask(taskId, { dependsOn: [], subtaskManualOrder: false });
+      for (const t of db.tasks) {
+        if ((t.dependsOn || []).includes(taskId)) {
+          store.updateTask(t.id, {
+            dependsOn: (t.dependsOn || []).filter((id) => id !== taskId),
+          });
+        }
+      }
+      showAppToast('已解散关联');
+    },
+    [db.tasks, store]
+  );
+
   const handleAddDependency = useCallback(
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
@@ -1437,6 +1456,7 @@ export function App() {
                 onSelectTask={(id) => setSelectedTaskId(id)}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
+                onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
                 onAddNewSubtask={(title) => handleAddSubtask(activeDetailTask.id, title)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着
@@ -1699,6 +1719,7 @@ export function App() {
             : undefined
         }
         onDeleteTask={handleDeleteTaskWithConfirm}
+        onDissolveRelations={handleDissolveRelations}
         onRenameList={(list) => setRenameModalList(list)}
         onPickListEmoji={(list) => setEmojiModalList(list)}
         onDuplicateList={store.duplicateList}
