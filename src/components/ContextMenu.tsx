@@ -204,7 +204,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const openUp2 = menu!.y > vh2 / 2;
       let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
       top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
-      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
@@ -237,7 +237,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const openUp2 = menu!.y > vh2 / 2;
       let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
       top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
-      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
@@ -256,7 +256,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     let top = openUp ? Math.max(8, menu!.y - height) : Math.min(menu!.y, vh - height - 8);
     top = Math.max(8, Math.min(top, vh - height - 8));
     const flipSubLeft = left + width + 210 > vw;
-    setPos({ left, top, flipSubLeft, flipSubUp: top > vh * 0.45 });
+    setPos({ left, top, flipSubLeft, flipSubUp: top > vh * 0.25 });
     // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
     const raf = window.requestAnimationFrame(() => {
       const r2 = menuRef.current?.getBoundingClientRect();
@@ -267,7 +267,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const openUp2 = menu!.y > vh2 / 2;
       let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
       top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
-      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
@@ -286,7 +286,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'
   }`;
 
-  const subPanelCls = `absolute ${pos.flipSubUp ? 'bottom-0' : 'top-0'} w-[205px] rounded-[4px] shadow-2xl border py-1 z-50 animate-sub-menu ${
+  const subPanelCls = `absolute bottom-0 max-h-[70vh] overflow-y-auto w-[205px] rounded-[4px] shadow-2xl border py-1 z-50 animate-sub-menu ${
     pos.flipSubLeft ? 'right-full mr-1' : 'left-full ml-1'
   } ${darkMode ? 'bg-[#292827] border-[#3b3a39]' : 'bg-white border-[#edebe9]'}`;
 
