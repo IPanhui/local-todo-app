@@ -3488,10 +3488,50 @@ app.get("/api/events", (req, res) => {
     sseClients.delete(res);
   });
 });
+function ensureChecklistSubtasks(db) {
+  if (!db || !Array.isArray(db.tasks)) return db;
+  const tasks = db.tasks;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  let order = Math.max(0, ...tasks.map((t) => Number(t.order) || 0)) + 1;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  for (const parent of [...tasks]) {
+    const items = Array.isArray(parent.checklistItems) ? parent.checklistItems : [];
+    if (!items.length) continue;
+    items.forEach((item, idx) => {
+      if (item.convertedTaskId && byId.has(item.convertedTaskId)) return;
+      const childId = "task_step_" + String(item.id || "").replace(/^step_/, "") + "_" + idx;
+      if (byId.has(childId)) {
+        item.convertedTaskId = childId;
+        return;
+      }
+      const child = {
+        ...parent,
+        id: childId,
+        title: item.displayName || "(\u65E0\u6807\u9898)",
+        status: item.isChecked ? "completed" : "notStarted",
+        dueDate: parent.dueDate || null,
+        reminderDateTime: null,
+        completedDateTime: item.isChecked ? parent.completedDateTime || nowIso : null,
+        createdDateTime: item.createdDateTime || nowIso,
+        body: "",
+        progress: item.isChecked ? 100 : 0,
+        order: order++,
+        dependsOn: [parent.id],
+        checklistItems: [],
+        attachments: []
+      };
+      tasks.push(child);
+      byId.set(childId, child);
+      item.convertedTaskId = childId;
+    });
+  }
+  return db;
+}
 app.get("/api/db", (_req, res) => {
   try {
     const exists = import_node_fs5.default.existsSync(storagePaths.dbFile);
     let db = exists ? readCurrentDb() : null;
+    if (db) db = ensureChecklistSubtasks(db);
     if (db) {
       const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
       if (purgedAttachments.length > 0) {
@@ -3522,7 +3562,7 @@ app.put("/api/db", (req, res) => {
     const clientId = req.header("X-Client-Id") || void 0;
     const prevDb = readCurrentDb();
     const reconciled = reconcileTrashAndAttachments(prevDb, normalizeDb(payload));
-    const saved = persistAndBroadcast(reconciled, clientId);
+    const saved = persistAndBroadcast(ensureChecklistSubtasks(reconciled), clientId);
     res.json({ ok: true, savedAt: saved.lastUpdated });
   } catch (err) {
     console.error("Failed to save local DB:", err);

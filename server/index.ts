@@ -516,10 +516,51 @@ app.get('/api/events', (req, res) => {
 });
 
 // --- Full DB Endpoints (used by frontend store) ---
+
+/** 把 MS To Do 清单项补成本地子任务（幂等），保证同步后不丢。 */
+function ensureChecklistSubtasks(db: any): any {
+  if (!db || !Array.isArray(db.tasks)) return db;
+  const tasks: any[] = db.tasks;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  let order = Math.max(0, ...tasks.map((t) => Number(t.order) || 0)) + 1;
+  const nowIso = new Date().toISOString();
+  for (const parent of [...tasks]) {
+    const items = Array.isArray(parent.checklistItems) ? parent.checklistItems : [];
+    if (!items.length) continue;
+    items.forEach((item: any, idx: number) => {
+      if (item.convertedTaskId && byId.has(item.convertedTaskId)) return;
+      const childId = 'task_step_' + String(item.id || '').replace(/^step_/, '') + '_' + idx;
+      if (byId.has(childId)) { item.convertedTaskId = childId; return; }
+      const child = {
+        ...parent,
+        id: childId,
+        title: item.displayName || '(无标题)',
+        status: item.isChecked ? 'completed' : 'notStarted',
+        dueDate: parent.dueDate || null,
+        reminderDateTime: null,
+        completedDateTime: item.isChecked ? parent.completedDateTime || nowIso : null,
+        createdDateTime: item.createdDateTime || nowIso,
+        body: '',
+        progress: item.isChecked ? 100 : 0,
+        order: order++,
+        dependsOn: [parent.id],
+        checklistItems: [],
+        attachments: [],
+      };
+      tasks.push(child);
+      byId.set(childId, child);
+      item.convertedTaskId = childId;
+    });
+  }
+  return db;
+}
+
 app.get('/api/db', (_req, res) => {
   try {
     const exists = fs.existsSync(storagePaths.dbFile);
     let db = exists ? readCurrentDb() : null;
+    // 读取时补齐 MS To Do 清单项对应的子任务
+    if (db) db = ensureChecklistSubtasks(db);
     if (db) {
       const { db: purged, purgedAttachments } = purgeExpiredTrashInDb(db);
       if (purgedAttachments.length > 0) {
@@ -557,7 +598,7 @@ app.put('/api/db', (req, res) => {
     const clientId = req.header('X-Client-Id') || undefined;
     const prevDb = readCurrentDb();
     const reconciled = reconcileTrashAndAttachments(prevDb, normalizeDb(payload));
-    const saved = persistAndBroadcast(reconciled, clientId);
+    const saved = persistAndBroadcast(ensureChecklistSubtasks(reconciled), clientId);
     res.json({ ok: true, savedAt: saved.lastUpdated });
   } catch (err) {
     console.error('Failed to save local DB:', err);
