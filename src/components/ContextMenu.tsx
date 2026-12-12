@@ -331,7 +331,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(200, window.innerHeight - 16), overflowY: 'auto' }}
+        style={{ left: pos.left, top: pos.top }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
