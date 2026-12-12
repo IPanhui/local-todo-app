@@ -2937,9 +2937,9 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             <button type="button" onClick={() => applyFormat('todo')} title="待办" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">☐</button>
             <button type="button" onClick={() => applyFormat('hr')} title="分隔线" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">—</button>
             <button type="button" onClick={() => applyFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">🔗</button>
-            <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除</button>
             <button type="button" onClick={() => applyFormat('date')} title="插入日期" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">📅</button>
             <button type="button" onClick={() => applyFormat('time')} title="插入时间" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">⏰</button>
+            <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除</button>
           </div>
           <RichNoteTextarea
             textareaRef={textareaRef}
