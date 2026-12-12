@@ -1,5 +1,5 @@
 import React, { useRef,  useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import {
+import { ChevronDown,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -578,6 +578,19 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       { key: 'later', title: '稍晚', items: sortSection(later) },
     ].filter((sec) => sec.items.length > 0);
   }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
+
+  // 一键展开 / 一键折叠所有分组与关联链
+  const expandAllSections = () => setCollapsedSections({});
+  const collapseAllSections = () => {
+    const next: Record<string, boolean> = {};
+    plannedSections.forEach((sec) => {
+      next[sec.key] = true;
+    });
+    for (const t of tasks) {
+      if (tasks.some((x) => (x.dependsOn || []).includes(t.id))) next['chain:' + t.id] = true;
+    }
+    setCollapsedSections(next);
+  };
 
   // "All" view grouping by list
   const allListSections = useMemo(() => {
@@ -1628,6 +1641,40 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         : 'bg-white border-[#edebe9] text-[#323130]'
                     }`}
                   >
+                    {/* 展开 / 折叠 */}
+                    <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>分组显示</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            expandAllSections();
+                            setShowOptionsMenu(false);
+                          }}
+                          className={`flex-1 px-2 py-1.5 rounded text-[13px] cursor-pointer transition-colors ${
+                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          全部展开
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            collapseAllSections();
+                            setShowOptionsMenu(false);
+                          }}
+                          className={`flex-1 px-2 py-1.5 rounded text-[13px] cursor-pointer transition-colors ${
+                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
+                          }`}
+                        >
+                          全部折叠
+                        </button>
+                      </div>
+                    </div>
+
                     {/* Sort Section */}
                     <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
