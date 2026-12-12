@@ -143,8 +143,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
             >
               {rel.status === 'completed' && <Check className="w-3 h-3" />}
             </button>
-            <button
-              type="button"
+            <div
               onClick={() => onSelectTask(rel.id)}
               className={`flex-1 min-w-0 text-left text-[13px] truncate cursor-pointer ${
                 rel.status === 'completed'
@@ -156,7 +155,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
               title="点击打开该任务"
             >
               {rel.title || '(无标题)'}
-            </button>
+            </div>
             <div className="relative shrink-0">
               <button
                 type="button"

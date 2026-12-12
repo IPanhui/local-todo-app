@@ -287,7 +287,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       {/* Title & Metadata */}
       <div className="flex-1 min-w-0">
         <div
-          data-row-title
           className={`text-[14px] leading-snug break-words whitespace-pre-wrap transition-colors duration-200 ${
             isCompleted
               ? 'line-through text-[#8a8886]'
@@ -296,7 +295,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               : 'text-[#323130]'
           }`}
         >
-          {renderTitleWithTags(task.title)}
+          <span data-row-title>{renderTitleWithTags(task.title)}</span>
           {childCount > 0 && onToggleChildren && (
             <button
               type="button"
