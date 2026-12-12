@@ -834,21 +834,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onToggleImportant}
-              className="p-1 rounded cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90"
-              style={isImportant ? { color: accentColor } : undefined}
-            >
-              <Star
-                className={`w-[18px] h-[18px] ${
-                  isImportant ? 'fill-current animate-check-pop' : 'text-[#8a8886]'
-                }`}
-              />
-            </button>
-
-
-
             {aiEnabled && (
               <button
                 type="button"
@@ -864,6 +849,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 )}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={onToggleImportant}
+              className="p-1 rounded cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90"
+              style={isImportant ? { color: accentColor } : undefined}
+            >
+              <Star
+                className={`w-[18px] h-[18px] ${
+                  isImportant ? 'fill-current animate-check-pop' : 'text-[#8a8886]'
+                }`}
+              />
+            </button>
+
             {currentUndo?.title != null && (
               <button
                 type="button"
