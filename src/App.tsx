@@ -1508,7 +1508,32 @@ export function App() {
                 allTasks={db.tasks}
                 onAddDependency={handleAddDependency}
                 onRemoveDependency={handleRemoveDependency}
-                onSelectTask={(id) => setSelectedTaskId(id)}
+                onSelectTask={(id) => {
+                  setSelectedTaskId(id);
+                  // 多次重试，等列表渲染完成后滚到该任务
+                  let tries = 0;
+                  const tick = () => {
+                    tries += 1;
+                    const row = document.querySelector(`.task-row[data-task-id="${id}"]`) as HTMLElement | null;
+                    if (row) {
+                      let box: HTMLElement | null = row.parentElement;
+                      while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 4) {
+                        box = box.parentElement;
+                      }
+                      if (box && box !== document.body) {
+                        const rr = row.getBoundingClientRect();
+                        const br = box.getBoundingClientRect();
+                        const target = box.scrollTop + (rr.top - br.top) - box.clientHeight / 2 + row.clientHeight / 2;
+                        box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+                      } else {
+                        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                      }
+                      return;
+                    }
+                    if (tries < 15) window.setTimeout(tick, 100);
+                  };
+                  window.setTimeout(tick, 80);
+                }}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
