@@ -2578,6 +2578,42 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   // Note snapshots live on the task itself (max 5), so they survive closing the editor
   // and even restarting the app.
+  /** 备注格式工具条：对选区套用简单文本格式。 */
+  const applyFormat = (kind: 'bold' | 'italic' | 'list' | 'link' | 'clear') => {
+    const el = textareaRef.current;
+    const body = task?.body || '';
+    const start = el?.selectionStart ?? body.length;
+    const end = el?.selectionEnd ?? body.length;
+    const selected = body.slice(start, end);
+    let next = body;
+    let caret = end;
+    if (kind === 'bold') {
+      next = `${body.slice(0, start)}**${selected || '文本'}**${body.slice(end)}`;
+      caret = start + (selected || '文本').length + 4;
+    } else if (kind === 'italic') {
+      next = `${body.slice(0, start)}*${selected || '文本'}*${body.slice(end)}`;
+      caret = start + (selected || '文本').length + 2;
+    } else if (kind === 'list') {
+      const prefix = start === 0 || body[start - 1] === '\n' ? '- ' : '\n- ';
+      next = `${body.slice(0, start)}${prefix}${selected}${body.slice(end)}`;
+      caret = start + prefix.length + selected.length;
+    } else if (kind === 'link') {
+      const text = selected || '链接文字';
+      next = `${body.slice(0, start)}[${text}](url)${body.slice(end)}`;
+      caret = start + text.length + 3;
+    } else {
+      next = body.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1');
+      caret = next.length;
+    }
+    bodyUndo.apply(next);
+    window.requestAnimationFrame(() => {
+      const input = textareaRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    });
+  };
+
   const [historyOpen, setHistoryOpen] = useState(false);
   const bodyRef = useRef('');
   bodyRef.current = task?.body || '';
@@ -2853,6 +2889,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
         {/* Editor body */}
         <div className="flex-1 min-h-0 flex flex-col px-5 py-4">
+          {/* 格式工具条（仅放大编辑时显示） */}
+          <div className="flex items-center gap-0.5 mb-2 text-[#8a8886]">
+            <button type="button" onClick={() => applyFormat('bold')} title="加粗" className="px-1.5 py-0.5 rounded text-[11px] font-bold hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">B</button>
+            <button type="button" onClick={() => applyFormat('italic')} title="斜体" className="px-1.5 py-0.5 rounded text-[11px] italic hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">I</button>
+            <button type="button" onClick={() => applyFormat('list')} title="列表" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">• 列表</button>
+            <button type="button" onClick={() => applyFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">链接</button>
+            <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除格式</button>
+          </div>
           <RichNoteTextarea
             textareaRef={textareaRef}
             autoFocus
