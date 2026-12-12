@@ -79,17 +79,27 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // 点击其它地方关闭菜单
+  // 点菜单外任意位置 / 按 Esc 关闭菜单
   useEffect(() => {
     if (!menuId && !moreOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-subtask-menu]')) return;
+      setMenuId(null);
+      setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
         setMenuId(null);
         setMoreOpen(false);
       }
     };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
   }, [menuId, moreOpen]);
   const [newTitle, setNewTitle] = useState('');
 
@@ -187,7 +197,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
                 <MoreVertical className="w-3.5 h-3.5" />
               </button>
               {menuId === rel.id && (
-                <div className={`absolute right-0 top-full mt-1 w-32 rounded-md border shadow-xl py-1 z-30 ${menuCls}`}>
+                <div data-subtask-menu className={`absolute right-0 top-full mt-1 w-32 rounded-md border shadow-xl py-1 z-30 ${menuCls}`}>
                   <button
                     type="button"
                     onClick={() => {
@@ -256,7 +266,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
       </div>
 
       {moreOpen && (
-        <div className={`absolute w-36 rounded-md border shadow-xl py-1 z-40 ${menuCls}`} style={{ right: 12, bottom: 44 }}>
+        <div data-subtask-menu className={`absolute w-36 rounded-md border shadow-xl py-1 z-40 ${menuCls}`} style={{ right: 12, bottom: 44 }}>
           <button
             type="button"
             onClick={() => {
