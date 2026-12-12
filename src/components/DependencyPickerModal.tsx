@@ -29,10 +29,21 @@ export const DependencyPickerModal: React.FC<DependencyPickerModalProps> = ({
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const timeOf = (t: TodoTask) => t.reminderDateTime || t.dueDate || t.createdDateTime || '';
     return allTasks
       .filter((t) => t.id !== task.id)
       .filter((t) => !existing.includes(t.id))
       .filter((t) => (q ? t.title.toLowerCase().includes(q) || (t.body || '').toLowerCase().includes(q) : true))
+      .sort((a, b) => {
+        // 未完成优先，其次按提醒/截止时间，最后是已完成
+        const da = a.status === 'completed' ? 1 : 0;
+        const db = b.status === 'completed' ? 1 : 0;
+        if (da !== db) return da - db;
+        const ta = timeOf(a);
+        const tb = timeOf(b);
+        if (ta === tb) return a.order - b.order;
+        return ta.localeCompare(tb);
+      })
       .slice(0, 200);
   }, [allTasks, existing, query, task.id]);
 
