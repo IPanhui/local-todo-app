@@ -14,6 +14,8 @@ export interface ChecklistItem {
   displayName: string;
   isChecked: boolean;
   createdDateTime: string;
+  /** 已转换成的本地子任务 id（幂等标记）。 */
+  convertedTaskId?: string;
 }
 
 export interface TaskAttachment {

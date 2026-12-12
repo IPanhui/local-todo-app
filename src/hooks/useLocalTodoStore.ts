@@ -42,6 +42,46 @@ export interface UndoEntry {
   snapshot: TodoDatabase;
 }
 
+/** 把 Microsoft To Do 的清单项转成本地子任务（幂等：已转换的跳过）。 */
+function convertChecklistToSubtasks(db: TodoDatabase): TodoDatabase {
+  const tasks = db.tasks || [];
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  let order = Math.max(0, ...tasks.map((t) => Number(t.order) || 0)) + 1;
+  const nowIso = new Date().toISOString();
+  for (const parent of [...tasks]) {
+    const items = parent.checklistItems || [];
+    if (!items.length) continue;
+    items.forEach((item, idx) => {
+      if (item.convertedTaskId && byId.has(item.convertedTaskId)) return;
+      const childId = 'task_step_' + String(item.id || '').replace(/^step_/, '') + '_' + idx;
+      if (byId.has(childId)) {
+        item.convertedTaskId = childId;
+        return;
+      }
+      const child = {
+        ...parent,
+        id: childId,
+        title: item.displayName || '(无标题)',
+        status: item.isChecked ? ('completed' as const) : ('notStarted' as const),
+        dueDate: parent.dueDate || null,
+        reminderDateTime: null,
+        completedDateTime: item.isChecked ? parent.completedDateTime || nowIso : null,
+        createdDateTime: item.createdDateTime || nowIso,
+        body: '',
+        progress: item.isChecked ? 100 : 0,
+        order: order++,
+        dependsOn: [parent.id],
+        checklistItems: [],
+        attachments: [],
+      };
+      tasks.push(child as (typeof tasks)[number]);
+      byId.set(childId, child as (typeof tasks)[number]);
+      item.convertedTaskId = childId;
+    });
+  }
+  return { ...db, tasks };
+}
+
 function normalizeDatabase(raw: Partial<TodoDatabase>): TodoDatabase {
   const base = createInitialDatabase();
   return {
