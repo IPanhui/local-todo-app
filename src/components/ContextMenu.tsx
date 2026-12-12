@@ -196,14 +196,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     setOpenSub(null);
     // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
     const raf = window.requestAnimationFrame(() => {
-      const r2 = menuRef.current?.getBoundingClientRect();
-      if (!r2) return;
+      const el = menuRef.current;
+      const r2 = el?.getBoundingClientRect();
+      if (!r2 || !el) return;
+      // 用内容真实高度（含滚动部分）来定位，保证整张菜单都落在窗口内
+      const fullH = Math.max(r2.height, el.scrollHeight);
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
       const openUp2 = menu!.y > vh2 / 2;
       let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
-      top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
+      top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 24));
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
@@ -229,14 +232,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
     // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
     const raf = window.requestAnimationFrame(() => {
-      const r2 = menuRef.current?.getBoundingClientRect();
-      if (!r2) return;
+      const el = menuRef.current;
+      const r2 = el?.getBoundingClientRect();
+      if (!r2 || !el) return;
+      // 用内容真实高度（含滚动部分）来定位，保证整张菜单都落在窗口内
+      const fullH = Math.max(r2.height, el.scrollHeight);
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
       const openUp2 = menu!.y > vh2 / 2;
-      let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
-      top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
+      let top2 = openUp2 ? Math.max(8, menu!.y - fullH) : Math.min(menu!.y, vh2 - fullH - 8);
+      top2 = Math.max(8, Math.min(top2, vh2 - fullH - 8));
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
@@ -254,19 +260,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     // 跟随鼠标：点在窗口下半部时菜单向上展开，上半部时向下展开
     const openUp = menu!.y > vh / 2;
     let top = openUp ? Math.max(8, menu!.y - height) : Math.min(menu!.y, vh - height - 8);
-    top = Math.max(8, Math.min(top, vh - height - 8));
+    top = Math.max(8, Math.min(top, vh - height - 24));
     const flipSubLeft = left + width + 210 > vw;
     setPos({ left, top, flipSubLeft, flipSubUp: top > vh * 0.25 });
     // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
     const raf = window.requestAnimationFrame(() => {
-      const r2 = menuRef.current?.getBoundingClientRect();
-      if (!r2) return;
+      const el = menuRef.current;
+      const r2 = el?.getBoundingClientRect();
+      if (!r2 || !el) return;
+      // 用内容真实高度（含滚动部分）来定位，保证整张菜单都落在窗口内
+      const fullH = Math.max(r2.height, el.scrollHeight);
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
       const openUp2 = menu!.y > vh2 / 2;
       let top2 = openUp2 ? Math.max(8, menu!.y - r2.height) : Math.min(menu!.y, vh2 - r2.height - 8);
-      top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 8));
+      top2 = Math.max(8, Math.min(top2, vh2 - r2.height - 24));
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.25 });
     });
     return () => window.cancelAnimationFrame(raf);
@@ -322,7 +331,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(200, window.innerHeight - 16), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -885,7 +894,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(200, window.innerHeight - 16), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -998,7 +1007,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(200, window.innerHeight - 16), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
