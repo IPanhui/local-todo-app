@@ -1,7 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Check, Link2, MoreVertical, Plus, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Check, MoreVertical, Plus } from 'lucide-react';
 import { TodoTask } from '../types/todo';
-import { indexTasks, predecessorsOf, successorsOf } from '../utils/dependencies';
+import { indexTasks, predecessorsOf } from '../utils/dependencies';
 import { DependencyPickerModal } from './DependencyPickerModal';
 
 interface TaskDependenciesProps {
@@ -11,16 +11,14 @@ interface TaskDependenciesProps {
   onAddDependency: (taskId: string, predecessorId: string) => void;
   onRemoveDependency: (taskId: string, predecessorId: string) => void;
   onSelectTask: (taskId: string) => void;
-  onOpenGraph: () => void;
+  onOpenGraph?: () => void;
   onToggleComplete?: (taskId: string) => void;
-  /** 直接输入标题新建子任务。 */
   onAddNewSubtask?: (title: string) => void;
 }
 
 /**
- * 子任务（= 关联任务）：与截图一致的紧凑列表——
- * 圆圈勾选 + 标题 + 行尾「⋮」菜单（切换前置/后续、清除关联、打开任务）。
- * 顶部不再显示「关联任务（N）关系图 收起」那一行。
+ * 子任务（没有前置/后续方向）：
+ * 只显示「哪些任务以本任务为父」，按截止/提醒时间排序（手动拖拽过的按 order）。
  */
 export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   task,
@@ -29,26 +27,26 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onAddDependency,
   onRemoveDependency,
   onSelectTask,
-  onOpenGraph,
   onToggleComplete,
   onAddNewSubtask,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
   const [menuId, setMenuId] = useState<string | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [dropActive, setDropActive] = useState(false);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  const [newTitle, setNewTitle] = useState('');
 
-  const predecessors = predecessorsOf(task)
-    .map((id) => byId.get(id))
-    .filter((t): t is TodoTask => Boolean(t));
-  const successors = successorsOf(task.id, allTasks);
-  const rows = [
-    ...predecessors.map((t) => ({ task: t, isSuccessor: false })),
-    ...successors.map((t) => ({ task: t, isSuccessor: true })),
-  ];
+  const timeOf = (t: TodoTask) => t.reminderDateTime || t.dueDate || t.createdDateTime || '';
+  const children = useMemo(() => {
+    const list = allTasks.filter((t) => predecessorsOf(t).includes(task.id));
+    return list.sort((a, b) => {
+      if (task.subtaskManualOrder) return a.order - b.order;
+      const ta = timeOf(a);
+      const tb = timeOf(b);
+      if (ta === tb) return a.order - b.order;
+      return ta.localeCompare(tb);
+    });
+  }, [allTasks, task.id, task.subtaskManualOrder]);
 
   const rowCls = darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]';
   const menuCls = darkMode
@@ -77,7 +75,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
       }}
     >
       <div className="space-y-0.5">
-        {rows.map(({ task: rel, isSuccessor }) => (
+        {children.map((rel) => (
           <div key={rel.id} className={`flex items-center gap-2 px-1 py-1.5 rounded ${rowCls}`}>
             <button
               type="button"
@@ -100,7 +98,11 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
               type="button"
               onClick={() => onSelectTask(rel.id)}
               className={`flex-1 min-w-0 text-left text-[13px] truncate cursor-pointer ${
-                rel.status === 'completed' ? 'line-through text-[#8a8886]' : darkMode ? 'text-[#f3f2f1]' : 'text-[#323130]'
+                rel.status === 'completed'
+                  ? 'line-through text-[#8a8886]'
+                  : darkMode
+                  ? 'text-[#f3f2f1]'
+                  : 'text-[#323130]'
               }`}
               title="点击打开该任务"
             >
@@ -114,38 +116,25 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
                   e.stopPropagation();
                   setMenuId((prev) => (prev === rel.id ? null : rel.id));
                 }}
-                className={`p-1 rounded cursor-pointer ${darkMode ? 'text-[#a19f9d] hover:bg-[#3b3a39]' : 'text-[#8a8886] hover:bg-[#edebe9]'}`}
+                className={`p-1 rounded cursor-pointer ${
+                  darkMode ? 'text-[#a19f9d] hover:bg-[#3b3a39]' : 'text-[#8a8886] hover:bg-[#edebe9]'
+                }`}
               >
                 <MoreVertical className="w-3.5 h-3.5" />
               </button>
               {menuId === rel.id && (
-                <div className={`absolute right-0 top-full mt-1 w-36 rounded-md border shadow-xl py-1 z-30 ${menuCls}`}>
+                <div className={`absolute right-0 top-full mt-1 w-32 rounded-md border shadow-xl py-1 z-30 ${menuCls}`}>
                   <button
                     type="button"
                     onClick={() => {
                       setMenuId(null);
-                      if (isSuccessor) {
-                        onRemoveDependency(rel.id, task.id);
-                        onAddDependency(task.id, rel.id);
-                      } else {
-                        onRemoveDependency(task.id, rel.id);
-                        onAddDependency(rel.id, task.id);
-                      }
+                      onRemoveDependency(rel.id, task.id);
                     }}
-                    className={`w-full text-left px-3 py-1.5 text-[12px] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
+                    className={`w-full text-left px-3 py-1.5 text-[12px] text-[#d13438] cursor-pointer ${
+                      darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'
+                    }`}
                   >
-                    改为{isSuccessor ? '前置' : '后续'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuId(null);
-                      if (isSuccessor) onRemoveDependency(rel.id, task.id);
-                      else onRemoveDependency(task.id, rel.id);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-[12px] text-[#d13438] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
-                  >
-                    清除关联
+                    移出子任务
                   </button>
                 </div>
               )}
@@ -154,7 +143,6 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
         ))}
       </div>
 
-      {/* 添加 + 更多（关系图 / 收起） */}
       <div className="flex items-center justify-between pl-1 pt-1">
         <form
           className="flex items-center gap-1.5 flex-1 min-w-0"
@@ -166,7 +154,6 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
               return;
             }
             if (onAddNewSubtask) onAddNewSubtask(title);
-            else onAddDependency(task.id, title);
             setNewTitle('');
           }}
         >
@@ -178,41 +165,17 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
             className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[#2564cf] dark:placeholder:text-[#78a5f2] placeholder:font-medium"
           />
         </form>
-        <div className="relative" ref={moreRef}>
+        <div className="relative shrink-0">
           <button
             type="button"
             title="更多"
-            onClick={() => setMoreOpen((v) => !v)}
-            className={`p-1 rounded cursor-pointer ${darkMode ? 'text-[#a19f9d] hover:bg-[#3b3a39]' : 'text-[#8a8886] hover:bg-[#edebe9]'}`}
+            onClick={() => setPicking(true)}
+            className={`p-1 rounded cursor-pointer ${
+              darkMode ? 'text-[#a19f9d] hover:bg-[#3b3a39]' : 'text-[#8a8886] hover:bg-[#edebe9]'
+            }`}
           >
             <MoreVertical className="w-3.5 h-3.5" />
           </button>
-          {moreOpen && (
-            <div className={`absolute right-0 bottom-full mb-1 w-32 rounded-md border shadow-xl py-1 z-30 ${menuCls}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onOpenGraph();
-                }}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-[12px] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                关系图
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setPicking(true);
-                }}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-[12px] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                添加关联
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -222,7 +185,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
         task={task}
         allTasks={allTasks}
         onClose={() => setPicking(false)}
-        onPick={(id) => onAddDependency(task.id, id)}
+        onPick={(id) => onAddDependency(id, task.id)}
       />
     </div>
   );

@@ -759,7 +759,11 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     showToast(`已复制 ${todayCompleted.length} 条今日已完成任务（Markdown 格式）`);
   };
 
-  const buildTaskRow = (task: TodoTask, animateEnter: boolean) => (
+  const buildTaskRow = (
+    task: TodoTask,
+    animateEnter: boolean,
+    extras?: { childCount?: number; childrenOpen?: boolean; onToggleChildren?: () => void }
+  ) => (
     <TaskRow
       key={task.id}
       task={task}
@@ -773,6 +777,9 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       compactMode={settings.compactMode}
       accentColor={accentColor}
       animateEnter={animateEnter}
+      childCount={extras?.childCount}
+      childrenOpen={extras?.childrenOpen}
+      onToggleChildren={extras?.onToggleChildren}
       onSelect={(e) => onSelectTask(task.id, e, visibleTaskIds)}
       onToggleComplete={() => onToggleComplete(task.id)}
       onToggleImportant={() => onToggleImportant(task.id)}
@@ -1177,25 +1184,29 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           if (renderedChain.has(lead.id)) continue;
           if (!chain.some((t) => sec.items.some((it) => it.id === t.id))) continue;
           renderedChain.add(lead.id);
-          pushTask(lead);
+          const timeOf = (t: TodoTask) =>
+            t.reminderDateTime || t.dueDate || t.createdDateTime || '';
           const rest = [
             ...chain.filter((t) => t.id !== lead.id && t.status !== 'completed'),
             ...chain.filter((t) => t.status === 'completed'),
-          ];
-          if (rest.length === 0) continue;
+          ].sort((a, b) => {
+            if (lead.subtaskManualOrder) return a.order - b.order;
+            const ta = timeOf(a);
+            const tb = timeOf(b);
+            if (ta === tb) return a.order - b.order;
+            return ta.localeCompare(tb);
+          });
           const openKey = 'chain:' + lead.id;
           const open = collapsedSections[openKey] !== false;
           pushCustom(
-            openKey,
-            <button
-              type="button"
-              onClick={() => toggleSection(openKey)}
-              className={`ml-6 mt-0.5 mb-1 flex items-center gap-1 text-[11.5px] text-[#8a8886] cursor-pointer ${darkMode ? 'hover:text-[#f3f2f1]' : 'hover:text-[#323130]'}`}
-            >
-              <Link2 className="w-3 h-3" />
-              关联 {rest.length} 项 · {open ? '收起' : '展开'}
-            </button>
+            'chain-lead:' + lead.id,
+            buildTaskRow(lead, false, {
+              childCount: rest.length,
+              childrenOpen: open,
+              onToggleChildren: () => toggleSection(openKey),
+            })
           );
+          if (rest.length === 0) continue;
           if (open) {
             for (const rel of rest) {
               pushCustom(
@@ -1741,21 +1752,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         <span>复制为 Markdown…</span>
                       </button>
 
-                      {onOpenGraph && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowOptionsMenu(false);
-                            onOpenGraph();
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] cursor-pointer ${
-                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
-                          }`}
-                        >
-                          <Share2 className="w-4 h-4 text-[#8a8886]" />
-                          <span>关系图</span>
-                        </button>
-                      )}
 
                       {currentList && !currentList.isDefault && (
                         <>

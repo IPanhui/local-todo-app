@@ -3,6 +3,8 @@ import {
   Bell,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileText,
   Paperclip,
   Repeat,
@@ -52,6 +54,10 @@ interface TaskRowProps {
   swipeRightLabel?: string;
   /** Flip the horizontal direction (some trackpad drivers report inverted deltaX). */
   swipeInvert?: boolean;
+  /** 子任务数量与折叠状态（标题后的箭头）。 */
+  childCount?: number;
+  childrenOpen?: boolean;
+  onToggleChildren?: () => void;
   /** 依赖标记：前置未完成时显示「等待中」。 */
   blockedLabel?: string;
   /** Action types, used to colour the revealed panel (like Microsoft To Do). */
@@ -86,6 +92,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   swipeRightLabel = '',
   swipeInvert = false,
   blockedLabel = '',
+  childCount = 0,
+  childrenOpen = true,
+  onToggleChildren,
   swipeLeftAction = 'none',
   swipeRightAction = 'none',
   showProgress: showProgressProp = true,
@@ -277,6 +286,19 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           }`}
         >
           {renderTitleWithTags(task.title)}
+          {childCount > 0 && onToggleChildren && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleChildren();
+              }}
+              title={childrenOpen ? '收起子任务' : '展开子任务'}
+              className="ml-1 inline-flex items-center align-middle p-0.5 rounded text-[#8a8886] hover:text-[#2564cf] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            >
+              {childrenOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+            </button>
+          )}
           {blockedLabel && (
             <span className="ml-2 inline-flex items-center gap-1 align-middle px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400 whitespace-nowrap">
               {blockedLabel}

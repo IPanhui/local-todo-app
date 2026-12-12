@@ -1298,7 +1298,17 @@ export function App() {
               e.stopPropagation();
               setContextMenu({ kind: 'task', x: e.clientX, y: e.clientY, task });
             }}
-            onReorderTasks={(a, b) => store.reorderTasks(a, b)}
+            onReorderTasks={(a, b) => {
+              store.reorderTasks(a, b);
+              // 同名父任务下的子任务被手动排序：标记为“拖拽优先”
+              const dragged = db.tasks.find((t) => t.id === a);
+              const target = db.tasks.find((t) => t.id === b);
+              const parentOf = (t?: typeof dragged) => (t?.dependsOn || [])[0];
+              const pa = parentOf(dragged);
+              if (pa && pa === parentOf(target)) {
+                store.updateTask(pa, { subtaskManualOrder: true });
+              }
+            }}
             onUpdateList={(id, patch) => store.updateList(id, patch)}
             onDeleteList={handleDeleteListWithConfirm}
             onUpdateSmartPrefs={(sid, patch) => store.updateSmartListPrefs(sid, patch)}
@@ -1807,31 +1817,7 @@ export function App() {
         }}
       />
 
-      <DependencyGraphModal
-        open={graphOpen}
-        darkMode={darkMode}
-        tasks={db.tasks}
-        listId={activeView.type === 'list' ? activeView.id : null}
-        focusTaskId={activeDetailTask?.id ?? selectedTaskId ?? null}
-        onClose={() => setGraphOpen(false)}
-        onSelectTask={(id) => {
-          setGraphOpen(false);
-          setSelectedTaskId(id);
-        }}
-        onCreateDependency={(predecessorId, successorId) =>
-          handleAddDependency(successorId, predecessorId)
-        }
-        onRemoveDependency={(successorId, predecessorId) =>
-          handleRemoveDependency(successorId, predecessorId)
-        }
-      />
 
-      <ListEmojiModal
-        list={emojiModalList}
-        darkMode={darkMode}
-        onClose={() => setEmojiModalList(null)}
-        onSelectEmoji={(lid, emoji) => store.updateList(lid, { emoji })}
-      />
 
       <RenameListModal
         list={renameModalList}

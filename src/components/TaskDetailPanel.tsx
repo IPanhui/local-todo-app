@@ -838,17 +838,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               />
             </button>
 
-            {onOpenGraph && (
-              <button
-                type="button"
-                onClick={onOpenGraph}
-                title={`关系图（${(task.dependsOn || []).length} 个前置）`}
-                aria-label="关系图"
-                className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
-              >
-                <Share2 className="w-[17px] h-[17px]" />
-              </button>
-            )}
+
 
             {aiEnabled && (
               <button

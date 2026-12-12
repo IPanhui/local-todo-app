@@ -60,6 +60,8 @@ export interface TodoTask {
   bodyLastModifiedDateTime: string | null;
   /** Recent note versions (newest first, capped at 5). */
   bodySnapshots?: NoteSnapshot[];
+  /** 子任务被手动拖拽排序过（为 true 时按 order 排序，否则按时间）。 */
+  subtaskManualOrder?: boolean;
   /** Predecessor task ids this task waits for (依赖). */
   dependsOn?: string[];
   /** Full-task snapshots (newest first), used by 任务快照. */
