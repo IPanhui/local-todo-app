@@ -1292,13 +1292,20 @@ export function App() {
             }}
             onReorderTasks={(a, b) => {
               store.reorderTasks(a, b);
-              // 同名父任务下的子任务被手动排序：标记为“拖拽优先”
               const dragged = db.tasks.find((t) => t.id === a);
               const target = db.tasks.find((t) => t.id === b);
               const parentOf = (t?: typeof dragged) => (t?.dependsOn || [])[0];
               const pa = parentOf(dragged);
-              if (pa && pa === parentOf(target)) {
+              const pb = parentOf(target);
+              if (pa && pa === pb) {
+                // 同一父任务内拖拽：按手动顺序
                 store.updateTask(pa, { subtaskManualOrder: true });
+                return;
+              }
+              if (pa && pa !== pb) {
+                // 拖到别的任务旁边：脱离父任务，变回主任务
+                store.updateTask(a, { dependsOn: [] });
+                showAppToast('已拖出，成为主任务');
               }
             }}
             onUpdateList={(id, patch) => store.updateList(id, patch)}
