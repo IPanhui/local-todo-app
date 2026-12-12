@@ -96,6 +96,8 @@ interface ContextMenuProps {
   onDissolveRelations?: (taskId: string) => void;
   /** 该任务是否有子任务（作为父任务）。 */
   hasChildren?: boolean;
+  /** 全部任务，用于自行判断是否有子任务。 */
+  allTasks?: TodoTask[];
   /** 把任务移出它所在的父任务。 */
   onRemoveFromParent?: (taskId: string) => void;
   // List actions
@@ -145,6 +147,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDeleteTask,
   onDissolveRelations,
   hasChildren,
+  allTasks,
   onRemoveFromParent,
   onRenameList,
   onPickListEmoji,
@@ -779,7 +782,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Trash2 className="w-4 h-4 shrink-0" />
           <span>删除任务</span>
         </button>
-        {onDissolveRelations && hasChildren && (
+        {onDissolveRelations &&
+          (hasChildren || (allTasks || []).some((t) => (t.dependsOn || []).includes(task.id))) && (
             <button
               type="button"
               onClick={() => {
