@@ -831,7 +831,12 @@ export function App() {
     (parentId: string, title: string) => {
       const parent = db.tasks.find((t) => t.id === parentId);
       if (!parent) return;
-      const created = store.addTask({ title, listId: parent.listId });
+      const created = store.addTask({
+        title,
+        listId: parent.listId,
+        dueDate: parent.dueDate,
+        reminderDateTime: parent.reminderDateTime,
+      });
       if (!created) return;
       store.updateTask(created.id, { dependsOn: [parentId] });
       showAppToast('已添加子任务');

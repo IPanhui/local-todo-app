@@ -383,7 +383,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const el = titleTextareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(180, Math.max(22, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(180, Math.max(24, el.scrollHeight))}px`;
   }, [task.id, task.title]);
 
   // Scroll the detail body just enough to keep the whole input row (not just the input) visible.
@@ -796,7 +796,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 onClick={() => tagAssist.syncToken()}
                 onBlur={() => tagAssist.close()}
                 title="Enter 确定完成编辑，Alt+Enter 或 Ctrl+Enter 换行"
-                className={`w-full resize-none bg-transparent text-[15px] font-semibold outline-none leading-[22px] py-0 ${
+                className={`w-full resize-none bg-transparent text-[15px] font-semibold outline-none leading-[22px] pt-[2px] pb-0 ${
                   isCompleted ? 'line-through text-[#8a8886]' : ''
                 }`}
               />
