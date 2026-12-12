@@ -1208,16 +1208,19 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           renderedChain.add(lead.id);
           const timeOf = (t: TodoTask) =>
             t.reminderDateTime || t.dueDate || t.createdDateTime || '';
+          const sortGroup = (items: TodoTask[]) =>
+            items.slice().sort((a, b) => {
+              if (lead.subtaskManualOrder) return a.order - b.order;
+              const ta = timeOf(a);
+              const tb = timeOf(b);
+              if (ta === tb) return a.order - b.order;
+              return ta.localeCompare(tb);
+            });
+          // 未完成在前、已完成在最后（两组各自排序，不能混在一起排）
           const rest = [
-            ...chain.filter((t) => t.id !== lead.id && t.status !== 'completed'),
-            ...chain.filter((t) => t.status === 'completed'),
-          ].sort((a, b) => {
-            if (lead.subtaskManualOrder) return a.order - b.order;
-            const ta = timeOf(a);
-            const tb = timeOf(b);
-            if (ta === tb) return a.order - b.order;
-            return ta.localeCompare(tb);
-          });
+            ...sortGroup(chain.filter((t) => t.id !== lead.id && t.status !== 'completed')),
+            ...sortGroup(chain.filter((t) => t.status === 'completed')),
+          ];
           const openKey = 'chain:' + lead.id;
           const open = collapsedSections[openKey] !== true;
           pushCustom(
