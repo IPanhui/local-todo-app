@@ -1481,7 +1481,16 @@ export function App() {
                 allTasks={db.tasks}
                 onAddDependency={handleAddDependency}
                 onRemoveDependency={handleRemoveDependency}
-                onSelectTask={(id) => setSelectedTaskId(id)}
+                onSelectTask={(id) => {
+                  setSelectedTaskId(id);
+                  // 让主列表滚动到这条任务
+                  window.setTimeout(() => {
+                    const row = document.querySelector(
+                      `.task-row[data-task-id="${id}"]`
+                    );
+                    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                  }, 60);
+                }}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
