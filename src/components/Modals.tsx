@@ -527,6 +527,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     })}
                   </div>
                 </div>
+                {toggleRow('关联任务（子任务折叠到主任务）', '开启：子任务缩进在主任务下并自动排序；关闭：恢复原先的步骤清单', settings.relatedTasksEnabled !== false, (v) =>
+                  onUpdateSettings({ relatedTasksEnabled: v })
+                )}
                 {toggleRow('显示任务进度条', '在任务列表、详情与右键菜单中显示四档进度（0/25/50/75/100）', settings.showProgress !== false, (v) =>
                   onUpdateSettings({ showProgress: v })
                 )}

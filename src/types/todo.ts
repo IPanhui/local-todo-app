@@ -222,6 +222,8 @@ export interface AppSettings {
   swipeInvert?: boolean;
   swipeRightAction?: SwipeAction;
   /** Per-action keyboard combos; missing entries use the built-in defaults. */
+  /** 关联任务开关：开=子任务折叠进主任务；关=恢复旧的步骤清单。 */
+  relatedTasksEnabled?: boolean;
   shortcuts?: Record<string, string>;
   /** Preferred theme; `system` follows the OS light/dark setting. */
   themeMode?: 'light' | 'dark' | 'system';

@@ -1162,7 +1162,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       // 已完成的排在组末（例如 A→B→C，完成 A 后显示 B 主、C 缩进、A 在最后）
       // 用全部任务建链：子任务即使没有截止/提醒日期，也会跟着父任务一起显示
       const plannedAll = tasks;
-      const chains = buildDependencyGroups(plannedAll);
+      const chains = settings.relatedTasksEnabled !== false ? buildDependencyGroups(plannedAll) : [];
       const chainOf = new Map<string, TodoTask[]>();
       for (const chain of chains) for (const t of chain) chainOf.set(t.id, chain);
       const renderedChain = new Set<string>();
