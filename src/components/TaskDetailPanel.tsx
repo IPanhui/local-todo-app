@@ -380,7 +380,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const el = titleTextareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(180, Math.max(44, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(180, Math.max(26, el.scrollHeight))}px`;
   }, [task.id, task.title]);
 
   // Scroll the detail body just enough to keep the whole input row (not just the input) visible.
