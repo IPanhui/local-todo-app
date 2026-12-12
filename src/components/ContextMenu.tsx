@@ -201,7 +201,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
-      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      let top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      const SUB_ROOM2 = 260;
+      if (top2 + r2.height + SUB_ROOM2 > vh2) top2 = Math.max(8, vh2 - r2.height - SUB_ROOM2);
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
     });
     return () => window.cancelAnimationFrame(raf);
@@ -232,7 +234,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
-      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      let top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      const SUB_ROOM2 = 260;
+      if (top2 + r2.height + SUB_ROOM2 > vh2) top2 = Math.max(8, vh2 - r2.height - SUB_ROOM2);
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
     });
     return () => window.cancelAnimationFrame(raf);
@@ -247,7 +251,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const vh = window.innerHeight;
 
     const left = Math.max(8, Math.min(menu!.x, vw - width - 8));
-    const top = Math.max(8, Math.min(menu!.y, vh - height - 8));
+    const SUB_ROOM = 260;
+    let top = Math.max(8, Math.min(menu!.y, vh - height - 8));
+    if (top + height + SUB_ROOM > vh) top = Math.max(8, vh - height - SUB_ROOM);
     const flipSubLeft = left + width + 210 > vw;
     setPos({ left, top, flipSubLeft, flipSubUp: top > vh * 0.45 });
     // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
@@ -257,7 +263,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       const vw2 = window.innerWidth;
       const vh2 = window.innerHeight;
       const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
-      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      let top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      const SUB_ROOM2 = 260;
+      if (top2 + r2.height + SUB_ROOM2 > vh2) top2 = Math.max(8, vh2 - r2.height - SUB_ROOM2);
       setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2, flipSubUp: top2 > vh2 * 0.45 });
     });
     return () => window.cancelAnimationFrame(raf);
