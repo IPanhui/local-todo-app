@@ -94,6 +94,10 @@ interface ContextMenuProps {
   ) => void;
   onDeleteTask: (taskId: string) => void;
   onDissolveRelations?: (taskId: string) => void;
+  /** 该任务是否有子任务（作为父任务）。 */
+  hasChildren?: boolean;
+  /** 把任务移出它所在的父任务。 */
+  onRemoveFromParent?: (taskId: string) => void;
   // List actions
   onRenameList: (list: TodoList) => void;
   onPickListEmoji: (list: TodoList) => void;
@@ -140,6 +144,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onAiTaskAction,
   onDeleteTask,
   onDissolveRelations,
+  hasChildren,
+  onRemoveFromParent,
   onRenameList,
   onPickListEmoji,
   onDuplicateList,
@@ -773,7 +779,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Trash2 className="w-4 h-4 shrink-0" />
           <span>删除任务</span>
         </button>
-        {onDissolveRelations && (task.dependsOn || []).length > 0 && (
+        {onDissolveRelations && hasChildren && (
             <button
               type="button"
               onClick={() => {
@@ -783,9 +789,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className={itemCls}
             >
               <Link2 className="w-4 h-4 shrink-0" />
-              <span>解散关联</span>
+              <span>解除关联</span>
             </button>
           )}
+        {onRemoveFromParent && (task.dependsOn || []).length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              onRemoveFromParent(task.id);
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <Link2 className="w-4 h-4 shrink-0" />
+            <span>移出子任务</span>
+          </button>
+        )}
       </div>
       )}
       {dateAnchor && (

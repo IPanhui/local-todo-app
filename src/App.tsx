@@ -1750,6 +1750,13 @@ export function App() {
         }
         onDeleteTask={handleDeleteTaskWithConfirm}
         onDissolveRelations={handleDissolveRelations}
+        hasChildren={db.tasks.some((t) =>
+          contextMenu?.kind === 'task' && (t.dependsOn || []).includes(contextMenu.task.id)
+        )}
+        onRemoveFromParent={(id) => {
+          store.updateTask(id, { dependsOn: [] });
+          showAppToast('已移出子任务');
+        }}
         onRenameList={(list) => setRenameModalList(list)}
         onPickListEmoji={(list) => setEmojiModalList(list)}
         onDuplicateList={store.duplicateList}
