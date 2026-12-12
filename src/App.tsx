@@ -133,6 +133,7 @@ export function App() {
   }, [db.settings.animationsEnabled]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [focusNonce, setFocusNonce] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [miniMode, setMiniMode] = useState(false);
   const [miniSearchOpen, setMiniSearchOpen] = useState(false);
@@ -1451,6 +1452,8 @@ export function App() {
               });
             }}
             onOpenSettings={() => openSettingsTab('general')}
+            focusTaskId={selectedTaskId ?? undefined}
+            focusNonce={focusNonce}
           />
         )}
 
@@ -1551,15 +1554,7 @@ export function App() {
                 onRemoveDependency={handleRemoveDependency}
                 onSelectTask={(id) => {
                   setSelectedTaskId(id);
-                  // 直接跳转：切到搜索视图只留这条任务，保证立刻可见
-                  const target = db.tasks.find((t) => t.id === id);
-                  const keyword = (target?.title || '').trim();
-                  if (keyword) {
-                    setSearchQuery(keyword);
-                    setActiveView({ type: 'search' });
-                  } else {
-                    scrollMainListToTask(id);
-                  }
+                  setFocusNonce((n) => n + 1);
                 }}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}

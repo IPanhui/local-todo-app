@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useRef,  useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -72,8 +72,12 @@ import { CopyMarkdownModal } from './CopyMarkdownModal';
 import { useFieldUndo } from '../hooks/useFieldUndo';
 import { blockReason, buildDependencyGroups, indexTasks, isBlocked } from '../utils/dependencies';
 import { Virtuoso } from 'react-virtuoso';
+import type { VirtuosoHandle } from 'react-virtuoso';
 
 interface MainWorkspaceProps {
+  /** 需要在主列表中定位并滚动的任务（配合 focusNonce 触发）。 */
+  focusTaskId?: string;
+  focusNonce?: number;
   activeView: ActiveView;
   searchQuery: string;
   lists: TodoList[];
@@ -166,6 +170,8 @@ type FlatRow =
 
 export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
   activeView,
+  focusTaskId,
+  focusNonce = 0,
   searchQuery,
   lists,
   tasks,
@@ -681,6 +687,12 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
   const showListBadge = activeView.type !== 'list';
   const showMyDayBadge = !(activeView.type === 'smart' && activeView.id === 'myDay');
+
+  const virtuosoRef = useRef<VirtuosoHandle | null>(null);
+
+
+
+  const flatRowsRef = useRef<FlatRow[]>([]);
 
   const toggleSection = (key: string) =>
     setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -1279,6 +1291,17 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     selectedTaskIds,
     settings.relatedTasksEnabled,
   ]);
+
+  // 选中任务后让虚拟列表滚动到该行
+  useEffect(() => {
+    if (!focusTaskId) return;
+    const index = flatRows.findIndex((row) => row.kind === 'task' && row.task.id === focusTaskId);
+    if (index < 0) return;
+    const timer = window.setTimeout(() => {
+      virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'smooth' });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [focusTaskId, focusNonce, flatRows]);
 
   // FLIP: smoothly animate rows when the list order changes (e.g. after a bulk due-date change).
   const listScrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -2014,6 +2037,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       {/* Scrollable Task List Area (single virtualized list for every view) */}
       <div ref={listScrollRef} className="flex-1 min-h-0 relative">
         <Virtuoso
+          ref={virtuosoRef}
           style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
           data={flatRows}
           computeItemKey={(_, row) => row.key}
