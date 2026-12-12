@@ -1408,6 +1408,7 @@ export function App() {
                 onRemoveDependency={handleRemoveDependency}
                 onSelectTask={(id) => setSelectedTaskId(id)}
                 onOpenGraph={() => setGraphOpen(true)}
+                onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着
                   saveTaskSnapshot(activeDetailTask);

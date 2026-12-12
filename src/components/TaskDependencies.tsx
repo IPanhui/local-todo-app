@@ -11,6 +11,7 @@ interface TaskDependenciesProps {
   onAddDependency: (taskId: string, predecessorId: string) => void;
   onRemoveDependency: (taskId: string, predecessorId: string) => void;
   onSelectTask: (taskId: string) => void;
+  onToggleComplete?: (taskId: string) => void;
   onOpenGraph: () => void;
 }
 
@@ -25,6 +26,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onRemoveDependency,
   onSelectTask,
   onOpenGraph,
+  onToggleComplete,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
@@ -104,13 +106,19 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           )}
           {predecessors.map((pred) => (
             <div key={pred.id} className={`flex items-center gap-2 px-1 py-1 rounded ${rowCls}`}>
-              <span
-                className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                  pred.status === 'completed' ? 'bg-[#107c10] border-[#107c10]' : 'border-[#a19f9d]'
+              <button
+                type="button"
+                title={pred.status === 'completed' ? '标记为未完成' : '标记为已完成'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleComplete?.(pred.id);
+                }}
+                className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  pred.status === 'completed' ? 'bg-[#107c10] border-[#107c10]' : 'border-[#a19f9d] hover:border-[#2564cf]'
                 }`}
               >
                 {pred.status === 'completed' && <Check className="w-2.5 h-2.5 text-white" />}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() => onSelectTask(pred.id)}
@@ -144,13 +152,19 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           ))}
           {successors.map((succ) => (
             <div key={succ.id} className={`flex items-center gap-2 px-1 py-1 rounded ${rowCls}`}>
-              <span
-                className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                  succ.status === 'completed' ? 'bg-[#107c10] border-[#107c10]' : 'border-[#a19f9d]'
+              <button
+                type="button"
+                title={succ.status === 'completed' ? '标记为未完成' : '标记为已完成'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleComplete?.(succ.id);
+                }}
+                className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  succ.status === 'completed' ? 'bg-[#107c10] border-[#107c10]' : 'border-[#a19f9d] hover:border-[#2564cf]'
                 }`}
               >
                 {succ.status === 'completed' && <Check className="w-2.5 h-2.5 text-white" />}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() => onSelectTask(succ.id)}

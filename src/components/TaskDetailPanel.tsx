@@ -115,6 +115,8 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 勾选任意关联任务的完成状态。 */
+  onToggleTaskComplete?: (taskId: string) => void;
   /** 依赖关系相关。 */
   allTasks?: TodoTask[];
   onAddDependency?: (taskId: string, predecessorId: string) => void;
@@ -164,6 +166,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onPreviewAttachment,
   onExpandNote,
   onOpenTaskHistory,
+  onToggleTaskComplete,
   allTasks,
   onAddDependency,
   onRemoveDependency,
@@ -754,10 +757,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             <div className="flex-1 min-w-0 relative">
               <textarea
                 ref={titleTextareaRef}
-                rows={2}
+                rows={1}
                 value={task.title}
                 onChange={(e) => {
                   titleUndo.apply(e.target.value);
+                  const el = e.currentTarget;
+                  el.style.height = 'auto';
+                  el.style.height = el.scrollHeight + 'px';
                   window.requestAnimationFrame(() => tagAssist.syncToken());
                 }}
                 onKeyDown={(e) => {
@@ -880,6 +886,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               onRemoveDependency={onRemoveDependency}
               onSelectTask={onSelectTask}
               onOpenGraph={onOpenGraph}
+              onToggleComplete={onToggleTaskComplete}
             />
           </div>
         )}
