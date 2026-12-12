@@ -839,10 +839,34 @@ export function App() {
   /** 子任务之间拖拽排序：按目标位置重排，并标记为手动排序。 */
   const handleReorderSubtask = useCallback(
     (draggedId: string, targetId: string) => {
-      store.reorderTasks(draggedId, targetId);
       const dragged = db.tasks.find((t) => t.id === draggedId);
-      const parentId = (dragged?.dependsOn || [])[0];
-      if (parentId) store.updateTask(parentId, { subtaskManualOrder: true });
+      if (!dragged) return;
+      const parentId = (dragged.dependsOn || [])[0];
+      if (!parentId) return;
+      const timeOf = (t?: (typeof db.tasks)[number]) =>
+        t ? t.reminderDateTime || t.dueDate || t.createdDateTime || '' : '';
+      const siblings = db.tasks
+        .filter((t) => (t.dependsOn || []).includes(parentId))
+        .sort((a, b) => {
+          const ta = timeOf(a);
+          const tb = timeOf(b);
+          if (ta === tb) return a.order - b.order;
+          return ta.localeCompare(tb);
+        });
+      const without = siblings.filter((t) => t.id !== draggedId);
+      const targetIndex = without.findIndex((t) => t.id === targetId);
+      if (targetIndex < 0) return;
+      const origIndex = siblings.findIndex((t) => t.id === draggedId);
+      const targetOrigIndex = siblings.findIndex((t) => t.id === targetId);
+      // 往下拖时插到目标之后，往上拖时插到目标之前
+      const insertAt = origIndex < targetOrigIndex ? targetIndex + 1 : targetIndex;
+      without.splice(insertAt, 0, dragged);
+      // 重新编号，保证顺序立即生效
+      const base = Math.min(...siblings.map((t) => t.order)) - without.length;
+      without.forEach((t, idx) => {
+        store.updateTask(t.id, { order: base + idx });
+      });
+      store.updateTask(parentId, { subtaskManualOrder: true });
     },
     [db.tasks, store]
   );
