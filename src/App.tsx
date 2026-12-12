@@ -54,6 +54,47 @@ function readLastView(): ActiveView {
   return { type: 'smart', id: 'myDay' };
 }
 
+/** 主列表的滚动容器（虚拟滚动时内容高度 > 可视高度）。 */
+function findListScroller(): HTMLElement | null {
+  const row = document.querySelector('.task-row[data-task-id]');
+  let el: HTMLElement | null = row ? (row.parentElement as HTMLElement | null) : null;
+  while (el && el !== document.body) {
+    if (el.scrollHeight > el.clientHeight + 8) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+
+/** 虚拟滚动列表：逐屏滚动并重试查找目标行，找到后居中显示。 */
+function scrollMainListToTask(taskId: string) {
+  const selector = `.task-row[data-task-id="${taskId}"]`;
+  let steps = 0;
+  let direction = 1;
+  const tick = () => {
+    steps += 1;
+    const row = document.querySelector(selector) as HTMLElement | null;
+    const box = findListScroller();
+    if (row && box) {
+      const rr = row.getBoundingClientRect();
+      const br = box.getBoundingClientRect();
+      const target =
+        box.scrollTop + (rr.top - br.top) - box.clientHeight / 2 + row.clientHeight / 2;
+      box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+      return;
+    }
+    if (box) {
+      const before = box.scrollTop;
+      box.scrollTop = before + box.clientHeight * 0.75 * direction;
+      if (box.scrollTop === before) {
+        direction = -direction;
+        box.scrollTop = direction > 0 ? 0 : box.scrollHeight;
+      }
+    }
+    if (steps < 60) window.setTimeout(tick, 120);
+  };
+  window.setTimeout(tick, 100);
+}
+
 export function App() {
   const store = useLocalTodoStore();
   const { db } = store;
@@ -1510,29 +1551,15 @@ export function App() {
                 onRemoveDependency={handleRemoveDependency}
                 onSelectTask={(id) => {
                   setSelectedTaskId(id);
-                  // 多次重试，等列表渲染完成后滚到该任务
-                  let tries = 0;
-                  const tick = () => {
-                    tries += 1;
-                    const row = document.querySelector(`.task-row[data-task-id="${id}"]`) as HTMLElement | null;
-                    if (row) {
-                      let box: HTMLElement | null = row.parentElement;
-                      while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 4) {
-                        box = box.parentElement;
-                      }
-                      if (box && box !== document.body) {
-                        const rr = row.getBoundingClientRect();
-                        const br = box.getBoundingClientRect();
-                        const target = box.scrollTop + (rr.top - br.top) - box.clientHeight / 2 + row.clientHeight / 2;
-                        box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
-                      } else {
-                        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                      }
-                      return;
-                    }
-                    if (tries < 15) window.setTimeout(tick, 100);
-                  };
-                  window.setTimeout(tick, 80);
+                  // 直接跳转：切到搜索视图只留这条任务，保证立刻可见
+                  const target = db.tasks.find((t) => t.id === id);
+                  const keyword = (target?.title || '').trim();
+                  if (keyword) {
+                    setSearchQuery(keyword);
+                    setActiveView({ type: 'search' });
+                  } else {
+                    scrollMainListToTask(id);
+                  }
                 }}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
