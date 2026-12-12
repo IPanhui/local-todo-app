@@ -2582,7 +2582,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const applyFormat = (
     kind:
       | 'bold' | 'italic' | 'strike' | 'code' | 'h1' | 'h2' | 'quote'
-      | 'list' | 'num' | 'todo' | 'hr' | 'link' | 'date' | 'clear'
+      | 'list' | 'num' | 'todo' | 'hr' | 'link' | 'date' | 'time' | 'clear'
   ) => {
     const el = textareaRef.current;
     const body = task?.body || '';
@@ -2619,6 +2619,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       const text = selected || '链接文字';
       onUpdateBody(`${body.slice(0, start)}[${text}](url)${body.slice(end)}`);
       caret = start + text.length + 3;
+    } else if (kind === 'time') {
+      const now = new Date();
+      const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      onUpdateBody(`${body.slice(0, start)}${stamp}${body.slice(end)}`);
+      caret = start + stamp.length;
     } else if (kind === 'date') {
       const now = new Date();
       const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -2932,8 +2937,9 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
             <button type="button" onClick={() => applyFormat('todo')} title="待办" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">☐</button>
             <button type="button" onClick={() => applyFormat('hr')} title="分隔线" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">—</button>
             <button type="button" onClick={() => applyFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">🔗</button>
-            <button type="button" onClick={() => applyFormat('date')} title="插入日期" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">📅</button>
             <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除</button>
+            <button type="button" onClick={() => applyFormat('date')} title="插入日期" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">📅</button>
+            <button type="button" onClick={() => applyFormat('time')} title="插入时间" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">⏰</button>
           </div>
           <RichNoteTextarea
             textareaRef={textareaRef}
