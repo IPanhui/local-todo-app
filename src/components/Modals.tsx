@@ -2578,34 +2578,63 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   // Note snapshots live on the task itself (max 5), so they survive closing the editor
   // and even restarting the app.
-  /** 备注格式工具条：对选区套用简单文本格式。 */
-  const applyFormat = (kind: 'bold' | 'italic' | 'list' | 'link' | 'clear') => {
+  /** 备注格式工具条：对选区套用 Markdown 风格格式。 */
+  const applyFormat = (
+    kind:
+      | 'bold' | 'italic' | 'strike' | 'code' | 'h1' | 'h2' | 'quote'
+      | 'list' | 'num' | 'todo' | 'hr' | 'link' | 'date' | 'clear'
+  ) => {
     const el = textareaRef.current;
     const body = task?.body || '';
     const start = el?.selectionStart ?? body.length;
     const end = el?.selectionEnd ?? body.length;
     const selected = body.slice(start, end);
-    let next = body;
+    const atLineStart = start === 0 || body[start - 1] === '\n';
+    const wrap = (mark: string, placeholder: string) => {
+      const text = selected || placeholder;
+      onUpdateBody(`${body.slice(0, start)}${mark}${text}${mark}${body.slice(end)}`);
+      return start + mark.length + text.length + mark.length;
+    };
+    const prefix = (pre: string) => {
+      const lead = atLineStart ? pre : '\n' + pre;
+      onUpdateBody(`${body.slice(0, start)}${lead}${selected}${body.slice(end)}`);
+      return start + lead.length + selected.length;
+    };
     let caret = end;
-    if (kind === 'bold') {
-      next = `${body.slice(0, start)}**${selected || '文本'}**${body.slice(end)}`;
-      caret = start + (selected || '文本').length + 4;
-    } else if (kind === 'italic') {
-      next = `${body.slice(0, start)}*${selected || '文本'}*${body.slice(end)}`;
-      caret = start + (selected || '文本').length + 2;
-    } else if (kind === 'list') {
-      const prefix = start === 0 || body[start - 1] === '\n' ? '- ' : '\n- ';
-      next = `${body.slice(0, start)}${prefix}${selected}${body.slice(end)}`;
-      caret = start + prefix.length + selected.length;
+    if (kind === 'bold') caret = wrap('**', '文本');
+    else if (kind === 'italic') caret = wrap('*', '文本');
+    else if (kind === 'strike') caret = wrap('~~', '文本');
+    else if (kind === 'code') caret = wrap('`', '代码');
+    else if (kind === 'h1') caret = prefix('# ');
+    else if (kind === 'h2') caret = prefix('## ');
+    else if (kind === 'quote') caret = prefix('> ');
+    else if (kind === 'list') caret = prefix('- ');
+    else if (kind === 'num') caret = prefix('1. ');
+    else if (kind === 'todo') caret = prefix('- [ ] ');
+    else if (kind === 'hr') {
+      const lead = atLineStart ? '---\n' : '\n---\n';
+      onUpdateBody(`${body.slice(0, start)}${lead}${body.slice(end)}`);
+      caret = start + lead.length;
     } else if (kind === 'link') {
       const text = selected || '链接文字';
-      next = `${body.slice(0, start)}[${text}](url)${body.slice(end)}`;
+      onUpdateBody(`${body.slice(0, start)}[${text}](url)${body.slice(end)}`);
       caret = start + text.length + 3;
+    } else if (kind === 'date') {
+      const now = new Date();
+      const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      onUpdateBody(`${body.slice(0, start)}${stamp}${body.slice(end)}`);
+      caret = start + stamp.length;
     } else {
-      next = body.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1');
+      const next = body
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .replace(/~~(.+?)~~/g, '$1')
+        .replace(/(^|\n)#{1,6}\s/g, '$1')
+        .replace(/(^|\n)>\s/g, '$1')
+        .replace(/(^|\n)(- \[ \] |- |\d+\. )/g, '$1')
+        .replace(/`(.+?)`/g, '$1');
+      onUpdateBody(next);
       caret = next.length;
     }
-    bodyUndo.apply(next);
     window.requestAnimationFrame(() => {
       const input = textareaRef.current;
       if (!input) return;
@@ -2890,12 +2919,21 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
         {/* Editor body */}
         <div className="flex-1 min-h-0 flex flex-col px-5 py-4">
           {/* 格式工具条（仅放大编辑时显示） */}
-          <div className="flex items-center gap-0.5 mb-2 text-[#8a8886]">
+          <div className="flex flex-wrap items-center gap-0.5 mb-2 text-[#8a8886]">
+            <button type="button" onClick={() => applyFormat('h1')} title="标题1" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">H1</button>
+            <button type="button" onClick={() => applyFormat('h2')} title="标题2" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">H2</button>
             <button type="button" onClick={() => applyFormat('bold')} title="加粗" className="px-1.5 py-0.5 rounded text-[11px] font-bold hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">B</button>
             <button type="button" onClick={() => applyFormat('italic')} title="斜体" className="px-1.5 py-0.5 rounded text-[11px] italic hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">I</button>
-            <button type="button" onClick={() => applyFormat('list')} title="列表" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">• 列表</button>
-            <button type="button" onClick={() => applyFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">链接</button>
-            <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除格式</button>
+            <button type="button" onClick={() => applyFormat('strike')} title="删除线" className="px-1.5 py-0.5 rounded text-[11px] line-through hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">S</button>
+            <button type="button" onClick={() => applyFormat('code')} title="行内代码" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">{'</>'}</button>
+            <button type="button" onClick={() => applyFormat('quote')} title="引用" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">❝</button>
+            <button type="button" onClick={() => applyFormat('list')} title="项目符号" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">•</button>
+            <button type="button" onClick={() => applyFormat('num')} title="编号" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">1.</button>
+            <button type="button" onClick={() => applyFormat('todo')} title="待办" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">☐</button>
+            <button type="button" onClick={() => applyFormat('hr')} title="分隔线" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">—</button>
+            <button type="button" onClick={() => applyFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">🔗</button>
+            <button type="button" onClick={() => applyFormat('date')} title="插入日期" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">📅</button>
+            <button type="button" onClick={() => applyFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px]  hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除</button>
           </div>
           <RichNoteTextarea
             textareaRef={textareaRef}
