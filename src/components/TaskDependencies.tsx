@@ -174,8 +174,8 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
           <input
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="添加子任务，回车创建"
-            className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[#2564cf] dark:placeholder:text-[#78a5f2]"
+            placeholder="下一步"
+            className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[#2564cf] dark:placeholder:text-[#78a5f2] placeholder:font-medium"
           />
         </form>
         <div className="relative" ref={moreRef}>

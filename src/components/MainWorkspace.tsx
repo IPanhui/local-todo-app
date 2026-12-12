@@ -1190,7 +1190,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => toggleSection(openKey)}
-              className={`ml-11 mt-0.5 mb-1 flex items-center gap-1 text-[11.5px] text-[#8a8886] cursor-pointer ${darkMode ? 'hover:text-[#f3f2f1]' : 'hover:text-[#323130]'}`}
+              className={`ml-6 mt-0.5 mb-1 flex items-center gap-1 text-[11.5px] text-[#8a8886] cursor-pointer ${darkMode ? 'hover:text-[#f3f2f1]' : 'hover:text-[#323130]'}`}
             >
               <Link2 className="w-3 h-3" />
               关联 {rest.length} 项 · {open ? '收起' : '展开'}
@@ -1200,7 +1200,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             for (const rel of rest) {
               pushCustom(
                 'chain-row:' + rel.id,
-                <div className="ml-11 border-l border-dashed border-[#d1cfcd] dark:border-[#4a4a49] pl-2">
+                <div className="ml-6 border-l border-dashed border-[#d1cfcd] dark:border-[#4a4a49] pl-2">
                   {buildTaskRow(rel, false)}
                 </div>
               );
