@@ -1512,62 +1512,62 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             className="flex items-center justify-between mb-1.5"
             onDoubleClick={() => onExpandNote?.()}
           >
-            <span className="text-[11px] font-medium text-[#8a8886] select-none">备注</span>
-            {onExpandNote && (
-              <div className="flex items-center gap-0.5">
-                {aiEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => runPolish('note')}
-                    disabled={polishing !== null || !task.body.trim()}
-                    title="AI 润色备注"
-                    className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
-                  >
-                    {polishing === 'note' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                )}
-                {currentUndo?.note != null && (
-                  <button
-                    type="button"
-                    onClick={undoNotePolish}
-                    title="撤销润色，恢复原文"
-                    className="p-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {onExpandNote && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      onExpandNote({ x: r.left, y: r.top, width: r.width, height: r.height });
-                    }}
-                    title="弹出放大编辑备注"
-                    aria-label="弹出放大编辑备注"
-                    className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {onOpenTaskHistory && (
-                  <button
-                    type="button"
-                    onClick={onOpenTaskHistory}
-                    title={`任务快照（${(task.taskSnapshots || []).length} 个版本）`}
-                    aria-label="任务快照"
-                    className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    <span>快照{(task.taskSnapshots || []).length ? `(${(task.taskSnapshots || []).length})` : ''}</span>
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[11px] font-medium text-[#8a8886] select-none">备注</span>
+              {onOpenTaskHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenTaskHistory}
+                  title={`任务快照（${(task.taskSnapshots || []).length} 个版本）`}
+                  aria-label="任务快照"
+                  className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>快照{(task.taskSnapshots || []).length ? `(${(task.taskSnapshots || []).length})` : ''}</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-0.5">
+              {aiEnabled && (
+                <button
+                  type="button"
+                  onClick={() => runPolish('note')}
+                  disabled={polishing !== null || !task.body.trim()}
+                  title="AI 润色备注"
+                  className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                >
+                  {polishing === 'note' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {currentUndo?.note != null && (
+                <button
+                  type="button"
+                  onClick={undoNotePolish}
+                  title="撤销润色，恢复原文"
+                  className="p-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onExpandNote && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    onExpandNote({ x: r.left, y: r.top, width: r.width, height: r.height });
+                  }}
+                  title="弹出放大编辑备注"
+                  aria-label="弹出放大编辑备注"
+                  className="p-1 -mr-1 rounded text-[#8a8886] hover:text-[#323130] dark:hover:text-[#f3f2f1] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
           <div className="relative">
             <RichNoteTextarea
