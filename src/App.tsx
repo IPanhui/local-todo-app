@@ -764,6 +764,33 @@ export function App() {
   // 关联已改为父子关系，不再拦截完成。
   const guardComplete = useCallback((_taskId: string): boolean => true, []);
 
+  // 选中任务后，把主列表滚动到该任务（兼容内部滚动容器）
+  useEffect(() => {
+    if (!selectedTaskId) return;
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector(`.task-row[data-task-id="${selectedTaskId}"]`);
+      if (!row) return;
+      let container: HTMLElement | null = row.parentElement;
+      while (
+        container &&
+        container !== document.body &&
+        container.scrollHeight <= container.clientHeight + 4
+      ) {
+        container = container.parentElement;
+      }
+      if (!container || container === document.body) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
+      const rowRect = row.getBoundingClientRect();
+      const boxRect = container.getBoundingClientRect();
+      const target =
+        container.scrollTop + (rowRect.top - boxRect.top) - container.clientHeight / 2 + row.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [selectedTaskId]);
+
   const toggleCompleteGuarded = useCallback(
     (taskId: string) => {
       if (!guardComplete(taskId)) return;
@@ -1481,16 +1508,7 @@ export function App() {
                 allTasks={db.tasks}
                 onAddDependency={handleAddDependency}
                 onRemoveDependency={handleRemoveDependency}
-                onSelectTask={(id) => {
-                  setSelectedTaskId(id);
-                  // 让主列表滚动到这条任务
-                  window.setTimeout(() => {
-                    const row = document.querySelector(
-                      `.task-row[data-task-id="${id}"]`
-                    );
-                    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                  }, 60);
-                }}
+                onSelectTask={(id) => setSelectedTaskId(id)}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
