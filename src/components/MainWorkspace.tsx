@@ -1277,6 +1277,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     darkMode,
     selectedTaskId,
     selectedTaskIds,
+    settings.relatedTasksEnabled,
   ]);
 
   // FLIP: smoothly animate rows when the list order changes (e.g. after a bulk due-date change).
