@@ -836,6 +836,17 @@ export function App() {
     [db.tasks, store]
   );
 
+  /** 子任务之间拖拽排序：按目标位置重排，并标记为手动排序。 */
+  const handleReorderSubtask = useCallback(
+    (draggedId: string, targetId: string) => {
+      store.reorderTasks(draggedId, targetId);
+      const dragged = db.tasks.find((t) => t.id === draggedId);
+      const parentId = (dragged?.dependsOn || [])[0];
+      if (parentId) store.updateTask(parentId, { subtaskManualOrder: true });
+    },
+    [db.tasks, store]
+  );
+
   const handleAddDependency = useCallback(
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
@@ -1451,6 +1462,7 @@ export function App() {
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
                 onDeleteSubtask={(id) => handleDeleteTaskWithConfirm(id)}
+                onReorderSubtask={handleReorderSubtask}
                 onAddNewSubtask={(title) => handleAddSubtask(activeDetailTask.id, title)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着

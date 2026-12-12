@@ -115,6 +115,8 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 子任务之间拖拽排序。 */
+  onReorderSubtask?: (draggedId: string, targetId: string) => void;
   /** 删除某个子任务。 */
   onDeleteSubtask?: (taskId: string) => void;
   /** 解散本任务的关联（把自己和子任务都脱离）。 */
@@ -176,6 +178,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onAddNewSubtask,
   onDissolveRelations,
   onDeleteSubtask,
+  onReorderSubtask,
   allTasks,
   onAddDependency,
   onRemoveDependency,
@@ -889,6 +892,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               onAddNewSubtask={onAddNewSubtask}
               onDissolveRelations={onDissolveRelations}
               onDeleteTask={onDeleteSubtask}
+              onReorderSubtask={onReorderSubtask}
             />
           </div>
         )}
