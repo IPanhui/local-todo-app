@@ -794,7 +794,7 @@ export function App() {
   const toggleCompleteGuarded = useCallback(
     (taskId: string) => {
       if (!guardComplete(taskId)) return;
-      toggleCompleteGuarded(taskId);
+      store.toggleTaskComplete(taskId);
     },
     [guardComplete, store]
   );
