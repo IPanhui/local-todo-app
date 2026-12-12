@@ -1604,13 +1604,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               )}
             </div>
           </div>
-          <div data-note-toolbar className="flex items-center gap-0.5 mb-1.5 text-[#8a8886]">
-            <button type="button" onClick={() => applyNoteFormat('bold')} title="加粗" className="px-1.5 py-0.5 rounded text-[11px] font-bold hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">B</button>
-            <button type="button" onClick={() => applyNoteFormat('italic')} title="斜体" className="px-1.5 py-0.5 rounded text-[11px] italic hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">I</button>
-            <button type="button" onClick={() => applyNoteFormat('list')} title="列表" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">• 列表</button>
-            <button type="button" onClick={() => applyNoteFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">链接</button>
-            <button type="button" onClick={() => applyNoteFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除格式</button>
-          </div>
           <div className="relative">
             <RichNoteTextarea
               textareaRef={noteTextareaRef}
