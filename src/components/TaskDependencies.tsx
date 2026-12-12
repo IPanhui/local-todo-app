@@ -16,6 +16,8 @@ interface TaskDependenciesProps {
   onAddNewSubtask?: (title: string) => void;
   onDissolveRelations?: () => void;
   onDeleteTask?: (taskId: string) => void;
+  /** 子任务之间拖拽排序。 */
+  onReorderSubtask?: (draggedId: string, targetId: string) => void;
 }
 
 /**
@@ -33,11 +35,13 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onAddNewSubtask,
   onDissolveRelations,
   onDeleteTask,
+  onReorderSubtask,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -96,7 +100,32 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
     >
       <div className="space-y-0.5">
         {children.map((rel) => (
-          <div key={rel.id} className={`flex items-center gap-2 px-1 py-1.5 rounded ${rowCls}`}>
+          <div
+            key={rel.id}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/subtask-id', rel.id);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(e) => {
+              if (!onReorderSubtask) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setDragOverId(rel.id);
+            }}
+            onDragLeave={() => setDragOverId((cur) => (cur === rel.id ? null : cur))}
+            onDrop={(e) => {
+              const draggedId = e.dataTransfer.getData('text/subtask-id');
+              setDragOverId(null);
+              if (!draggedId || !onReorderSubtask) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (draggedId !== rel.id) onReorderSubtask(draggedId, rel.id);
+            }}
+            className={`flex items-center gap-2 px-1 py-1.5 rounded ${rowCls} ${
+              dragOverId === rel.id ? 'ring-1 ring-[#2564cf]/40' : ''
+            }`}
+          >
             <button
               type="button"
               title={rel.status === 'completed' ? '标记为未完成' : '标记为已完成'}
