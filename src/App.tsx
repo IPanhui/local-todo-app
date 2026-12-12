@@ -1302,6 +1302,12 @@ export function App() {
                 store.updateTask(pa, { subtaskManualOrder: true });
                 return;
               }
+              if (pa && b === pa) {
+                // 拖到父任务位置上：自己变成主任务，父任务和其它子任务排在后面
+                store.updateTask(a, { dependsOn: [] });
+                showAppToast('已提升为主任务');
+                return;
+              }
               if (pa && pa !== pb) {
                 // 拖到别的任务旁边：脱离父任务，变回主任务
                 store.updateTask(a, { dependsOn: [] });
