@@ -42,6 +42,40 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  /** 指针拖拽子任务排序（比原生 HTML5 拖拽稳）。 */
+  const startRowDrag = (e: React.PointerEvent, id: string) => {
+    if (!onReorderSubtask) return;
+    const target = e.target as HTMLElement;
+    // 点按钮（勾选、菜单）不触发拖拽
+    if (target.closest('button')) return;
+    const startY = e.clientY;
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 6) return;
+      moved = true;
+      setDraggingId(id);
+      const under = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest('[data-subtask-row]') as HTMLElement | null;
+      setDragOverId(under ? under.getAttribute('data-subtask-row') : null);
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDraggingId(null);
+      setDragOverId(null);
+      if (!moved) return;
+      const under = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest('[data-subtask-row]') as HTMLElement | null;
+      const targetId = under ? under.getAttribute('data-subtask-row') : null;
+      if (targetId && targetId !== id) onReorderSubtask(id, targetId);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
   const [moreOpen, setMoreOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -102,29 +136,11 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
         {children.map((rel) => (
           <div
             key={rel.id}
-            draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData('text/subtask-id', rel.id);
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragOver={(e) => {
-              if (!onReorderSubtask) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              setDragOverId(rel.id);
-            }}
-            onDragLeave={() => setDragOverId((cur) => (cur === rel.id ? null : cur))}
-            onDrop={(e) => {
-              const draggedId = e.dataTransfer.getData('text/subtask-id');
-              setDragOverId(null);
-              if (!draggedId || !onReorderSubtask) return;
-              e.preventDefault();
-              e.stopPropagation();
-              if (draggedId !== rel.id) onReorderSubtask(draggedId, rel.id);
-            }}
+            data-subtask-row={rel.id}
+            onPointerDown={(e) => startRowDrag(e, rel.id)}
             className={`flex items-center gap-2 px-1 py-1.5 rounded ${rowCls} ${
-              dragOverId === rel.id ? 'ring-1 ring-[#2564cf]/40' : ''
-            }`}
+              dragOverId === rel.id ? 'ring-1 ring-[#2564cf]/50 bg-[#2564cf]/10' : ''
+            } ${draggingId === rel.id ? 'opacity-50' : ''}`}
           >
             <button
               type="button"
