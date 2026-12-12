@@ -193,6 +193,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   useEffect(() => {
     setOpenSub(null);
+    // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
+    const raf = window.requestAnimationFrame(() => {
+      const r2 = menuRef.current?.getBoundingClientRect();
+      if (!r2) return;
+      const vw2 = window.innerWidth;
+      const vh2 = window.innerHeight;
+      const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
+      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2 });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
 
   useEffect(() => {
@@ -213,6 +224,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       window.removeEventListener('mousedown', handleMouseDown, true);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
+    // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
+    const raf = window.requestAnimationFrame(() => {
+      const r2 = menuRef.current?.getBoundingClientRect();
+      if (!r2) return;
+      const vw2 = window.innerWidth;
+      const vh2 = window.innerHeight;
+      const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
+      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2 });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
 
   useLayoutEffect(() => {
@@ -227,6 +249,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const top = Math.max(8, Math.min(menu!.y, vh - height - 8));
     const flipSubLeft = left + width + 210 > vw;
     setPos({ left, top, flipSubLeft });
+    // 渲染后再用真实高度修正一次（首次测量时高度可能还不准）
+    const raf = window.requestAnimationFrame(() => {
+      const r2 = menuRef.current?.getBoundingClientRect();
+      if (!r2) return;
+      const vw2 = window.innerWidth;
+      const vh2 = window.innerHeight;
+      const left2 = Math.max(8, Math.min(menu!.x, vw2 - r2.width - 8));
+      const top2 = Math.max(8, Math.min(menu!.y, vh2 - r2.height - 8));
+      setPos({ left: left2, top: top2, flipSubLeft: left2 + r2.width + 210 > vw2 });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [menuIdentity]);
 
   if (!menu) return null;
@@ -279,7 +312,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
+        style={{ left: pos.left, top: pos.top }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -842,7 +875,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
+        style={{ left: pos.left, top: pos.top }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -955,7 +988,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
+        style={{ left: pos.left, top: pos.top }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
