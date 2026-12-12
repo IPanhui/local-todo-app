@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MoreVertical, Plus } from 'lucide-react';
 import { TodoTask } from '../types/todo';
 import { indexTasks, predecessorsOf } from '../utils/dependencies';
@@ -15,6 +15,7 @@ interface TaskDependenciesProps {
   onToggleComplete?: (taskId: string) => void;
   onAddNewSubtask?: (title: string) => void;
   onDissolveRelations?: () => void;
+  onDeleteTask?: (taskId: string) => void;
 }
 
 /**
@@ -31,12 +32,27 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onToggleComplete,
   onAddNewSubtask,
   onDissolveRelations,
+  onDeleteTask,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // 点击其它地方关闭菜单
+  useEffect(() => {
+    if (!menuId && !moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setMenuId(null);
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuId, moreOpen]);
   const [newTitle, setNewTitle] = useState('');
 
   const timeOf = (t: TodoTask) => t.reminderDateTime || t.dueDate || t.createdDateTime || '';
@@ -58,6 +74,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className={`relative mt-1 rounded-md transition-colors ${dropActive ? 'ring-1 ring-[#2564cf]/50 bg-[#2564cf]/8' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
@@ -139,6 +156,18 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
                   >
                     移出子任务
                   </button>
+                  {onDeleteTask && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuId(null);
+                        onDeleteTask(rel.id);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-[12px] text-[#d13438] cursor-pointer ${darkMode ? 'hover:bg-[#3b3a39]' : 'hover:bg-[#f3f2f1]'}`}
+                    >
+                      删除子任务
+                    </button>
+                  )}
                 </div>
               )}
             </div>

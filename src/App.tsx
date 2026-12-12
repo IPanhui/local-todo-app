@@ -1450,6 +1450,7 @@ export function App() {
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
                 onDissolveRelations={() => handleDissolveRelations(activeDetailTask.id)}
+                onDeleteSubtask={(id) => handleDeleteTaskWithConfirm(id)}
                 onAddNewSubtask={(title) => handleAddSubtask(activeDetailTask.id, title)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着
