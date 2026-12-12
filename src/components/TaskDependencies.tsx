@@ -147,7 +147,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
       }}
     >
       <div className="space-y-0.5">
-        {children.map((rel) => (
+        {[...children.filter((c) => c.status !== 'completed'), ...children.filter((c) => c.status === 'completed')].map((rel) => (
           <div
             key={rel.id}
             data-subtask-row={rel.id}
