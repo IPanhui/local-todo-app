@@ -1152,8 +1152,9 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
           </div>
         );
       }
-      // 计划内：关联任务像子任务一样缩进折叠在第一件下面（没有组头，不隐藏后置）
-      const plannedAll = tasks.filter((t) => t.status !== 'completed' && t.dueDate);
+      // 计划内：关联任务折叠在当前主任务下面。完成一件后自动由下一件当主任务，
+      // 已完成的排在组末（例如 A→B→C，完成 A 后显示 B 主、C 缩进、A 在最后）
+      const plannedAll = tasks.filter((t) => t.dueDate);
       const chains = buildDependencyGroups(plannedAll);
       const chainOf = new Map<string, TodoTask[]>();
       for (const chain of chains) for (const t of chain) chainOf.set(t.id, chain);
@@ -1172,12 +1173,16 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             pushTask(item);
             continue;
           }
-          const lead = chain[0];
+          const lead = chain.find((t) => t.status !== 'completed') ?? chain[0];
           if (renderedChain.has(lead.id)) continue;
-          if (item.id !== lead.id) continue;
+          if (!chain.some((t) => sec.items.some((it) => it.id === t.id))) continue;
           renderedChain.add(lead.id);
           pushTask(lead);
-          const rest = chain.slice(1);
+          const rest = [
+            ...chain.filter((t) => t.id !== lead.id && t.status !== 'completed'),
+            ...chain.filter((t) => t.status === 'completed'),
+          ];
+          if (rest.length === 0) continue;
           const openKey = 'chain:' + lead.id;
           const open = collapsedSections[openKey] !== false;
           pushCustom(
@@ -1191,13 +1196,15 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               关联 {rest.length} 项 · {open ? '收起' : '展开'}
             </button>
           );
-          if (open) for (const rel of rest) {
-            pushCustom(
-              'chain-row:' + rel.id,
-              <div className="ml-11 border-l border-dashed border-[#d1cfcd] dark:border-[#4a4a49] pl-2">
-                {buildTaskRow(rel, false)}
-              </div>
-            );
+          if (open) {
+            for (const rel of rest) {
+              pushCustom(
+                'chain-row:' + rel.id,
+                <div className="ml-11 border-l border-dashed border-[#d1cfcd] dark:border-[#4a4a49] pl-2">
+                  {buildTaskRow(rel, false)}
+                </div>
+              );
+            }
           }
         }
       });
