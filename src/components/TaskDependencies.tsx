@@ -13,6 +13,8 @@ interface TaskDependenciesProps {
   onSelectTask: (taskId: string) => void;
   onOpenGraph: () => void;
   onToggleComplete?: (taskId: string) => void;
+  /** 直接输入标题新建子任务。 */
+  onAddNewSubtask?: (title: string) => void;
 }
 
 /**
@@ -29,9 +31,11 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   onSelectTask,
   onOpenGraph,
   onToggleComplete,
+  onAddNewSubtask,
 }) => {
   const byId = useMemo(() => indexTasks(allTasks), [allTasks]);
   const [picking, setPicking] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const [menuId, setMenuId] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -152,14 +156,28 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 
       {/* 添加 + 更多（关系图 / 收起） */}
       <div className="flex items-center justify-between pl-1 pt-1">
-        <button
-          type="button"
-          onClick={() => setPicking(true)}
-          className="flex items-center gap-1.5 text-[13px] text-[#2564cf] dark:text-[#78a5f2] cursor-pointer"
+        <form
+          className="flex items-center gap-1.5 flex-1 min-w-0"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const title = newTitle.trim();
+            if (!title) {
+              setPicking(true);
+              return;
+            }
+            if (onAddNewSubtask) onAddNewSubtask(title);
+            else onAddDependency(task.id, title);
+            setNewTitle('');
+          }}
         >
-          <Plus className="w-4 h-4" />
-          添加
-        </button>
+          <Plus className="w-4 h-4 shrink-0 text-[#2564cf] dark:text-[#78a5f2]" />
+          <input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="添加子任务，回车创建"
+            className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[#2564cf] dark:placeholder:text-[#78a5f2]"
+          />
+        </form>
         <div className="relative" ref={moreRef}>
           <button
             type="button"

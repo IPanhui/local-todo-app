@@ -826,6 +826,19 @@ export function App() {
     [db.lists, store]
   );
 
+  /** 在详情里直接输入标题新建子任务：建任务并设为本任务的后续。 */
+  const handleAddSubtask = useCallback(
+    (parentId: string, title: string) => {
+      const parent = db.tasks.find((t) => t.id === parentId);
+      if (!parent) return;
+      const created = store.addTask({ title, listId: parent.listId });
+      if (!created) return;
+      store.updateTask(created.id, { dependsOn: [parentId] });
+      showAppToast('已添加子任务');
+    },
+    [db.tasks, store]
+  );
+
   const handleAddDependency = useCallback(
     (taskId: string, predecessorId: string) => {
       const byId = indexTasks(db.tasks);
@@ -1409,6 +1422,7 @@ export function App() {
                 onSelectTask={(id) => setSelectedTaskId(id)}
                 onOpenGraph={() => setGraphOpen(true)}
                 onToggleTaskComplete={(id) => toggleCompleteGuarded(id)}
+                onAddNewSubtask={(title) => handleAddSubtask(activeDetailTask.id, title)}
                 onOpenTaskHistory={() => {
                   // 打开历史前先存一份当前状态，避免面板空着
                   saveTaskSnapshot(activeDetailTask);

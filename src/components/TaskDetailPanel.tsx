@@ -115,6 +115,8 @@ aiEnabled?: boolean;
   onRemoveAttachment: (att: TaskAttachment) => void;
   onPreviewAttachment: (att: TaskAttachment) => void;
   onExpandNote?: (rect?: { x: number; y: number; width: number; height: number }) => void;
+  /** 直接输入标题新建子任务（= 本任务的后续）。 */
+  onAddNewSubtask?: (title: string) => void;
   /** 勾选任意关联任务的完成状态。 */
   onToggleTaskComplete?: (taskId: string) => void;
   /** 依赖关系相关。 */
@@ -167,6 +169,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onExpandNote,
   onOpenTaskHistory,
   onToggleTaskComplete,
+  onAddNewSubtask,
   allTasks,
   onAddDependency,
   onRemoveDependency,
@@ -380,7 +383,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const el = titleTextareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(180, Math.max(26, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(180, Math.max(22, el.scrollHeight))}px`;
   }, [task.id, task.title]);
 
   // Scroll the detail body just enough to keep the whole input row (not just the input) visible.
@@ -793,7 +796,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 onClick={() => tagAssist.syncToken()}
                 onBlur={() => tagAssist.close()}
                 title="Enter 确定完成编辑，Alt+Enter 或 Ctrl+Enter 换行"
-                className={`w-full resize-none bg-transparent text-[15px] font-semibold outline-none leading-snug ${
+                className={`w-full resize-none bg-transparent text-[15px] font-semibold outline-none leading-[22px] py-0 ${
                   isCompleted ? 'line-through text-[#8a8886]' : ''
                 }`}
               />
@@ -887,6 +890,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               onSelectTask={onSelectTask}
               onOpenGraph={onOpenGraph}
               onToggleComplete={onToggleTaskComplete}
+              onAddNewSubtask={onAddNewSubtask}
             />
           </div>
         )}
