@@ -388,6 +388,42 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     forgetPolishUndo(task.id, 'note');
   };
 
+  /** 备注编辑栏：对选区套用简单文本格式。 */
+  const applyNoteFormat = (kind: 'bold' | 'italic' | 'list' | 'link' | 'clear') => {
+    const el = noteTextareaRef.current;
+    const body = task.body || '';
+    const start = el?.selectionStart ?? body.length;
+    const end = el?.selectionEnd ?? body.length;
+    const selected = body.slice(start, end);
+    let next = body;
+    let caret = end;
+    if (kind === 'bold') {
+      next = `${body.slice(0, start)}**${selected || '文本'}**${body.slice(end)}`;
+      caret = start + (selected || '文本').length + 4;
+    } else if (kind === 'italic') {
+      next = `${body.slice(0, start)}*${selected || '文本'}*${body.slice(end)}`;
+      caret = start + (selected || '文本').length + 2;
+    } else if (kind === 'list') {
+      const prefix = start === 0 || body[start - 1] === '\n' ? '- ' : '\n- ';
+      next = `${body.slice(0, start)}${prefix}${selected}${body.slice(end)}`;
+      caret = start + prefix.length + selected.length;
+    } else if (kind === 'link') {
+      const text = selected || '链接文字';
+      next = `${body.slice(0, start)}[${text}](url)${body.slice(end)}`;
+      caret = start + text.length + 3;
+    } else {
+      next = body.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1');
+      caret = next.length;
+    }
+    onUpdateTask({ body: next });
+    window.requestAnimationFrame(() => {
+      const input = noteTextareaRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    });
+  };
+
   useEffect(() => {
     const el = titleTextareaRef.current;
     if (!el) return;
@@ -1567,6 +1603,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 </button>
               )}
             </div>
+          </div>
+          <div data-note-toolbar className="flex items-center gap-0.5 mb-1.5 text-[#8a8886]">
+            <button type="button" onClick={() => applyNoteFormat('bold')} title="加粗" className="px-1.5 py-0.5 rounded text-[11px] font-bold hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">B</button>
+            <button type="button" onClick={() => applyNoteFormat('italic')} title="斜体" className="px-1.5 py-0.5 rounded text-[11px] italic hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">I</button>
+            <button type="button" onClick={() => applyNoteFormat('list')} title="列表" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">• 列表</button>
+            <button type="button" onClick={() => applyNoteFormat('link')} title="插入链接" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">链接</button>
+            <button type="button" onClick={() => applyNoteFormat('clear')} title="清除格式" className="px-1.5 py-0.5 rounded text-[11px] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] cursor-pointer">清除格式</button>
           </div>
           <div className="relative">
             <RichNoteTextarea
