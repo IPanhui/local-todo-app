@@ -1,5 +1,5 @@
 import React, { useRef,  useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { ChevronDown,
+import { ChevronsDownUp, ChevronsUpDown, ChevronDown,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -579,17 +579,23 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
     ].filter((sec) => sec.items.length > 0);
   }, [activeView, incomplete, completed, activePrefs.showCompleted, today, tomorrow]);
 
-  // 一键展开 / 一键折叠所有分组与关联链
-  const expandAllSections = () => setCollapsedSections({});
-  const collapseAllSections = () => {
-    const next: Record<string, boolean> = {};
-    plannedSections.forEach((sec) => {
-      next[sec.key] = true;
+  // 只针对“有子任务的任务”一键展开/折叠（不影响日期分组）
+  const parentTaskIds = useMemo(
+    () => tasks.filter((t) => tasks.some((x) => (x.dependsOn || []).includes(t.id))).map((t) => t.id),
+    [tasks]
+  );
+  const allChainsCollapsed =
+    parentTaskIds.length > 0 &&
+    parentTaskIds.every((id) => collapsedSections['chain:' + id] === true);
+  const toggleAllChains = () => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev };
+      for (const id of parentTaskIds) {
+        if (allChainsCollapsed) delete next['chain:' + id];
+        else next['chain:' + id] = true;
+      }
+      return next;
     });
-    for (const t of tasks) {
-      if (tasks.some((x) => (x.dependsOn || []).includes(t.id))) next['chain:' + t.id] = true;
-    }
-    setCollapsedSections(next);
   };
 
   // "All" view grouping by list
@@ -1618,6 +1624,17 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
               </button>
             )}
 
+            {/* 一键展开/折叠子任务（仅关联任务开启时） */}
+            {settings.relatedTasksEnabled !== false && parentTaskIds.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllChains}
+                title={allChainsCollapsed ? '展开所有子任务' : '折叠所有子任务'}
+                className="p-1.5 rounded bg-white/15 hover:bg-white/25 transition-colors cursor-pointer mr-1"
+              >
+                {allChainsCollapsed ? <ChevronsUpDown className="w-4 h-4" /> : <ChevronsDownUp className="w-4 h-4" />}
+              </button>
+            )}
             {/* List Options (...) Button */}
             {activeView.type !== 'search' && activeView.type !== 'trash' && (
               <div className="relative">
@@ -1641,40 +1658,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
                         : 'bg-white border-[#edebe9] text-[#323130]'
                     }`}
                   >
-                    {/* 展开 / 折叠 */}
-                    <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
-                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
-                        <ChevronDown className="w-3.5 h-3.5" />
-                        <span>分组显示</span>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            expandAllSections();
-                            setShowOptionsMenu(false);
-                          }}
-                          className={`flex-1 px-2 py-1.5 rounded text-[13px] cursor-pointer transition-colors ${
-                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
-                          }`}
-                        >
-                          全部展开
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            collapseAllSections();
-                            setShowOptionsMenu(false);
-                          }}
-                          className={`flex-1 px-2 py-1.5 rounded text-[13px] cursor-pointer transition-colors ${
-                            darkMode ? 'hover:bg-[#323130]' : 'hover:bg-[#f3f2f1]'
-                          }`}
-                        >
-                          全部折叠
-                        </button>
-                      </div>
-                    </div>
-
                     {/* Sort Section */}
                     <div className="px-3.5 pb-2.5 border-b border-[#edebe9] dark:border-[#3b3a39]">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#8a8886] mb-2">
