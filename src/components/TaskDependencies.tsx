@@ -107,6 +107,10 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
   const children = useMemo(() => {
     const list = allTasks.filter((t) => predecessorsOf(t).includes(task.id));
     return list.sort((a, b) => {
+      // 未完成优先，已完成的排到最后
+      const da = a.status === 'completed' ? 1 : 0;
+      const db = b.status === 'completed' ? 1 : 0;
+      if (da !== db) return da - db;
       if (task.subtaskManualOrder) return a.order - b.order;
       const ta = timeOf(a);
       const tb = timeOf(b);
