@@ -491,13 +491,23 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
 
   // Memoized so `visibleTaskIds` (and the onVisibleOrderChange effect) stay stable
   // between re-renders instead of creating fresh arrays every render.
+  // 平铺模式（关联任务关闭）下，只有标题、无日期/提醒/备注/附件的子任务不进入主列表
+  const hideBareSubtasks = settings.relatedTasksEnabled === false;
+  const isBareSubtask = (t: TodoTask) =>
+    hideBareSubtasks &&
+    (t.dependsOn || []).length > 0 &&
+    !t.dueDate &&
+    !t.reminderDateTime &&
+    !(t.body || '').trim() &&
+    (t.attachments || []).length === 0;
+
   const incomplete = useMemo(
-    () => sortTasks(filteredTasks.filter((t) => t.status !== 'completed')),
+    () => sortTasks(filteredTasks.filter((t) => t.status !== 'completed' && !isBareSubtask(t))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, today]
+    [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, settings.relatedTasksEnabled, today]
   );
   const completed = useMemo(
-    () => sortTasks(filteredTasks.filter((t) => t.status === 'completed')),
+    () => sortTasks(filteredTasks.filter((t) => t.status === 'completed' && !isBareSubtask(t))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filteredTasks, activePrefs.sortBy, activePrefs.sortDir, settings.moveStarredToTop, today]
   );
