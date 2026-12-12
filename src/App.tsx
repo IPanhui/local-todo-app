@@ -1303,9 +1303,16 @@ export function App() {
                 return;
               }
               if (pa && b === pa) {
-                // 拖到父任务位置上：自己变成主任务，父任务和其它子任务排在后面
+                // 拖到父任务位置上：自己接管整组（原父任务和它的其它子任务都变成自己的子任务）
+                const siblings = db.tasks.filter(
+                  (t) => t.id !== a && (t.dependsOn || []).includes(pa)
+                );
                 store.updateTask(a, { dependsOn: [] });
-                showAppToast('已提升为主任务');
+                store.updateTask(pa, { dependsOn: [a] });
+                for (const sib of siblings) {
+                  store.updateTask(sib.id, { dependsOn: [a] });
+                }
+                showAppToast('已接管为这组的主任务');
                 return;
               }
               if (pa && pa !== pb) {
