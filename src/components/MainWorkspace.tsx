@@ -786,7 +786,6 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
       onTagClick={onTagClick}
       swipeLeftLabel={SWIPE_LABELS[settings.swipeLeftAction || 'myDay'] || ''}
       swipeRightLabel={SWIPE_LABELS[settings.swipeRightAction || 'delete'] || ''}
-      blockedLabel={blockReason(task, taskIndex)}
       swipeInvert={settings.swipeInvert === true}
       swipeLeftAction={settings.swipeLeftAction || 'myDay'}
       swipeRightAction={settings.swipeRightAction || 'delete'}

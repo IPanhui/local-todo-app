@@ -228,10 +228,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onDragOver={onDragOver}
       onDrop={onDrop}
       onClick={(e) => {
-        if (childCount > 0 && onToggleChildren) {
-          onToggleChildren();
-          return;
-        }
+        if (childCount > 0 && onToggleChildren) onToggleChildren();
         onSelect(e);
       }}
       onDoubleClick={(e) => {

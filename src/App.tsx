@@ -761,35 +761,8 @@ export function App() {
   }, [selectedTaskId, db.tasks, saveTaskSnapshot]);
 
   /** 前置未完成时不允许完成后置任务。 */
-  // 前置未完成时先提示；4 秒内再点一次则允许完成（避免任务被永久锁死）
-  const blockedConfirmRef = useRef<Record<string, number>>({});
-  const guardComplete = useCallback(
-    (taskId: string): boolean => {
-      const target = db.tasks.find((t) => t.id === taskId);
-      if (!target) return false;
-      if (target.status === 'completed') return true;
-      const byId = indexTasks(db.tasks);
-      if (!isBlocked(target, byId)) return true;
-      const now = Date.now();
-      const last = blockedConfirmRef.current[taskId] || 0;
-      if (now - last < 4000) {
-        delete blockedConfirmRef.current[taskId];
-        return true;
-      }
-      blockedConfirmRef.current[taskId] = now;
-      const pending = (target.dependsOn || [])
-        .map((id) => byId.get(id))
-        .filter((t) => t && t.status !== 'completed')
-        .map((t) => (t as { title: string }).title)
-        .slice(0, 2)
-        .join('、');
-      showAppToast(
-        pending ? `前置未完成：${pending}。再点一次仍要完成` : '前置未完成，再点一次仍要完成'
-      );
-      return false;
-    },
-    [db.tasks]
-  );
+  // 关联已改为父子关系，不再拦截完成。
+  const guardComplete = useCallback((_taskId: string): boolean => true, []);
 
   const toggleCompleteGuarded = useCallback(
     (taskId: string) => {
