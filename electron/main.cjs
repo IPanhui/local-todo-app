@@ -192,7 +192,7 @@ async function createMainWindow() {
     height: 840,
     minWidth: 920,
     minHeight: 620,
-    title: 'Microsoft To Do (本地版)',
+    title: `Microsoft To Do (本地版) v${app.getVersion()}`,
     icon: path.join(__dirname, 'icon.ico'),
     show: true,
     center: true,
@@ -245,7 +245,7 @@ async function createMainWindow() {
         shownTrayHint = true;
         try {
           tray.displayBalloon({
-            title: 'Microsoft To Do (本地版)',
+            title: `Microsoft To Do (本地版) v${app.getVersion()}`,
             content: '已最小化到系统托盘，提醒与本地 API 仍在后台运行。',
           });
         } catch {
@@ -255,6 +255,13 @@ async function createMainWindow() {
     }
   });
 
+    // 标题栏始终显示版本号，方便确认更新是否生效
+    mainWindow.on('page-title-updated', (event) => {
+      event.preventDefault();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setTitle(`Microsoft To Do (本地版) v${app.getVersion()}`);
+      }
+    });
   mainWindow.on('closed', () => {
     logDebug('window closed');
     mainWindow = null;
@@ -385,10 +392,15 @@ const gotLock = app.requestSingleInstanceLock();
 logDebug(`boot pid=${process.pid} gotLock=${gotLock} argv=${JSON.stringify(process.argv)}`);
 
 if (!gotLock) {
-  wakeExistingInstanceViaHttp(3456).then((woken) => {
+  (async () => {
+    let woken = false;
+    for (let attempt = 0; attempt < 6 && !woken; attempt += 1) {
+      woken = await wakeExistingInstanceViaHttp(3456);
+      if (!woken) await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     logDebug(`second-instance http wake result=${woken}`);
     app.quit();
-  });
+  })();
 } else {
   // Plain reminder toast. Action buttons are unreliable for unpackaged Electron
   // apps, so the 完成 / 推迟 actions live in the in-app reminder card instead.

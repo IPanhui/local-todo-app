@@ -279,7 +279,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -842,7 +842,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -955,7 +955,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         ref={menuRef}
         className={panelCls}
-        style={{ left: pos.left, top: pos.top }}
+        style={{ left: pos.left, top: pos.top, maxHeight: Math.max(160, window.innerHeight - pos.top - 8), overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
