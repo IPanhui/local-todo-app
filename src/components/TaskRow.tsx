@@ -228,7 +228,11 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onDragOver={onDragOver}
       onDrop={onDrop}
       onClick={(e) => {
-        if (childCount > 0 && onToggleChildren) onToggleChildren();
+        const onTitle = Boolean((e.target as HTMLElement).closest?.('[data-row-title]'));
+        if (onTitle && childCount > 0 && onToggleChildren) {
+          onToggleChildren();
+          return;
+        }
         onSelect(e);
       }}
       onDoubleClick={(e) => {
@@ -283,6 +287,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       {/* Title & Metadata */}
       <div className="flex-1 min-w-0">
         <div
+          data-row-title
           className={`text-[14px] leading-snug break-words whitespace-pre-wrap transition-colors duration-200 ${
             isCompleted
               ? 'line-through text-[#8a8886]'
