@@ -1197,7 +1197,7 @@ export const MainWorkspace: React.FC<MainWorkspaceProps> = ({
             return ta.localeCompare(tb);
           });
           const openKey = 'chain:' + lead.id;
-          const open = collapsedSections[openKey] !== false;
+          const open = collapsedSections[openKey] !== true;
           pushCustom(
             'chain-lead:' + lead.id,
             buildTaskRow(lead, false, {

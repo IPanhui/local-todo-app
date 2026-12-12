@@ -58,7 +58,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
 
   return (
     <div
-      className={`mt-1 rounded-md transition-colors ${dropActive ? 'ring-1 ring-[#2564cf]/50 bg-[#2564cf]/8' : ''}`}
+      className={`relative mt-1 rounded-md transition-colors ${dropActive ? 'ring-1 ring-[#2564cf]/50 bg-[#2564cf]/8' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
@@ -183,7 +183,7 @@ export const TaskDependencies: React.FC<TaskDependenciesProps> = ({
       </div>
 
       {moreOpen && (
-        <div className={`absolute right-3 bottom-2 w-36 rounded-md border shadow-xl py-1 z-40 ${menuCls}`}>
+        <div className={`absolute w-36 rounded-md border shadow-xl py-1 z-40 ${menuCls}`} style={{ right: 12, bottom: 44 }}>
           <button
             type="button"
             onClick={() => {
