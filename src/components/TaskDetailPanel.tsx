@@ -738,11 +738,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1 space-y-2.5">
         {/* Title & Steps Card */}
         <div className={`${cardCls} p-3`}>
-          <div className="flex items-start gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onToggleComplete}
-              className={`mt-1 w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
+              className={`w-[18px] h-[18px] rounded-full border-[1.5px] flex items-center justify-center shrink-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-95 ${
                 isCompleted
                   ? 'border-transparent text-white animate-ring-pop'
                   : darkMode
@@ -825,7 +825,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             <button
               type="button"
               onClick={onToggleImportant}
-              className="mt-0.5 p-1 rounded cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90"
+              className="p-1 rounded cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-115 active:scale-90"
               style={isImportant ? { color: accentColor } : undefined}
             >
               <Star
@@ -841,7 +841,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 onClick={onOpenGraph}
                 title={`关系图（${(task.dependsOn || []).length} 个前置）`}
                 aria-label="关系图"
-                className="mt-0.5 p-1 rounded text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
+                className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] hover:bg-[#edebe9] dark:hover:bg-[#3b3a39] transition-colors cursor-pointer"
               >
                 <Share2 className="w-[17px] h-[17px]" />
               </button>
@@ -853,7 +853,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 onClick={() => runPolish('title')}
                 disabled={polishing !== null || !task.title.trim()}
                 title="AI 润色标题"
-                className="mt-0.5 p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                className="p-1 rounded text-[#8a8886] hover:text-[#2564cf] dark:hover:text-[#78a5f2] disabled:opacity-40 cursor-pointer disabled:cursor-default"
               >
                 {polishing === 'title' ? (
                   <Loader2 className="w-[18px] h-[18px] animate-spin" />
